@@ -661,20 +661,25 @@ public class ClaimStore {
         java.time.LocalDate today = sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
         java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
         if (from == null || today.isBefore(from)) {
-            // the sheets of the tree share one sequence: the next after the last number given anywhere in it.
+            // numbered FY<yyyy>-<n> within the fiscal year of the claim's due-by (by the sheet's fiscal start month).
+            // The sheets of the tree share each year's sequence: the next after the last number given anywhere in it.
             // Their rows are locked (in id order) so claims opened at the same moment on any of them wait for each other.
+            int startMonth = settings.fiscalStartMonth(sheetId);
+            int fy = dueBy.getMonthValue() >= startMonth ? dueBy.getYear() : dueBy.getYear() - 1;
             List<String> tree = SettingsStore.tree(jdbc, sheetId);
             long last = 0;
             for (String id : tree) {
-                List<Long> got = jdbc.query("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE",
-                        (rs, i) -> rs.getLong(1), id);
+                jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), id);
+                List<Long> got = jdbc.query("SELECT last_number FROM claim_fy_seq WHERE sheet_id = ? AND fy = ?",
+                        (rs, i) -> rs.getLong(1), id, fy);
                 if (!got.isEmpty()) {
                     last = Math.max(last, got.get(0));
                 }
             }
             long next = last + 1;
-            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
-            return String.valueOf(next);
+            jdbc.update("MERGE INTO claim_fy_seq (sheet_id, fy, last_number) KEY (sheet_id, fy) VALUES (?, ?, ?)",
+                    sheetId, fy, next);
+            return "FY" + fy + "-" + next;
         }
         // numbered within the period of the claim's due-by (X: in no period); the sheet row lock serialises the sequences
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
@@ -1105,5 +1110,6 @@ public class ClaimStore {
         jdbc.update("DELETE FROM claim");
         jdbc.update("DELETE FROM claim_tag_used");
         jdbc.update("DELETE FROM claim_number_seq");
+        jdbc.update("DELETE FROM claim_fy_seq");
     }
 }
