@@ -4,6 +4,7 @@ import { People } from '../people/people';
 import { TreeSearch } from '../search/tree-search';
 import { Dashboard } from '../dashboard/dashboard';
 import { Duplicates } from '../duplicates/duplicates';
+import { Snapshots } from '../snapshots/snapshots';
 import { LOCALES } from '../../core/locale-api';
 import { PEOPLE_COLUMNS } from '../../core/columns-api';
 import { LocaleFigures } from '../../core/locale-figures';
@@ -11,7 +12,7 @@ import { LocaleFigures } from '../../core/locale-figures';
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
-  imports: [People, TreeSearch, LocaleFigures, Dashboard, Duplicates],
+  imports: [People, TreeSearch, LocaleFigures, Dashboard, Duplicates, Snapshots],
   template: `
     @if (!session.signedIn()) {
       <form data-testid="signin-form" (submit)="signIn($event)">
@@ -125,6 +126,7 @@ import { LocaleFigures } from '../../core/locale-figures';
           </form>
           <app-dashboard />
           <app-duplicates />
+          <app-snapshots />
           <app-people />
           <app-tree-search />
         } @else {
