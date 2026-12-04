@@ -11,6 +11,7 @@ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
 import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
+import { OpeningImport } from '../periods/opening-import';
 import { Holidays } from '../holidays/holidays';
 import { AuditViewer } from '../audit/audit-viewer';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
@@ -34,7 +35,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools, Crews],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools, Crews],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -165,6 +166,7 @@ type SortKey = (typeof SORT_KEYS)[number];
         }
       </form>
       <app-plan-generate (madeClaim)="claimSaved($event)" />
+      <app-opening-import (imported)="openingsImported($event)" />
       <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
         <label for="paste-claims">Paste claims (one per line: name,amount,date,note; end the note with " #ref" to give a reference)</label>
         <textarea
@@ -902,12 +904,16 @@ export class People {
     }
     return byPerson;
   });
-  /** A person's carried figure for a period: fixed when it was closed (absent: 0), else live. */
+  /**
+   * A person's carried figure for a period: fixed when it was closed (absent: 0), else live — with their
+   * opening figure pasted for it added.
+   */
   protected personPeriodCarried(personId: number, period: Period): string {
     if (period.closed && period.personCarried) {
       return formatCents(toCents(period.personCarried[String(personId)] ?? '0.00'));
     }
-    return formatCents(this.personCarriedCents().get(personId)?.get(period.name) ?? 0);
+    const opening = period.openings?.[String(personId)];
+    return formatCents((this.personCarriedCents().get(personId)?.get(period.name) ?? 0) + (opening ? toCents(opening) : 0));
   }
   /** A person's due-total for a period in cents: fixed when it was closed (absent: 0), else live. */
   private personPeriodCents(personId: number, period: Period): number {
@@ -2068,6 +2074,15 @@ export class People {
         this.quickBusy = false;
         if (this.session.sheetId() !== sheet) return;
         this.quickError.set(errorText(e));
+      },
+    });
+  }
+
+  /** Opening balances went through: read the sheet's periods again for their opening figures. */
+  protected openingsImported(sheet: string): void {
+    this.periodsApi.list(sheet).subscribe({
+      next: (periods) => {
+        if (this.session.sheetId() === sheet) this.periods.set(periods);
       },
     });
   }

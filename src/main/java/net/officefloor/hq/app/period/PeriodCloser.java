@@ -61,7 +61,8 @@ public class PeriodCloser {
 
     /**
      * Each person's carried figure for the period as it shows now: the dues of their counted claims that
-     * belong (by due-by) to a period ending before this one starts and were still OPEN or PENDING at its end.
+     * belong (by due-by) to a period ending before this one starts and were still OPEN or PENDING at its end,
+     * plus their opening figure pasted for it.
      */
     private java.util.Map<Long, BigDecimal> carried(String sheet, Period period, java.util.Map<Long, Person> onSheet,
             String today) {
@@ -70,6 +71,13 @@ public class PeriodCloser {
             carried.put(id, BigDecimal.ZERO.setScale(2));
         }
         java.util.List<Period> all = store.list(sheet);
+        // opening figures pasted for the period add to it
+        for (java.util.Map.Entry<Long, String> o : store.openings(sheet).getOrDefault(period.name(), java.util.Map.of())
+                .entrySet()) {
+            if (onSheet.containsKey(o.getKey())) {
+                carried.merge(o.getKey(), new BigDecimal(o.getValue()), BigDecimal::add);
+            }
+        }
         for (Claim c : claims.list(sheet)) {
             Person person = onSheet.get(c.personId());
             if (person == null) {

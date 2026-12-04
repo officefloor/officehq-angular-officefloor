@@ -19,6 +19,8 @@ export interface Period {
   personCarried?: Readonly<Record<string, string>> | null;
   /** The most OPEN or PENDING claims a person may have in it; null when there is no cap. */
   cap?: number | null;
+  /** Each person's opening figure pasted for it, by person id (absent: none); adds to their carried figure. */
+  openings?: Readonly<Record<string, string>>;
 }
 
 /** The body of adding a period: its cap as typed (a whole number, blank for none). */
@@ -71,6 +73,11 @@ export class PeriodsApi {
   /** Soft-close a period, fixing its due-total as it is now while its claims can still change. */
   softClose(sheetId: string, name: string): Observable<Period> {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {});
+  }
+
+  /** Paste opening balances (lines of name,period,amount), all or none: how many lines went through. */
+  importOpenings(sheetId: string, text: string): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { text });
   }
 
   /** Reopen a closed period (stewards only), making its due-total live again. */

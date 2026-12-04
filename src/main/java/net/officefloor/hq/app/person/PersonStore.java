@@ -764,6 +764,18 @@ public class PersonStore {
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        // opening figures follow too, added to the other's for the same period
+        List<Object[]> openings = jdbc.query("SELECT period_name, amount FROM opening_balance WHERE sheet_id = ?"
+                + " AND person_id = ?", (rs, i) -> new Object[] { rs.getString(1), rs.getBigDecimal(2) }, sheetId, f);
+        for (Object[] o : openings) {
+            int n = jdbc.update("UPDATE opening_balance SET amount = amount + ? WHERE sheet_id = ? AND period_name = ?"
+                    + " AND person_id = ?", o[1], sheetId, o[0], t);
+            if (n == 0) {
+                jdbc.update("UPDATE opening_balance SET person_id = ? WHERE sheet_id = ? AND period_name = ?"
+                        + " AND person_id = ?", t, sheetId, o[0], f);
+            }
+        }
+        jdbc.update("DELETE FROM opening_balance WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         moveStatements(sheetId, from, into);
         // dropped with the merged person
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, f);
@@ -947,6 +959,7 @@ public class PersonStore {
         // a crew they lead stays, without a lead
         jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheetId, f);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM opening_balance WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, f);

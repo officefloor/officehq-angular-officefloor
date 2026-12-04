@@ -33,10 +33,32 @@ public class PeriodStore {
                         c.setScale(2).toPlainString());
             }
         }, sheetId);
+        java.util.Map<String, java.util.Map<Long, String>> openings = openings(sheetId);
         return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
                 ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft(), p.cap(),
-                        carried.get(p.name()))
-                : p).toList();
+                        carried.get(p.name()), openings.getOrDefault(p.name(), java.util.Map.of()))
+                : new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), p.personTotals(), p.soft(), p.cap(),
+                        p.personCarried(), openings.getOrDefault(p.name(), java.util.Map.of()))).toList();
+    }
+
+    /** Each period's opening figures by person id (two decimals), by period name. */
+    public java.util.Map<String, java.util.Map<Long, String>> openings(String sheetId) {
+        java.util.Map<String, java.util.Map<Long, String>> openings = new java.util.HashMap<>();
+        jdbc.query("SELECT period_name, person_id, amount FROM opening_balance WHERE sheet_id = ?", rs -> {
+            openings.computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>()).put(rs.getLong(2),
+                    rs.getBigDecimal(3).setScale(2).toPlainString());
+        }, sheetId);
+        return openings;
+    }
+
+    /** Add an amount to a person's opening figure for a period. */
+    public void addOpening(String sheetId, String period, long personId, java.math.BigDecimal amount) {
+        int n = jdbc.update("UPDATE opening_balance SET amount = amount + ? WHERE sheet_id = ? AND period_name = ?"
+                + " AND person_id = ?", amount, sheetId, period, personId);
+        if (n == 0) {
+            jdbc.update("INSERT INTO opening_balance (sheet_id, period_name, person_id, amount) VALUES (?, ?, ?, ?)",
+                    sheetId, period, personId, amount);
+        }
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft, cap";
@@ -46,7 +68,7 @@ public class PeriodStore {
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
                 total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6),
-                rs.getObject(7) == null ? null : rs.getInt(7), null);
+                rs.getObject(7) == null ? null : rs.getInt(7), null, java.util.Map.of());
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
@@ -91,7 +113,7 @@ public class PeriodStore {
             carried.put(id, c.toPlainString());
         }
         return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft,
-                period.cap(), carried);
+                period.cap(), carried, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()));
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -113,7 +135,7 @@ public class PeriodStore {
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
         return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap(),
-                null);
+                null, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()));
     }
 
     /**
@@ -190,7 +212,7 @@ public class PeriodStore {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()), fields.cap());
         return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false,
-                fields.cap(), null);
+                fields.cap(), null, java.util.Map.of());
     }
 
     /** Remove every period (test reset). */
