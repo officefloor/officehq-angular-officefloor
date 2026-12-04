@@ -99,6 +99,12 @@ export interface BulkGradeResult {
   people: Person[];
 }
 
+/** A bulk retire done: how many people were retired, and those people as stored now. */
+export interface BulkRetireResult {
+  retired: number;
+  people: Person[];
+}
+
 /** The person as stored now, when a save was refused because someone else saved them first. */
 export function conflictCurrent(e: unknown): Person | null {
   if (e instanceof HttpErrorResponse && e.status === 409) {
@@ -204,6 +210,11 @@ export class PeopleApi {
   /** Give each selected person (in list order) the grade from a date (blank: the sheet's today). */
   bulkGrade(sheetId: string, ids: readonly number[], grade: string, gradeFrom: string): Observable<BulkGradeResult> {
     return this.http.post<BulkGradeResult>(`${this.base(sheetId)}/bulk-grade`, { ids, grade, gradeFrom });
+  }
+
+  /** Retire each selected person (in list order) from a date (blank: the sheet's today). */
+  bulkRetire(sheetId: string, ids: readonly number[], from: string): Observable<BulkRetireResult> {
+    return this.http.post<BulkRetireResult>(`${this.base(sheetId)}/bulk-retire`, { ids, from });
   }
 
   update(sheetId: string, id: number, person: PersonInput): Observable<Person> {

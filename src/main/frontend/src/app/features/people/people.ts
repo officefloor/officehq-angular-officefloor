@@ -329,6 +329,22 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <span role="status">Changed: <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
         }
       </fieldset>
+      <fieldset>
+        <legend>Retire selected people</legend>
+        <label for="bulk-retire-date">From (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="bulk-retire-date"
+          data-testid="bulk-retire-date"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="bulkRetireFrom()"
+          (input)="bulkRetireFrom.set(asValue($event)); rowError.set(null)"
+        />
+        <button type="button" data-testid="bulk-retire" (click)="bulkRetire()">Retire selected people</button>
+        @if (bulkRetired() !== null) {
+          <span role="status">Retired: <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
+        }
+      </fieldset>
       <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
       </p>
@@ -953,6 +969,52 @@ export class People {
       },
       error: (e: unknown) => {
         this.bulkGradeBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        refuse(errorText(e));
+      },
+    });
+  }
+  /** The date the bulk retire retires from; blank: the sheet's today. */
+  protected readonly bulkRetireFrom = signal('');
+  /** How many the last bulk retire retired; gone while the next one runs. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  private bulkRetireBusy = false;
+
+  /** Retire each selected person, in list order, from the date, as the row's retire would. */
+  protected bulkRetire(): void {
+    if (this.bulkRetireBusy) return;
+    this.bulkRetired.set(null);
+    const sheet = this.session.sheetId();
+    const ids = this.people().map((p) => p.id).filter((id) => this.selectedPeople().has(id));
+    const first = ids[0] ?? this.people()[0]?.id ?? null;
+    const refuse = (text: string) => {
+      if (first !== null) this.rowError.set({ id: first, text });
+    };
+    this.rowError.set(null);
+    this.patronError.set(null);
+    if (!sheet) {
+      refuse('Load a sheet first.');
+      return;
+    }
+    if (ids.length === 0) {
+      refuse('Select at least one person.');
+      return;
+    }
+    this.bulkRetireBusy = true;
+    this.api.bulkRetire(sheet, ids, this.bulkRetireFrom().trim()).subscribe({
+      next: (r) => {
+        this.bulkRetireBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        const byId = new Map(r.people.map((p) => [p.id, p] as const));
+        this.people.update((list) => list.map((p) => byId.get(p.id) ?? p));
+        const editing = this.editingId();
+        const edited = editing === null ? undefined : byId.get(editing);
+        if (edited) this.editingVersion = edited.version;
+        this.selectedPeople.set(new Set());
+        this.bulkRetired.set(r.retired);
+      },
+      error: (e: unknown) => {
+        this.bulkRetireBusy = false;
         if (this.session.sheetId() !== sheet) return;
         refuse(errorText(e));
       },
