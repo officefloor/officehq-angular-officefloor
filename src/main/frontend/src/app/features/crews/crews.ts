@@ -3,6 +3,7 @@ import { Session, errorText } from '../../core/session';
 import { formatCents } from '../claims/claims-api';
 import { Person } from '../people/people-api';
 import { Crew, CrewsApi, crewDueCents } from './crews-api';
+import { PoolsApi } from '../pools/pools-api';
 
 interface CrewView {
   crew: Crew;
@@ -74,6 +75,7 @@ interface CrewView {
 export class Crews {
   private readonly session = inject(Session);
   protected readonly crews = inject(CrewsApi);
+  private readonly pools = inject(PoolsApi);
   readonly people = input<readonly Person[]>([]);
   /** Each person's due-total in cents (held to the cap); null when n/a. */
   readonly dueCents = input<ReadonlyMap<number, number | null>>(new Map());
@@ -138,6 +140,10 @@ export class Crews {
     }
     if (this.crews.list().some((c) => c.name === name)) {
       this.error.set(`"${name}" is already a crew.`);
+      return;
+    }
+    if (this.pools.list().some((p) => p.name === name && !p.crew)) {
+      this.error.set(`"${name}" is already a pool.`);
       return;
     }
     const leadId = Number(this.lead());

@@ -59,6 +59,11 @@ public class CrewStore {
         if (n != null && n > 0) {
             throw new InvalidSheetRequestException("\"" + name + "\" is already a crew.");
         }
+        Integer pools = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?", Integer.class,
+                sheetId, name);
+        if (pools != null && pools > 0) {
+            throw new InvalidSheetRequestException("\"" + name + "\" is already a pool.");
+        }
         String lead = personName(sheetId, leadId);
         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM crew WHERE sheet_id = ?", Long.class,
                 sheetId);

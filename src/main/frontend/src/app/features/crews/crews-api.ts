@@ -2,6 +2,7 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { Session } from '../../core/session';
+import { PoolsApi } from '../pools/pools-api';
 
 /** A member of a crew: a person of the sheet. */
 export interface CrewMember {
@@ -35,6 +36,8 @@ export const CREWS_READ = 'crews';
 export class CrewsApi {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  /** A crew is also a pool: the pools are re-read once a crew or a crew member is added. */
+  private readonly pools = inject(PoolsApi);
   private readonly state = signal<readonly Crew[]>([]);
   private seq = 0;
 
@@ -78,6 +81,7 @@ export class CrewsApi {
         if (this.session.sheetId() !== sheetId) return;
         this.seq++;
         this.state.update((l) => [...l.filter((c) => c.name !== added.name), added]);
+        this.pools.reload();
       }),
     );
   }
@@ -95,6 +99,7 @@ export class CrewsApi {
               : c,
           ),
         );
+        this.pools.reload();
       }),
     );
   }

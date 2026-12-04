@@ -21,10 +21,14 @@ export function memberKey(m: PoolMember): string {
   return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
 }
 
-/** A pool on a sheet with its members in the order added. */
+/**
+ * A pool on a sheet with its members in the order added. A crew is a pool too (crew true): its lead and members at
+ * equal shares; members are added to it through the crew, not here.
+ */
 export interface Pool {
   name: string;
   members: PoolMember[];
+  crew?: boolean;
 }
 
 /** The key the pools' read of the sheet is marked by (see `Session.whenRead`). */
@@ -77,7 +81,11 @@ export class PoolsApi {
       tap((added) => {
         if (this.session.sheetId() !== sheetId) return;
         this.seq++;
-        this.state.update((l) => [...l.filter((p) => p.name !== added.name), added]);
+        // stored pools come first, then the crews' pools (as the store lists them)
+        this.state.update((l) => {
+          const rest = l.filter((p) => p.name !== added.name);
+          return [...rest.filter((p) => !p.crew), added, ...rest.filter((p) => p.crew)];
+        });
       }),
     );
   }

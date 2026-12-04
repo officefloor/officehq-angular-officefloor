@@ -43,8 +43,57 @@ public class PoolStore {
                     }
                 }, sheetId, sheetId);
         List<Pool> out = new ArrayList<>();
-        pools.forEach((name, members) -> out.add(new Pool(name, members)));
+        pools.forEach((name, members) -> out.add(new Pool(name, members, false)));
+        out.addAll(crewPools(sheetId));
         return out;
+    }
+
+    private record CrewPerson(String crew, long personId, String name) {
+    }
+
+    /**
+     * Each crew as a pool, in the order the crews were added: the lead then the members in the order added, at equal
+     * shares of 100.00 (each rounded half to even), the remainder on the lead.
+     */
+    private List<Pool> crewPools(String sheetId) {
+        Map<String, List<CrewPerson>> crews = new LinkedHashMap<>();
+        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id AND p.sheet_id = c.sheet_id"
+                + " WHERE c.sheet_id = ? ORDER BY c.seq", rs -> {
+                    List<CrewPerson> l = new ArrayList<>();
+                    l.add(new CrewPerson(rs.getString(1), rs.getLong(2), rs.getString(3)));
+                    crews.put(rs.getString(1), l);
+                }, sheetId);
+        jdbc.query("SELECT m.crew, m.person_id, p.name FROM crew_member m"
+                + " JOIN person p ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.seq",
+                rs -> {
+                    List<CrewPerson> l = crews.get(rs.getString(1));
+                    if (l != null) {
+                        l.add(new CrewPerson(rs.getString(1), rs.getLong(2), rs.getString(3)));
+                    }
+                }, sheetId);
+        List<Pool> out = new ArrayList<>();
+        crews.forEach((name, people) -> {
+            BigDecimal n = BigDecimal.valueOf(people.size());
+            BigDecimal each = HUNDRED.divide(n, 2, java.math.RoundingMode.HALF_EVEN);
+            BigDecimal lead = HUNDRED.subtract(each.multiply(n.subtract(BigDecimal.ONE)));
+            List<PoolMember> members = new ArrayList<>();
+            for (int i = 0; i < people.size(); i++) {
+                CrewPerson c = people.get(i);
+                members.add(new PoolMember(c.personId(), c.name(), (i == 0 ? lead : each).setScale(2).toPlainString(),
+                        null, null, null));
+            }
+            out.add(new Pool(name, members, true));
+        });
+        return out;
+    }
+
+    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+
+    /** Whether the name is a crew of the sheet (a crew is a pool whose members are the crew's). */
+    private boolean isCrew(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?", Integer.class,
+                sheetId, name);
+        return n != null && n > 0;
     }
 
     private static String dateText(java.sql.Date d) {
@@ -92,15 +141,19 @@ public class PoolStore {
         if (has(sheetId, name)) {
             throw new InvalidSheetRequestException("\"" + name + "\" is already a pool.");
         }
+        if (isCrew(sheetId, name)) {
+            throw new InvalidSheetRequestException("\"" + name + "\" is already a crew.");
+        }
         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool WHERE sheet_id = ?", Long.class,
                 sheetId);
         jdbc.update("INSERT INTO pool (sheet_id, name, seq) VALUES (?, ?, ?)", sheetId, name, seq);
-        return new Pool(name, List.of());
+        return new Pool(name, List.of(), false);
     }
 
     /** Add a person to a pool; refused (nothing written) when the pool or person is unknown, or already a member. */
     public PoolMember addMember(String sheetId, String pool, long personId, BigDecimal share, String from, String to)
             throws InvalidSheetRequestException {
+        refuseCrew(sheetId, pool);
         if (!has(sheetId, pool)) {
             throw new InvalidSheetRequestException("There is no pool \"" + pool + "\".");
         }
@@ -122,6 +175,13 @@ public class PoolStore {
         return new PoolMember(personId, name, share.setScale(2).toPlainString(), null, from, to);
     }
 
+    /** A crew's pool takes its members from the crew: none may be added to it here. */
+    private void refuseCrew(String sheetId, String pool) throws InvalidSheetRequestException {
+        if (isCrew(sheetId, pool)) {
+            throw new InvalidSheetRequestException("Pool \"" + pool + "\" is a crew: add members to the crew.");
+        }
+    }
+
     /** The deepest a chain of pools may run. */
     static final int MAX_DEPTH = 3;
 
@@ -133,10 +193,11 @@ public class PoolStore {
     public PoolMember addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share, String from,
             String to)
             throws InvalidSheetRequestException {
+        refuseCrew(sheetId, pool);
         if (!has(sheetId, pool)) {
             throw new InvalidSheetRequestException("There is no pool \"" + pool + "\".");
         }
-        if (!has(sheetId, memberPool)) {
+        if (!has(sheetId, memberPool) && !isCrew(sheetId, memberPool)) {
             throw new InvalidSheetRequestException("There is no pool \"" + memberPool + "\".");
         }
         if (pool.equals(memberPool)) {

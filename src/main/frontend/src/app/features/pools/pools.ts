@@ -259,8 +259,9 @@ export class Pools {
       this.error.set('Enter a pool name.');
       return;
     }
-    if (this.pools.list().some((p) => p.name === name)) {
-      this.error.set(`"${name}" is already a pool.`);
+    const existing = this.pools.list().find((p) => p.name === name);
+    if (existing) {
+      this.error.set(existing.crew ? `"${name}" is already a crew.` : `"${name}" is already a pool.`);
       return;
     }
     this.busy = true;
@@ -282,6 +283,10 @@ export class Pools {
     if (!sheet) return;
     const d = this.draft(pool);
     const fail = (text: string) => this.rowError.set({ pool, text });
+    if (this.pools.list().find((p) => p.name === pool)?.crew) {
+      fail(`Pool "${pool}" is a crew: add members to the crew.`);
+      return;
+    }
     const memberPool = d.member.startsWith('pool:') ? d.member.slice('pool:'.length) : null;
     const personId = Number(d.member);
     if (memberPool === null && (!d.member || !this.people().some((p) => p.id === personId))) {
