@@ -16,7 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them, and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a held person's OPEN claims count in none), and audits what a change moved: one ROLLUP line per
  * person whose claimed or due-total changed (people in the order they were added; a new person counts as
  * changed), then a TOTALS line when the sheet's claimed-total or due-total changed.
  */
@@ -54,7 +54,7 @@ public class Rollup {
             long due = 0;
             boolean kept = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !c.counts()) continue;
+                if (c.personId() != p.id() || !p.countsLive(c)) continue;
                 claimed += c.amountCents();
                 Long live = Rate.inForce(rateList, p.grade(), c.date())
                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
@@ -71,7 +71,7 @@ public class Rollup {
     }
 
     /**
-     * The due-total in cents of the counted claims (OPEN and SETTLED) dated from..to (inclusive): each claim's
+     * The due-total in cents of the counted claims (OPEN and SETTLED; not OPEN ones of a held person) dated from..to (inclusive): each claim's
      * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
      * on its date (a claim with no figure adds nothing).
      */
@@ -83,6 +83,7 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) {
             if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
             Person p = byId.get(c.personId());
+            if (p != null && !p.countsLive(c)) continue;
             Long live = p == null ? null : Rate.inForce(rateList, p.grade(), c.date())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
             Long figure = c.figure(live);

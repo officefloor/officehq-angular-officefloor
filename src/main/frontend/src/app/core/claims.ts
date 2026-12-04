@@ -1,7 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { Person } from './people';
+import { People, Person } from './people';
 
 export interface Claim {
   id: string;
@@ -74,11 +74,15 @@ export function money(c: number): string {
 @Injectable({ providedIn: 'root' })
 export class Claims {
   private readonly http = inject(HttpClient);
+  private readonly people = inject(People);
 
   readonly list = signal<Claim[]>([]);
 
-  /** The claims that count toward the totals (OPEN and SETTLED). */
-  private readonly counted = computed(() => this.list().filter(counts));
+  /** The claims that count toward the live totals: OPEN and SETTLED, but not the OPEN claims of a held person. */
+  private readonly counted = computed(() => {
+    const held = new Set(this.people.list().filter((p) => p.held).map((p) => p.id));
+    return this.list().filter((c) => counts(c) && !(c.status === 'OPEN' && held.has(c.personId)));
+  });
 
   /** Each person's claimed (counted claims only), in cents, by person id. */
   readonly claimedByPerson = computed(() => {

@@ -21,6 +21,8 @@ export interface Person {
   retired: boolean;
   /** The date (yyyy-mm-dd) the person is retired from; "" when not retired. */
   retiredFrom: string;
+  /** On hold: their OPEN claims count in no live total (SETTLED ones still do). */
+  held: boolean;
 }
 
 export interface PersonFields {
@@ -89,6 +91,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/retire`,
         { from },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Puts the person on hold, or takes them off it when held; rejects (and changes nothing) when refused. */
+  async hold(sheetId: string, user: string, id: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/hold`,
+        null,
         { headers: headers(user) },
       ),
     );

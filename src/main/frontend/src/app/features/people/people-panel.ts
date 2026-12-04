@@ -104,6 +104,16 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             >
               Retire
             </button>
+            — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="person-hold-toggle"
+              [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+              [attr.aria-busy]="holding()[p.id] ?? false"
+              (click)="hold(p)"
+            >
+              {{ p.held ? 'Release' : 'Hold' }}
+            </button>
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="person-error">{{ message }}</p>
             }
@@ -138,6 +148,9 @@ export class PeoplePanel {
   protected readonly retireDate = signal<Record<string, string>>({});
   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly retiring = signal<Record<string, boolean>>({});
+
+  /** A hold or release is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly holding = signal<Record<string, boolean>>({});
 
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
@@ -220,6 +233,24 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || 'The person could not be retired: the date must be yyyy-mm-dd.');
     } finally {
       this.retiring.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Puts the person on hold, or takes them off it. A refusal shows the error on the row. */
+  protected async hold(p: Person): Promise<void> {
+    if (this.holding()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.holding.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.hold(sheet.id, user, p.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || (p.held ? 'The person could not be released.' : 'The person could not be put on hold.'));
+    } finally {
+      this.holding.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 
