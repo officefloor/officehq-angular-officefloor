@@ -141,6 +141,12 @@ export interface BulkRetireResult {
   people: Person[];
 }
 
+/** A bulk hold done: how many people were held, and those people as stored now. */
+export interface BulkHoldResult {
+  held: number;
+  people: Person[];
+}
+
 /** The person as stored now, when a save was refused because someone else saved them first. */
 export function conflictCurrent(e: unknown): Person | null {
   if (e instanceof HttpErrorResponse && e.status === 409) {
@@ -271,6 +277,11 @@ export class PeopleApi {
   /** Retire each selected person (in list order) from a date (blank: the sheet's today). */
   bulkRetire(sheetId: string, ids: readonly number[], from: string): Observable<BulkRetireResult> {
     return this.http.post<BulkRetireResult>(`${this.base(sheetId)}/bulk-retire`, { ids, from });
+  }
+
+  /** Hold each selected person (in list order) from a date (blank: the sheet's today) to an optional date. */
+  bulkHold(sheetId: string, ids: readonly number[], from: string, to: string): Observable<BulkHoldResult> {
+    return this.http.post<BulkHoldResult>(`${this.base(sheetId)}/bulk-hold`, { ids, from, to });
   }
 
   update(sheetId: string, id: number, person: PersonInput): Observable<Person> {

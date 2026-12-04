@@ -490,6 +490,31 @@ type SortKey = (typeof SORT_KEYS)[number];
           <span role="status">Retired: <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
         }
       </fieldset>
+      <fieldset>
+        <legend>Hold selected people</legend>
+        <label for="bulk-hold-from">From (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="bulk-hold-from"
+          data-testid="bulk-hold-from"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set(asValue($event)); rowError.set(null)"
+        />
+        <label for="bulk-hold-to">To (yyyy-mm-dd; blank: open-ended)</label>
+        <input
+          id="bulk-hold-to"
+          data-testid="bulk-hold-to"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set(asValue($event)); rowError.set(null)"
+        />
+        <button type="button" data-testid="bulk-hold" (click)="bulkHold()">Hold selected people</button>
+        @if (bulkHeld() !== null) {
+          <span role="status">Held: <strong data-testid="bulk-held">{{ bulkHeld() }}</strong></span>
+        }
+      </fieldset>
       <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
@@ -1574,6 +1599,54 @@ export class People {
       },
       error: (e: unknown) => {
         this.bulkRetireBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        refuse(errorText(e));
+      },
+    });
+  }
+  /** The from-date of the bulk hold; blank: the sheet's today. */
+  protected readonly bulkHoldFrom = signal('');
+  /** The to-date of the bulk hold; blank: open-ended. */
+  protected readonly bulkHoldTo = signal('');
+  /** How many the last bulk hold held; gone while the next one runs. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  private bulkHoldBusy = false;
+
+  /** Hold each selected person, in list order, over the dates, as the row's hold would. */
+  protected bulkHold(): void {
+    if (this.bulkHoldBusy) return;
+    this.bulkHeld.set(null);
+    const sheet = this.session.sheetId();
+    const ids = this.people().map((p) => p.id).filter((id) => this.selectedPeople().has(id));
+    const first = ids[0] ?? this.people()[0]?.id ?? null;
+    const refuse = (text: string) => {
+      if (first !== null) this.rowError.set({ id: first, text });
+    };
+    this.rowError.set(null);
+    this.patronError.set(null);
+    if (!sheet) {
+      refuse('Load a sheet first.');
+      return;
+    }
+    if (ids.length === 0) {
+      refuse('Select at least one person.');
+      return;
+    }
+    this.bulkHoldBusy = true;
+    this.api.bulkHold(sheet, ids, this.bulkHoldFrom().trim(), this.bulkHoldTo().trim()).subscribe({
+      next: (r) => {
+        this.bulkHoldBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        const byId = new Map(r.people.map((p) => [p.id, p] as const));
+        this.people.update((list) => list.map((p) => byId.get(p.id) ?? p));
+        const editing = this.editingId();
+        const edited = editing === null ? undefined : byId.get(editing);
+        if (edited) this.editingVersion = edited.version;
+        this.selectedPeople.set(new Set());
+        this.bulkHeld.set(r.held);
+      },
+      error: (e: unknown) => {
+        this.bulkHoldBusy = false;
         if (this.session.sheetId() !== sheet) return;
         refuse(errorText(e));
       },
