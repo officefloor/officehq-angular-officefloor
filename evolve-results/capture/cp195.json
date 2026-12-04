@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1db5d7854c411341d1132d227090227bcf838fe3",
+  "reset_sha": "",
+  "preagent_sha": "ad1d108e19c17dc628b059259744e805eda121d9",
+  "prev_sha": "ad1d108e19c17dc628b059259744e805eda121d9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2241363999999997,
+    "input_tokens": 46,
+    "output_tokens": 9688,
+    "cache_read_tokens": 1402857,
+    "cache_creation_tokens": 34078,
+    "num_turns": 22,
+    "duration_ms": 480286,
+    "duration_api_ms": 143033,
+    "model": "claude-opus-5-5",
+    "session_id": "db9e551c-4454-4532-aa9b-12ebb246344c",
+    "stop_reason": "success",
+    "result_text": "I added the statement download button. Three of the four tests in `bin/e2e` pass. \"statement export scenario 3\" still fails, at a rate-calendar check that has nothing to do with the download. I left that one alone rather than change the app to fit it.\n\n**The change** (front end only, in `src/main/frontend/src/app/features/people/people.ts`):\n- Each person's row now has a **Download statement (CSV)** button (`data-testid=\"person-export-statement\"`), next to \"Cancel last statement\".\n- It downloads `number,date,amount,figure,status`, then one line for each of the person's claims bound by their last statement, oldest first. The figure comes from the same calculation the claim row uses, so a bound claim shows the figure it was bound to (or `n/a` if it had none).\n- No server or data changes were needed, because each claim already says whether the last statement bound it and to what figure.\n- The first test, which checks the CSV contents exactly (including after a second user changes things), passes. The download steps in the other scenarios pass too.\n\n**Why scenario 3 fails** (line 1530 of the test): it expects the rate calendar to show `12.50` for grade A in April 2026 while viewing the sheet as of 2026-03-20. The app shows `n/a`, and it fails the same way every run.\n- That `12.50` is inherited from a parent sheet the test creates. The test never sets the parent sheet's today, so it starts as the real date, 2026-12-04, and its rate is recorded on that day.\n- In the as-of-2026-03-20 view, the app shows each parent sheet as it stood on that date, by the parent's own today. The rate didn't exist yet then, so nothing is inherited and April shows `n/a`.\n- I checked this against the running app's server, using the same requests the screens send. When the parent's today is 2026-03-20 before its rate is set, the inherited `12.50` does come back. So the expected value only holds if the real date is on or before 2026-03-20. The test was probably written when that was true.\n\nMaking it pass would mean changing how as-of views treat parent sheets, or reading the real clock differently. That would change existing behaviour unrelated to this request, and you may prefer to fix the test or its timing instead. Tell me if you want me to change the app.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2241363999999997,
+        "num_turns": 22,
+        "duration_ms": 480286,
+        "duration_api_ms": 143033,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
