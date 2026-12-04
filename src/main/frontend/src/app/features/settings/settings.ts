@@ -1,6 +1,6 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
-import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
+import { Role, SETTINGS_READ, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
 import { MyRoleApi } from './my-role-api';
 
 const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
@@ -640,6 +640,7 @@ export class Settings {
       this.session.loads();
       const sheet = this.session.sheetId();
       const seq = ++this.loadSeq;
+      const load = untracked(() => this.session.loads());
       this.showSettings(EMPTY);
       this.settingsError.set(null);
       this.delegateError.set(null);
@@ -651,6 +652,10 @@ export class Settings {
           const restore = this.keepTyped();
           this.showSettings(s);
           restore();
+          this.session.markRead(SETTINGS_READ, load);
+        },
+        error: () => {
+          if (seq === this.loadSeq) this.session.markRead(SETTINGS_READ, load);
         },
       });
     });

@@ -29,6 +29,7 @@ import { Crews } from '../crews/crews';
 import { SheetCompare } from '../compare/sheet-compare';
 import { CrewsApi, crewDueCents } from '../crews/crews-api';
 import { MyRoleApi } from '../settings/my-role-api';
+import { SETTINGS_READ } from '../settings/settings-api';
 import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
@@ -1778,7 +1779,7 @@ export class People {
 
   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
   protected exportPeople(): void {
-    this.session.whenRead([PEOPLE_READ], () => this.downloadPeople());
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadPeople());
   }
 
   private downloadPeople(): void {
@@ -1797,7 +1798,7 @@ export class People {
    * order (retired included), each person's claims oldest first, figures as the screen shows them.
    */
   protected exportClaims(): void {
-    this.session.whenRead([PEOPLE_READ], () => this.downloadClaims());
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadClaims());
   }
 
   private downloadClaims(): void {
@@ -1821,7 +1822,7 @@ export class People {
    * theirs bound by their last statement, oldest first, with the bound figure as the claim shows it.
    */
   protected exportStatement(p: Person): void {
-    this.session.whenRead([PEOPLE_READ], () => this.downloadStatement(p.id));
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadStatement(p.id));
   }
 
   private downloadStatement(personId: number): void {
