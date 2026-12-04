@@ -148,6 +148,13 @@ export interface BulkOpenResult {
   claims: Claim[];
 }
 
+/** The answer to a bulk re-date: how many were re-dated and refused, and the claims re-dated. */
+export interface BulkRedateResult {
+  redated: number;
+  refused: number;
+  claims: Claim[];
+}
+
 /** The answer to a bulk settle: how many were settled (or went to PENDING) and refused, those claims, and its batch number (null: it settled none). */
 export interface BulkSettleResult {
   settled: number;
@@ -232,6 +239,11 @@ export class ClaimsApi {
   /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
+  }
+
+  /** Re-date the selected claims in list order by the rules of re-dating one; the rest are refused. */
+  bulkRedate(sheetId: string, ids: readonly number[], date: string): Observable<BulkRedateResult> {
+    return this.http.post<BulkRedateResult>(`${this.sheet(sheetId)}/claims/bulk-redate`, { ids, date });
   }
 
   /** Settle the selected claims in list order by the rules of settling one; the rest are refused. */

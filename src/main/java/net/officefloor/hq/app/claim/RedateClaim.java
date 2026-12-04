@@ -38,6 +38,17 @@ public class RedateClaim {
             throw new InvalidSheetRequestException("Only a steward can re-date a claim.");
         }
         String raw = request == null || request.date() == null ? "" : request.date().trim();
+        Claim after = redate(sheet, id, raw, by, store, periods, people, audit, rollup);
+        response.send(after);
+    }
+
+    /**
+     * Re-date one claim as the row's re-date does (the caller has checked the user may): refused, writing
+     * nothing, for a blank or bad date, no such claim, a claim not OPEN or PENDING, one dated in a closed
+     * period, or a date after the person's retirement. Audits CLAIM_REDATED then the roll-up.
+     */
+    static Claim redate(String sheet, long id, String raw, String by, ClaimStore store, PeriodStore periods,
+            PersonStore people, Audit audit, Rollup rollup) throws InvalidSheetRequestException {
         if (raw.isEmpty()) {
             throw new InvalidSheetRequestException("Enter the claim's new date.");
         }
@@ -64,6 +75,6 @@ public class RedateClaim {
                 + (after.number() != null ? " number=" + after.number() : "") + " old=" + redated.before().date()
                 + " new=" + after.date());
         rollup.report(sheet, by, before);
-        response.send(after);
+        return after;
     }
 }

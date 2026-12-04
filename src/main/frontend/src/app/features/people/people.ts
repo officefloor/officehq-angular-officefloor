@@ -318,6 +318,27 @@ type SortKey = (typeof SORT_KEYS)[number];
           <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-redate-date">Re-date selected claims to (yyyy-mm-dd)</label>
+        <input
+          id="bulk-redate-date"
+          data-testid="bulk-redate-date"
+          type="text"
+          inputmode="numeric"
+          [value]="bulkRedateDate()"
+          (input)="bulkRedateDate.set(asValue($event)); bulkRedateError.set(null)"
+        />
+        <button type="button" data-testid="bulk-redate" (click)="bulkRedate()">Re-date selected claims</button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">
+            Re-dated: <strong data-testid="bulk-redated">{{ r.redated }}</strong>
+            Refused: <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkRedateError(); as err) {
+          <span role="alert" data-testid="bulk-redate-error">{{ err }}</span>
+        }
+      </p>
       <fieldset>
         <legend>Grade selected people</legend>
         <label for="bulk-grade">Grade</label>
@@ -988,6 +1009,45 @@ export class People {
         this.bulkSettleBusy = false;
         if (this.session.sheetId() !== sheet) return;
         this.bulkSettleError.set(errorText(e));
+      },
+    });
+  }
+  /** The new date typed for a bulk re-date. */
+  protected readonly bulkRedateDate = signal('');
+  /** The counts of the last bulk re-date; gone while the next one runs. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly bulkRedateError = signal<string | null>(null);
+  private bulkRedateBusy = false;
+
+  /** Re-date every selected claim that can be re-dated, in list order, as the row's re-date does; the rest are left as they are. */
+  protected bulkRedate(): void {
+    if (this.bulkRedateBusy) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.bulkRedateError.set('Load a sheet first.');
+      return;
+    }
+    const date = this.bulkRedateDate().trim();
+    if (!date) {
+      this.bulkRedateError.set("Enter the claims' new date.");
+      return;
+    }
+    const ids = [...this.selection.ids()];
+    this.bulkRedateBusy = true;
+    this.claimsApi.bulkRedate(sheet, ids, date).subscribe({
+      next: (r) => {
+        this.bulkRedateBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.selection.clear();
+        this.bulkRedateResult.set({ redated: r.redated, refused: r.refused });
+      },
+      error: (e: unknown) => {
+        this.bulkRedateBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.bulkRedateError.set(errorText(e));
       },
     });
   }
