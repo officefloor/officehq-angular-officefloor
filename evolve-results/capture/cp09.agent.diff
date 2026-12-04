@@ -1,0 +1,234 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 174792125..c03730d59 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -11,6 +11,8 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
++  /** The claim's number on the sheet, given when opened; "" for a draft or a voided claim. */
++  number: string;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 72c1b53a3..2d1467b2a 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -46,6 +46,7 @@ import { Session } from '../../core/session';
+     <ul data-testid="claim-list">
+       @for (c of claims(); track c.id) {
+         <li [attr.data-testid]="'claim-row-' + c.id">
++          @if (c.number) {<span aria-hidden="true">#</span>}<span data-testid="claim-number">{{ c.number }}</span>
+           <span data-testid="claim-amount">{{ c.amount }}</span>
+           on <span data-testid="claim-date">{{ c.date }}</span>
+           <span data-testid="claim-note">{{ c.note }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 6c0e40c1b..6d4982249 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -7,7 +7,7 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyClaim {
+     public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository) {
+         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
+-                request.dateOr(sheet.todayDate()), request.note(), claim.status());
++                request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number());
+         repository.update(updated);
+         return updated;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index ba3dc9965..1c6a4c1e7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,12 +2,17 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
+ 
+-/** A claim a person on a sheet makes: an amount in cents (0 or more), a date, a note and its status. */
++/** A claim a person on a sheet makes: an amount in cents (0 or more), a date, a note, its status and its number (null when it has none). */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+-        ClaimStatus status) {
++        ClaimStatus status, Long number) {
+ 
+     /** The same claim in another status. */
+     public Claim withStatus(ClaimStatus next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, next);
++        return new Claim(id, sheetId, personId, amountCents, date, note, next, number);
++    }
++
++    /** The same claim with another number (null for none). */
++    public Claim withNumber(Long next) {
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, next);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+index f52eae2a7..8f82cf3d5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+@@ -5,7 +5,7 @@ import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ 
+-/** Writes a claim's audit record: person=, amount= (as the screen shows it) and date= (yyyy-mm-dd). */
++/** Writes a claim's audit record: person=, amount= (as the screen shows it) date= (yyyy-mm-dd) and, when it has one, number=. */
+ final class ClaimAudit {
+     private ClaimAudit() {
+     }
+@@ -13,8 +13,11 @@ final class ClaimAudit {
+     static void record(Audit audit, String event, Claim claim, String user, PersonRepository people) {
+         Person person = people.find(claim.sheetId(), claim.personId());
+         ClaimResponse shown = ClaimResponse.from(claim);
+-        audit.record(AuditLine.of(event, claim.sheetId(), user,
+-                "person=" + (person == null ? "" : person.name()),
+-                "amount=" + shown.amount(), "date=" + shown.date()));
++        String personField = "person=" + (person == null ? "" : person.name());
++        String amount = "amount=" + shown.amount();
++        String date = "date=" + shown.date();
++        audit.record(claim.number() == null
++                ? AuditLine.of(event, claim.sheetId(), user, personField, amount, date)
++                : AuditLine.of(event, claim.sheetId(), user, personField, amount, date, "number=" + claim.number()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 460a7fc2c..e482f6365 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -26,7 +26,7 @@ public class ClaimRepository {
+     private static Claim map(ResultSet rs, int i) throws SQLException {
+         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
+                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
+-                ClaimStatus.valueOf(rs.getString("status")));
++                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class));
+     }
+ 
+     /** The sheet's claims, newest first. */
+@@ -56,7 +56,7 @@ public class ClaimRepository {
+             ps.setString(5, note);
+             return ps;
+         }, keys);
+-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT);
++        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null);
+     }
+ 
+     /** Changes a claim's amount, date and note. */
+@@ -69,4 +69,21 @@ public class ClaimRepository {
+     public boolean changeStatus(long id, ClaimStatus from, ClaimStatus to) {
+         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND status = ?", to.name(), id, from.name()) == 1;
+     }
++
++    /**
++     * Gives the claim the sheet's next number. The counter is bumped and read in one statement, and its
++     * row stays locked until the transaction ends, so claims opened at the same moment get distinct
++     * numbers with no gaps.
++     */
++    public long assignNextNumber(String sheetId, long id) {
++        Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
++                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
++        jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, id);
++        return number;
++    }
++
++    /** Clears a claim's number (it is not given to anyone else). */
++    public void clearNumber(long id) {
++        jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index bb59b2a3b..7891fb56a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,11 +1,12 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, the status. */
++/** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, the status, the number ("" when none). */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note,
+-        String status) {
++        String status, String number) {
+     public static ClaimResponse from(Claim c) {
+         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
+                 String.format("%d.%02d", c.amountCents() / 100, c.amountCents() % 100),
+-                c.date().toString(), c.note(), c.status().name());
++                c.date().toString(), c.note(), c.status().name(),
++                c.number() == null ? "" : String.valueOf(c.number()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 55593bb4c..9f0dd76fa 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -2,9 +2,13 @@ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Moves the claim to OPEN, refusing it when its status does not allow; the claim as it now is goes on. */
++/**
++ * Moves the claim to OPEN, refusing it when its status does not allow, and gives it the sheet's next
++ * number; the claim as it now is goes on.
++ */
+ public class OpenClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
+-        return ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
++        Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
++        return opened.withNumber(repository.assignNextNumber(opened.sheetId(), opened.id()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+index d4aa8186c..5e83ef77f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+@@ -6,12 +6,12 @@ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+-/** Audits the claim just moved to VOID (CLAIM_VOIDED); the claim goes on to the next step. */
++/** Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it had; the claim goes on, now without a number. */
+ public class RecordClaimVoided {
+     public Claim record(@Parameter Claim claim,
+             HttpServletRequest request,
+             PersonRepository people, Audit audit) {
+         ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people);
+-        return claim;
++        return claim.withNumber(null);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+index 25f7a161c..a2c7d0768 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+@@ -2,9 +2,14 @@ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Moves the claim to VOID, refusing it when its status does not allow; the claim as it now is goes on. */
++/**
++ * Moves the claim to VOID, refusing it when its status does not allow, and clears its stored number;
++ * the claim goes on still carrying the number it had, for the audit.
++ */
+ public class VoidClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
+-        return ClaimStatusChange.to(claim, ClaimStatus.VOID, repository);
++        Claim voided = ClaimStatusChange.to(claim, ClaimStatus.VOID, repository);
++        repository.clearNumber(voided.id());
++        return voided;
+     }
+ }
+diff --git a/src/main/resources/db/migration/V8__claim_number.sql b/src/main/resources/db/migration/V8__claim_number.sql
+new file mode 100644
+index 000000000..879906ec5
+--- /dev/null
++++ b/src/main/resources/db/migration/V8__claim_number.sql
+@@ -0,0 +1,4 @@
++-- A claim's number: given when it is opened (1, 2, ... per sheet, no gaps, never reused);
++-- NULL while a draft and once voided. The sheet keeps the last number it gave out.
++ALTER TABLE sheet ADD COLUMN last_claim_number BIGINT DEFAULT 0 NOT NULL;
++ALTER TABLE claim ADD COLUMN claim_number BIGINT;
