@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "776efa4c5542efc6abbb3184ecf48ceeec9623b7",
+  "reset_sha": "",
+  "preagent_sha": "0882011e2242f166e3db20d5d396a2dceee130a2",
+  "prev_sha": "0882011e2242f166e3db20d5d396a2dceee130a2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6488168,
+    "input_tokens": 32,
+    "output_tokens": 8139,
+    "cache_read_tokens": 570544,
+    "cache_creation_tokens": 46475,
+    "num_turns": 16,
+    "duration_ms": 344232,
+    "duration_api_ms": 72217,
+    "model": "claude-opus-5-5",
+    "session_id": "48c8dfab-2708-4ace-8a6e-7096d9400615",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are in, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Adding a note:** a text field and an add button. Each note is saved with the sheet's today, the user who added it, and the trimmed text. It writes `NOTE_ADDED sheet=<id> by=<user> text=<text>` to the audit file.\n- **Refused adds:** a blank note is refused with an error next to the entry. A viewer can't add one, and nobody can on an archived sheet. A refused add writes nothing to the store or the audit file.\n- **Delegation:** when someone adds a note on another user's behalf, the audit line gets `for=<user>` at the end, through the existing audit handling.\n- **The list:** notes show newest first as `<date> <user>: <text>`.\n- **As-of view:** the new table holds a sheet id, so the existing history snapshots pick it up. Under an as-of date the list shows only the notes added while the sheet's today was on or before that date.\n\n**Where the changes are**\n- **Stored data:** a new migration `V87__sheet_note.sql` adds a `sheet_note` table.\n- **Server:** a new package `net.officefloor.hq.app.note`, with two routes: `notes.GET.yml` and `notes.POST.yml` under `rest/api/sheets/{sheetId}/`. It follows the same pattern as void reasons.\n- **Front end:** a new `features/notes/` folder (the component and its API service), shown on the people screen just below the void reasons.\n\nCopying a sheet does not copy its notes. The request didn't ask for it; I can add it if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6488168,
+        "num_turns": 16,
+        "duration_ms": 344232,
+        "duration_api_ms": 72217,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
