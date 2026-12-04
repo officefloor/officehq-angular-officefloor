@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 33324237d..2a41dc669 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -10,7 +10,7 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
+-  /** The claim's number on the sheet (1, 2, ... sheet-wide, or <period>-<n> / X-<n> under period numbering), given when it is opened; null for a draft (a voided claim keeps the number it had). */
++  /** The claim's number on the sheet (1, 2, ... sheet-wide, or <period>-<n> / X-<n> under period numbering), given when it is settled or approved; null before then (a voided settled claim keeps the number it had; claims numbered on opening before this keep theirs). */
+   number: string | null;
+   /**
+    * The due fixed when the claim was settled (two decimals); null while its due is live (not settled,
+@@ -285,7 +285,7 @@ export class ClaimsApi {
+     return this.http.get<number[]>(`${this.sheet(sheetId)}/claim-locks`);
+   }
+ 
+-  /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
++  /** Open the selected claims that can be opened (unnumbered until settled); the rest are refused. */
+   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
+     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index bcb7e5f44..e8ace365e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -274,8 +274,7 @@ public class ClaimStore {
+             }
+         }
+         if (ClaimStatus.OPEN.equals(transition.to()) && reviewing) {
+-            // a reviewed claim is numbered now; it keeps who opened it
+-            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
++            // a reviewed claim stays unnumbered until it is settled; it keeps who opened it
+         } else if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
+             // a claim whose due is above the note threshold in force on its date cannot be opened with an empty note
+             java.math.BigDecimal noteThreshold = settings.noteThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
+@@ -292,9 +291,8 @@ public class ClaimStore {
+             java.math.BigDecimal shownDue = reviewThreshold == null ? null : shown(sheetId, claim);
+             if (shownDue != null && shownDue.compareTo(reviewThreshold) > 0) {
+                 made = ClaimStatus.REVIEW_IT;
+-            } else {
+-                number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
+             }
++            // an opened claim is unnumbered: it is numbered when it is settled or approved
+         }
+         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
+         // statement binding (stated, stated_due): it stays bound while pending and once rejected
+@@ -304,6 +302,11 @@ public class ClaimStore {
+         if (checkOnly) {
+             return new Changed(claim, claim, made);
+         }
++        if (ClaimStatus.SETTLED.equals(made.to()) && number == null) {
++            // a claim is numbered when it is settled (or approved): the next of its sequence, placed by its due-by
++            // now; a claim numbered before (when claims were numbered on opening) keeps its number
++            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
++        }
+         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, settle_batch = ? "
+                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                 made.to(), number, settledDue, openedBy, batch, id, sheetId, claim.status());
+@@ -1052,8 +1055,9 @@ public class ClaimStore {
+             ClaimStatus.PENDING);
+ 
+     /**
+-     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date, takes the next
+-     * number of its sequence (a draft stays unnumbered),
++     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date; a claim
++     * still carrying a number given on opening (before numbering moved to settlement) takes the next number of
++     * its sequence, any other stays unnumbered,
+      * loses any figure a statement bound it to (live again) and is listed first under its new person.
+      * Refused (nothing written) when there is no such claim or person, the person is its own, or its status
+      * does not allow it.
+@@ -1102,8 +1106,8 @@ public class ClaimStore {
+ 
+     /**
+      * Split an amount off an OPEN claim on the sheet: the claim keeps the rest of its amount and loses any
+-     * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, the next
+-     * number, opened by the user, with a due-by fixed now from the terms in force on the sheet's today, splits from it.
++     * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, no
++     * number (it is numbered when settled), opened by the user, with a due-by fixed now from the terms in force on the sheet's today, splits from it.
+      * Refused (nothing written) when there is no such claim, it is not OPEN or is deferred, the amount is not
+      * more than 0 and less than its amount, or the user's role may not open a claim.
+      */
+@@ -1147,7 +1151,7 @@ public class ClaimStore {
+         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
+         int terms = termsOn(sheetId, claim.personId(), sheets.today(sheetId)); // created now: today's terms
+         java.time.LocalDate dueBy = splitDueBy(sheetId, claim);
+-        String number = nextNumber(sheetId, dueBy);
++        String number = null; // a claim split off is unnumbered until it is settled
+         boolean lateEntry = inSoftClosed(sheetId, dueBy);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
+index f6455c6ba..da5135063 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
+@@ -56,7 +56,7 @@ public class SettlePartClaim {
+         String person = store.personName(sheet, after.personId());
+         audit.record("CLAIM_SPLIT sheet=" + sheet + " by=" + by + " person=" + person + " amount=" + after.amount()
+                 + " date=" + after.date() + (after.number() != null ? " number=" + after.number() : "")
+-                + " into=" + made.number());
++                + " into=" + (made.number() != null ? made.number() : ""));
+         audit.record(ClaimAudit.statusLine("CLAIM_OPENED", sheet, by, person, made, ""));
+         rollup.report(sheet, by, before);
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 29547b070..66051dad5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -49,7 +49,7 @@ public class SplitClaim {
+         String person = store.personName(sheet, after.personId());
+         audit.record("CLAIM_SPLIT sheet=" + sheet + " by=" + by + " person=" + person + " amount=" + after.amount()
+                 + " date=" + after.date() + (after.number() != null ? " number=" + after.number() : "")
+-                + " into=" + made.number());
++                + " into=" + (made.number() != null ? made.number() : ""));
+         audit.record(ClaimAudit.statusLine("CLAIM_OPENED", sheet, by, person, made, ""));
+         rollup.report(sheet, by, before);
+         response.send(new SplitResult(after, made));
