@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT_PATTERN, Claim, Claims, cents, money } from '../../core/claims';
+import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, money } from '../../core/claims';
 import { Grade } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -50,6 +50,13 @@ import { Session } from '../../core/session';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — <span data-testid="claim-status">{{ c.status }}</span>
+          <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+            [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+          <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
+            [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+          <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
+            [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
           <button
             type="button"
             data-testid="claim-edit"
@@ -60,6 +67,9 @@ import { Session } from '../../core/session';
           </button>
           @if (editing() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+          }
+          @if (rowError()[c.id]; as message) {
+            <p role="alert" data-testid="claim-error">{{ message }}</p>
           }
         </li>
       }
@@ -81,6 +91,8 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
+  /** The refusal shown on a claim's row, by claim id. */
+  protected readonly rowError = signal<Record<string, string>>({});
 
   /** The claim's due at its person's grade's rate, or n/a when the grade has no rate. */
   protected due(c: Claim): string {
@@ -88,11 +100,34 @@ export class PersonClaims {
     return d === null ? 'n/a' : money(d);
   }
 
+  /** Opens, settles or voids a claim; a change its status does not allow shows the error on its row. */
+  protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.store.act(sheet.id, this.session.user() ?? '', c.id, action);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
+    }
+  }
+
+  private setRowError(id: string, message: string): void {
+    this.rowError.update((m) => {
+      const next = { ...m };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
   }
 
   protected open(c: Claim): void {
+    this.setRowError(c.id, '');
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

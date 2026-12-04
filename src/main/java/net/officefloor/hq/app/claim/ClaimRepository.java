@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status";
 
     private final JdbcTemplate jdbc;
 
@@ -25,7 +25,8 @@ public class ClaimRepository {
 
     private static Claim map(ResultSet rs, int i) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
-                rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"));
+                rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
+                ClaimStatus.valueOf(rs.getString("status")));
     }
 
     /** The sheet's claims, newest first. */
@@ -55,12 +56,17 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT);
     }
 
     /** Changes a claim's amount, date and note. */
     public void update(Claim c) {
         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ?",
                 c.amountCents(), Date.valueOf(c.date()), c.note(), c.id());
+    }
+
+    /** Moves a claim from one status to another; false (and nothing changed) when it is no longer in the first. */
+    public boolean changeStatus(long id, ClaimStatus from, ClaimStatus to) {
+        return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND status = ?", to.name(), id, from.name()) == 1;
     }
 }

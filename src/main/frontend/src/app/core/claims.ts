@@ -10,6 +10,17 @@ export interface Claim {
   /** yyyy-mm-dd */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A change of a claim's status, as the server's route names it. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Only OPEN and SETTLED claims count toward claimed, due and every total. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
 export interface ClaimFields {
@@ -40,15 +51,18 @@ export class Claims {
 
   readonly list = signal<Claim[]>([]);
 
-  /** Each person's claimed, in cents, by person id. */
+  /** The claims that count toward the totals (OPEN and SETTLED). */
+  private readonly counted = computed(() => this.list().filter(counts));
+
+  /** Each person's claimed (counted claims only), in cents, by person id. */
   readonly claimedByPerson = computed(() => {
     const out = new Map<string, number>();
-    for (const c of this.list()) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.counted()) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
     return out;
   });
 
-  /** Everyone's claimed added up, in cents. */
-  readonly total = computed(() => this.list().reduce((s, c) => s + cents(c.amount), 0));
+  /** Everyone's claimed (counted claims only) added up, in cents. */
+  readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
 
   /** Reads a sheet's claims from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Claim[]> {
@@ -77,6 +91,18 @@ export class Claims {
       this.http.put<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}`,
         f,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /** Changes a claim's status; rejects (and changes nothing) when its status does not allow it. */
+  async act(sheetId: string, user: string, id: string, action: ClaimAction): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/${action}`,
+        null,
         { headers: headers(user) },
       ),
     );
