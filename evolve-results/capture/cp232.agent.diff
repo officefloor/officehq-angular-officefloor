@@ -1,0 +1,76 @@
+diff --git a/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+index 1c172c29f..95c550ff1 100644
+--- a/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
++++ b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /**
+  * POST /api/sheets/{sheetId}/grades/merge: a steward merges a grade into another. GRADE_MERGED is written,
+  * then every person whose grade in force on the sheet's today is the merged grade is given the other from
+- * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines),
+- * then the roll-up lines of the merge as a whole.
++ * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines).
++ * The merge is retroactive: every grade record of each person moved that is on the merged grade then becomes the
++ * other grade, whatever its date, so all their claims use the other grade's rates, terms and thresholds (frozen
++ * and statement-bound figures are stored and unchanged). Then the roll-up lines of the merge as a whole.
+  * Refused, writing nothing, for anyone but a steward, the same grade twice, a grade that is not one of the sheet's,
+  * a retired grade to merge into, or an archived sheet.
+  */
+@@ -46,6 +48,7 @@ public class MergeGrade {
+         audit.record("GRADE_MERGED sheet=" + sheet + " by=" + by + " from=" + from + " into=" + into);
+         Rollup.Snapshot start = rollup.snapshot(sheet);
+         int merged = 0;
++        java.util.List<Long> moved = new java.util.ArrayList<>();
+         for (Person p : store.list(sheet)) {
+             if (!from.equals(p.grade())) continue;
+             PersonFields fields = new PersonFields(p.name(), into, null, null, p.terms(), p.contact(), p.tags());
+@@ -57,8 +60,13 @@ public class MergeGrade {
+                     + (Objects.equals(p.terms(), updated.terms()) ? ""
+                             : " terms=" + (updated.terms() == null ? "" : updated.terms())));
+             rollup.report(sheet, by, before);
++            moved.add(p.id());
+             merged++;
+         }
++        // retroactive: every grade record of a moved person on the merged grade becomes the other grade
++        for (Long id : moved) {
++            store.regradeAll(sheet, id, from, into);
++        }
+         // the merge as a whole: the figures that moved since before it
+         rollup.report(sheet, by, start);
+         response.send(new GradeMergeResult(merged));
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 18461308a..901aaf962 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -294,7 +294,31 @@ public class PersonStore {
+                 sheetId, personId, grade, date, java.sql.Date.valueOf(sheets.today(sheetId)));
+     }
+ 
+-    static final String SELF_PATRON = "A person cannot be their own patron.";
++    /**
++     * A retroactive grade merge for one person: every grade record of theirs on the merged grade becomes the other
++     * grade, whatever its from-date (each rewrite recorded in the as-of history as made on the sheet's today).
++     */
++    public void regradeAll(String sheetId, long personId, String from, String into) {
++        java.sql.Date today = java.sql.Date.valueOf(sheets.today(sheetId));
++        List<java.time.LocalDate> dates = jdbc.query("SELECT from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?"
++                + " AND grade = ? ORDER BY from_date NULLS FIRST, id", (rs, i) -> {
++                    java.sql.Date d = rs.getDate(1);
++                    return d == null ? null : d.toLocalDate();
++                }, sheetId, personId, from);
++        if (dates.isEmpty()) {
++            return;
++        }
++        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?",
++                into, sheetId, personId, from);
++        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?",
++                into, sheetId, personId, from);
++        for (java.time.LocalDate d : dates) {
++            jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
++                    sheetId, personId, into, d == null ? null : java.sql.Date.valueOf(d), today);
++        }
++    }
++
++    static final String SELF_PATRON ="A person cannot be their own patron.";
+     static final String PATRON_TAKEN = "That person is already a patron.";
+ 
+     /** Name another person on the sheet as the person's patron; refused for themselves or one already named. */
