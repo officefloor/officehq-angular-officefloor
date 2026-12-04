@@ -231,7 +231,7 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/transfer`, { toSheet });
   }
 
-  /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */
+  /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with the sheet's default grade if new; blank: A). */
   quickAdd(sheetId: string, input: { name: string; amount: string }): Observable<QuickAddResult> {
     return this.http.post<QuickAddResult>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);
   }

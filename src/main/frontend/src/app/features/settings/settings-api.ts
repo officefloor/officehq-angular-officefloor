@@ -98,6 +98,8 @@ export interface Settings {
   reviewSla?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
   proofKinds?: string | null;
+  /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
+  defaultGrade?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -174,6 +176,8 @@ export interface SettingsChange {
   reviewSla?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
   proofKinds?: string | null;
+  /** The default grade (A, B or C; blank: A); null: left as it is. */
+  defaultGrade?: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

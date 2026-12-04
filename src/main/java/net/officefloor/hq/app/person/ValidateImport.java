@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Set;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
@@ -14,7 +15,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * name or contact repeated within the import is refused too. Nothing is written here.
  */
 public class ValidateImport {
-    public void validate(@RequestBody ImportRequest request, Out<ImportLines> lines) throws InvalidSheetRequestException {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportRequest request,
+            net.officefloor.hq.app.settings.SettingsStore settings, Out<ImportLines> lines)
+            throws InvalidSheetRequestException {
+        String defaultGrade = settings.defaultGrade(net.officefloor.hq.app.sheet.SheetIds.check(sheetId));
         String text = request == null || request.text() == null ? "" : request.text();
         String[] raw = text.split("\r?\n|\r", -1);
         List<PersonFields> checked = new ArrayList<>();
@@ -32,7 +36,7 @@ public class ValidateImport {
             }
             PersonFields fields;
             try {
-                fields = PersonRules.check(new PersonRequest(parts[0], parts[1], null, null,
+                fields = PersonRules.check(new PersonRequest(parts[0], parts[1].isBlank() ? defaultGrade : parts[1], null, null,
                         parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : ""));
             } catch (InvalidSheetRequestException e) {
                 throw new InvalidSheetRequestException("Line " + number + ": " + e.getMessage());

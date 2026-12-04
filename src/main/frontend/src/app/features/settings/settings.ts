@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, proofKinds: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, proofKinds: null, defaultGrade: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -212,6 +212,14 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="proofKindsDirty = true"
           (input)="proofKinds.set(asValue($event)); proofKindsDirty = true; settingsError.set(null)"
         />
+        <label for="setting-default-grade">Default grade (A, B or C; a quick-added person, or an imported line with a blank grade, takes it; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGrade()"
+          (focus)="defaultGradeDirty = true"
+          (input)="defaultGrade.set(asValue($event)); defaultGradeDirty = true; settingsError.set(null)"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -355,6 +363,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Escalation gap: <strong data-testid="setting-escalate-after-current">{{ current().escalateAfter ?? '' }}</strong></p>
       <p>Review SLA: <strong data-testid="setting-review-sla-current">{{ current().reviewSla ?? '' }}</strong></p>
       <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{{ current().proofKinds ?? '' }}</strong></p>
+      <p>Default grade: <strong data-testid="setting-default-grade-current">{{ current().defaultGrade ?? '' }}</strong></p>
       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
       <p>Parent sheet: <strong data-testid="setting-parent-current">{{ current().parent ?? '' }}</strong></p>
       <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
@@ -499,6 +508,7 @@ export class Settings {
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
   protected readonly proofKinds = signal('');
+  protected readonly defaultGrade = signal('');
   protected readonly fiscalStartMonth = signal('1');
   protected readonly parent = signal('');
   protected readonly entryDate = signal('');
@@ -527,6 +537,7 @@ export class Settings {
   protected escalateAfterDirty = false;
   protected reviewSlaDirty = false;
   protected proofKindsDirty = false;
+  protected defaultGradeDirty = false;
   protected fiscalStartMonthDirty = false;
   protected parentDirty = false;
   protected entryDateDirty = false;
@@ -584,6 +595,7 @@ export class Settings {
       [this.escalateAfter, () => this.escalateAfterDirty, () => (this.escalateAfterDirty = true)],
       [this.reviewSla, () => this.reviewSlaDirty, () => (this.reviewSlaDirty = true)],
       [this.proofKinds, () => this.proofKindsDirty, () => (this.proofKindsDirty = true)],
+      [this.defaultGrade, () => this.defaultGradeDirty, () => (this.defaultGradeDirty = true)],
       [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
       [this.parent, () => this.parentDirty, () => (this.parentDirty = true)],
       [this.entryDate, () => this.entryDateDirty, () => (this.entryDateDirty = true)],
@@ -661,6 +673,8 @@ export class Settings {
     this.reviewSlaDirty = false;
     this.proofKinds.set(s.proofKinds ?? '');
     this.proofKindsDirty = false;
+    this.defaultGrade.set(s.defaultGrade ?? '');
+    this.defaultGradeDirty = false;
     this.session.setReviewSla(s.reviewSla ?? null);
     this.session.setPot(s.pot ?? null);
     this.fiscalStartMonth.set(s.fiscalStartMonth ?? '1');
@@ -850,6 +864,11 @@ export class Settings {
       this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.');
       return;
     }
+    const defaultGrade = this.defaultGrade().trim().toUpperCase();
+    if (this.defaultGradeDirty && defaultGrade && !['A', 'B', 'C'].includes(defaultGrade)) {
+      this.settingsError.set('Choose a default grade of A, B or C, or leave it blank.');
+      return;
+    }
     const fiscalStartMonth = this.fiscalStartMonth().trim();
     if (this.fiscalStartMonthDirty && !/^(0?[1-9]|1[0-2])$/.test(fiscalStartMonth)) {
       this.settingsError.set('Enter a fiscal year start month from 1 to 12.');
@@ -911,7 +930,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.proofKindsDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -963,6 +982,7 @@ export class Settings {
       escalateAfter: this.escalateAfterDirty ? escalateAfter : null,
       reviewSla: this.reviewSlaDirty ? reviewSla : null,
       proofKinds: this.proofKindsDirty ? proofKinds : null,
+      defaultGrade: this.defaultGradeDirty ? defaultGrade : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

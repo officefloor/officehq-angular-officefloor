@@ -313,6 +313,12 @@ public class SaveSettings {
                 }
             }
         }
+        // the default grade: one of the grades (blank: A; not dated)
+        String rawDefaultGrade = request == null || request.defaultGrade() == null ? null
+                : request.defaultGrade().trim().toUpperCase(java.util.Locale.ROOT);
+        if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty() && !SettingsStore.GRADES.contains(rawDefaultGrade)) {
+            throw new InvalidSheetRequestException("Choose a default grade of A, B or C, or leave it blank.");
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -477,6 +483,12 @@ public class SaveSettings {
             store.setProofKinds(sheet, proofKinds);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_KINDS
                     + " value=" + String.join(",", proofKinds));
+        }
+        // the default grade only decides the grade of people added later: it changes no one, so no roll-up lines follow
+        if (rawDefaultGrade != null) {
+            store.setDefaultGrade(sheet, rawDefaultGrade);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.DEFAULT_GRADE
+                    + " value=" + rawDefaultGrade);
         }
         response.send(store.load(sheet));
     }

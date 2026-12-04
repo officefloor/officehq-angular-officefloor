@@ -66,6 +66,9 @@ public class SettingsStore {
     public static final String REVIEW_SLA = "review-sla";
     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
+    /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
+     * blank: A. Not dated. */
+    public static final String DEFAULT_GRADE = "default-grade";
     /** A proof's kinds. */
     public static final String RECEIPT = "receipt";
     public static final String PHOTO = "photo";
@@ -142,7 +145,8 @@ public class SettingsStore {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(),
                 escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)),
                 reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)),
-                proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)));
+                proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)),
+                defaultGradeSetting(sheetId));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -467,6 +471,26 @@ public class SettingsStore {
     public void setProofKinds(String sheetId, List<String> kinds) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, PROOF_KINDS, kinds.isEmpty() ? null : String.join(",", kinds));
+    }
+
+    /** The default grade as set; null when blank. */
+    public String defaultGradeSetting(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, DEFAULT_GRADE);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The grade a new person takes when none is given: the default grade, or A when it is blank. */
+    public String defaultGrade(String sheetId) {
+        String v = defaultGradeSetting(sheetId);
+        return v == null ? "A" : v;
+    }
+
+    public void setDefaultGrade(String sheetId, String grade) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, DEFAULT_GRADE, grade == null || grade.isEmpty() ? null : grade);
     }
 
     /** The review SLA (whole days); null when blank (none). */

@@ -150,7 +150,7 @@ type SortKey = (typeof SORT_KEYS)[number];
         }
       </form>
       <form data-testid="import-form" aria-label="Import people" (submit)="importSubmit($event)">
-        <label for="import-people">Import people (one per line: name,grade,terms,contact; terms and contact may be left out)</label>
+        <label for="import-people">Import people (one per line: name,grade,terms,contact; terms and contact may be left out; a blank grade takes the default grade)</label>
         <textarea
           id="import-people"
           data-testid="import-people"

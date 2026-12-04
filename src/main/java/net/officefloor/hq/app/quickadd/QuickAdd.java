@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/quick-add: a DRAFT claim of the amount, dated the sheet's today with an
- * empty note, for the named person, adding them (grade A) first when the name is not on the sheet.
+ * empty note, for the named person, adding them (with the sheet's default grade; blank: A) first when the name is not on the sheet.
  * It is one change: every refusal is decided before anything is written or audited, and the whole
  * runs in one transaction.
  */
