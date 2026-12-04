@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index cc5e97719..4ea0d75af 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -70,7 +70,7 @@ export interface Settings {
+   noteThreshold: string | null;
+   /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold, grace-A/B/C, proof-threshold-A/B/C, rounding, review-threshold), every value recorded, oldest from-date first. */
+   dated: Record<string, DatedValue[]>;
+-  /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
++  /** The permission matrix: for each action (open, settle, void, reassign, close, reopen, today) the roles that may do it, comma separated; blank: the standing rule. */
+   permissions: Record<string, string>;
+   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
+   graceDays: string | null;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index f583fcde5..f4553cf58 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -9,9 +9,9 @@ const DAYS = /^\d{1,4}$/;
+ const PCT = /^\d{1,10}(\.\d{1,2})?$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ /** The actions whose roles the permission matrix sets (setting key perm-<action>). */
+-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+-const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
++const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
+ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, pendingSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index a6a3cbbe0..9f55ee785 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -254,7 +254,7 @@ public class SaveSettings {
+                 : request.permissions();
+         for (String key : rawPerms.keySet()) {
+             if (!SettingsStore.PERM_ACTIONS.contains(key)) {
+-                throw new InvalidSheetRequestException("Choose a permission of open, settle, void, reassign, close or reopen.");
++                throw new InvalidSheetRequestException("Choose a permission of open, settle, void, reassign, close, reopen or today.");
+             }
+         }
+         for (String action : SettingsStore.PERM_ACTIONS) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index e10731f23..b9181ae42 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -95,11 +95,11 @@ public class SettingsStore {
+     public static final String PARENT = "parent";
+ 
+     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
+-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     /** The standing rule of each action: the roles that may do it while its entry is blank. */
+     private static final Map<String, List<String>> PERM_DEFAULTS = Map.of("open", List.of(CLERK, STEWARD), "settle",
+             List.of(CLERK, STEWARD), "void", List.of(CLERK, STEWARD), "close", List.of(CLERK, STEWARD), "reassign",
+-            List.of(STEWARD), "reopen", List.of(STEWARD));
++            List.of(STEWARD), "reopen", List.of(STEWARD), "today", List.of(CLERK, STEWARD));
+ 
+     /** The settings key of an action's permission entry. */
+     public static String permKey(String action) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java b/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
+index 20d549fbe..887114e7f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
+@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * PUT /api/sheets/{sheetId}/today: first, with the score log on, audit one SCORE line per person (list order)
++ * PUT /api/sheets/{sheetId}/today: refused (nothing written) when the permission matrix does not let the
++ * user's role change the today (blank: anyone but a viewer); first, with the score log on, audit one SCORE line per person (list order)
+  * with their score on the day being left; then audit one SNAPSHOT line per person (list order) with their
+  * due-total on the day being left; then store the sheet's new today; when the sheet has grace days, close
+  * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
+@@ -31,6 +32,10 @@ public class SaveToday {
+             net.officefloor.hq.app.person.PersonStore people, ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
+         String id = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
++        // the permission matrix decides who may change the today (blank: anyone but a viewer)
++        if (!settings.allowed(id, by, "today")) {
++            throw new InvalidSheetRequestException("Your role (" + settings.role(id, by) + ") may not change the sheet's today.");
++        }
+         Rollup.Snapshot before = rollup.snapshot(id);
+         LocalDate dayLeft = store.today(id);
+         // with the score log on: one SCORE per person, in list order, with the score on the day being left
