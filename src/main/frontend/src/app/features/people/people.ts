@@ -4,6 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { Consolidated, GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
+import { PersonPlans, PlanGenerate } from '../plans/plans';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
 import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
@@ -27,7 +28,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 // The sheet's people, in list order (by position; the up and down buttons swap neighbours), with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -139,6 +140,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <p role="alert" data-testid="import-error">{{ err }}</p>
         }
       </form>
+      <app-plan-generate (madeClaim)="claimSaved($event)" />
       <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
         <label for="paste-claims">Paste claims (one per line: name,amount,date,note; end the note with " #ref" to give a reference)</label>
         <textarea
@@ -354,7 +356,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -408,6 +410,9 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   [locked]="lockedIds()"
                   (saved)="claimSaved($event)"
                 />
+              </td>
+              <td>
+                <app-person-plans [personId]="p.id" [personName]="p.name" />
               </td>
               <td>
                 <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>

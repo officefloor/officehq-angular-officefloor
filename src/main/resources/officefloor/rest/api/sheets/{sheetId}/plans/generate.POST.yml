@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: generate
+generate:
+  class: net.officefloor.hq.app.plan.GeneratePlans
+  govern: [ transaction ]
