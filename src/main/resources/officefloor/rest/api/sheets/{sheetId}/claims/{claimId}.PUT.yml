@@ -13,6 +13,10 @@ load:
 apply:
   class: net.officefloor.hq.app.claim.ApplyClaim
   govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimEdited
+  govern: [ transaction ]
   next: respond
 respond:
   class: net.officefloor.hq.app.claim.RespondWithClaim

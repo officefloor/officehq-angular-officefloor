@@ -9,6 +9,10 @@ load:
 apply:
   class: net.officefloor.hq.app.person.ApplyPerson
   govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonEdited
+  govern: [ transaction ]
   next: respond
 respond:
   class: net.officefloor.hq.app.person.RespondWithPerson
