@@ -124,7 +124,7 @@ public class StatementStore {
                 status = c.status();
                 settledDue = c.due();
             }
-            boolean bound = bindingThen && c.stated() && !ClaimStatus.PENDING.equals(status);
+            boolean bound = bindingThen && c.stated();
             boolean counts = status != null
                     && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
                             && c.deferredUntil().compareTo(asOf.toString()) > 0)

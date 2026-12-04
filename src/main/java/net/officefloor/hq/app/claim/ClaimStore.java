@@ -232,7 +232,7 @@ public class ClaimStore {
             }
         }
         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
-        // statement binding (stated, stated_due): it is not bound while pending, and is again once rejected
+        // statement binding (stated, stated_due): it stays bound while pending and once rejected
         // settling one at a time (or a rejection back to OPEN) leaves the claim in no batch; a bulk settle
         // sets the batch afterwards (assignBatch); approving keeps the batch that sent it to PENDING
         Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
@@ -504,8 +504,8 @@ public class ClaimStore {
      * start) divided by 100, rounded to cents as {@link Rounding} decides; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
-        // a statement does not bind a PENDING claim: it shows and totals its live figure
-        if (claim.stated() && !ClaimStatus.PENDING.equals(claim.status())) {
+        // a statement binds a PENDING claim like any other: it shows and totals the bound figure
+        if (claim.stated()) {
             return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
         }
         return liveDue(sheetId, claim);

@@ -107,9 +107,9 @@ public final class ClaimStatus {
                 && counts(status, open(c.status()) && p.heldOn(c.date(), today) && !bound(c));
     }
 
-    /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+    /** Whether a statement bound the claim to a figure (a PENDING claim included). */
     public static boolean bound(Claim c) {
-        return c.stated() && !PENDING.equals(c.status());
+        return c.stated();
     }
 
     /** The day (yyyy-mm-dd) a claim was last deleted as its status log records it; null when never. */

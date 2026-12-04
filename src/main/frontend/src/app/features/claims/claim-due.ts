@@ -72,14 +72,14 @@ export function claimDueCents(
   return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
 }
 
-/** The figure under a claim's late charge: bound by a statement (not while PENDING), else its rate figure (no floor). */
+/** The figure under a claim's late charge: bound by a statement (PENDING included), else its rate figure (no floor). */
 function figureCents(
   c: Claim,
   rates: readonly Rate[],
   grades: readonly GradeFrom[],
   halfUp: boolean,
 ): number | null {
-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : toCents(c.statedDue);
+  if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
   return dueCents(toCents(c.amount), claimRateOn(rates, grade, c.date, c.addedSeq), halfUp);

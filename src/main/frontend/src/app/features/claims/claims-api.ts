@@ -121,9 +121,9 @@ export interface HoldSpan {
   to: string | null;
 }
 
-/** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+/** Whether a statement bound the claim to a figure (a PENDING claim included). */
 export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 /** Whether the claim is held: dated within one of its person's holds and not bound by a statement. */
