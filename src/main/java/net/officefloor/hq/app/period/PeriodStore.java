@@ -52,13 +52,83 @@ public class PeriodStore {
     }
 
     /** Add an amount to a person's opening figure for a period. */
-    public void addOpening(String sheetId, String period, long personId, java.math.BigDecimal amount) {
+    public boolean addOpening(String sheetId, String period, long personId, java.math.BigDecimal amount) {
         int n = jdbc.update("UPDATE opening_balance SET amount = amount + ? WHERE sheet_id = ? AND period_name = ?"
                 + " AND person_id = ?", amount, sheetId, period, personId);
         if (n == 0) {
             jdbc.update("INSERT INTO opening_balance (sheet_id, period_name, person_id, amount) VALUES (?, ?, ?, ?)",
                     sheetId, period, personId, amount);
+            return true;
         }
+        return false;
+    }
+
+    /** The last rollover made on a sheet, kept so it can be undone; null when none (or it was undone). */
+    public record LastRollover(String by, java.time.LocalDate on, int fy, List<String> periods,
+            List<RolloverOpening> openings) {
+    }
+
+    /** An opening amount a rollover added: created when the opening row did not exist before. */
+    public record RolloverOpening(String period, long personId, java.math.BigDecimal amount, boolean created) {
+    }
+
+    /** Remember a rollover as the sheet's last, replacing any earlier one. */
+    public void rememberRollover(String sheetId, LastRollover last) {
+        forgetRollover(sheetId);
+        jdbc.update("INSERT INTO last_rollover (sheet_id, made_by, made_on, fy) VALUES (?, ?, ?, ?)", sheetId,
+                last.by(), Date.valueOf(last.on()), last.fy());
+        for (String name : last.periods()) {
+            jdbc.update("INSERT INTO last_rollover_period (sheet_id, period_name) VALUES (?, ?)", sheetId, name);
+        }
+        for (RolloverOpening o : last.openings()) {
+            jdbc.update("INSERT INTO last_rollover_opening (sheet_id, period_name, person_id, amount, created) "
+                    + "VALUES (?, ?, ?, ?, ?)", sheetId, o.period(), o.personId(), o.amount(), o.created());
+        }
+    }
+
+    /** The sheet's last rollover, or null. */
+    public LastRollover lastRollover(String sheetId) {
+        List<LastRollover> found = jdbc.query("SELECT made_by, made_on, fy FROM last_rollover WHERE sheet_id = ?",
+                (rs, i) -> new LastRollover(rs.getString(1), rs.getDate(2).toLocalDate(), rs.getInt(3), List.of(),
+                        List.of()), sheetId);
+        if (found.isEmpty()) {
+            return null;
+        }
+        LastRollover head = found.get(0);
+        List<String> periods = jdbc.queryForList(
+                "SELECT period_name FROM last_rollover_period WHERE sheet_id = ? ORDER BY period_name", String.class,
+                sheetId);
+        List<RolloverOpening> openings = jdbc.query("SELECT period_name, person_id, amount, created "
+                + "FROM last_rollover_opening WHERE sheet_id = ?",
+                (rs, i) -> new RolloverOpening(rs.getString(1), rs.getLong(2), rs.getBigDecimal(3), rs.getBoolean(4)),
+                sheetId);
+        return new LastRollover(head.by(), head.on(), head.fy(), periods, openings);
+    }
+
+    /** Forget the sheet's last rollover. */
+    public void forgetRollover(String sheetId) {
+        jdbc.update("DELETE FROM last_rollover_opening WHERE sheet_id = ?", sheetId);
+        jdbc.update("DELETE FROM last_rollover_period WHERE sheet_id = ?", sheetId);
+        jdbc.update("DELETE FROM last_rollover WHERE sheet_id = ?", sheetId);
+    }
+
+    /** Take back an opening amount a rollover added (removing the row when the rollover created it). */
+    public void takeBackOpening(String sheetId, RolloverOpening o) {
+        if (o.created()) {
+            jdbc.update("DELETE FROM opening_balance WHERE sheet_id = ? AND period_name = ? AND person_id = ?",
+                    sheetId, o.period(), o.personId());
+        } else {
+            jdbc.update("UPDATE opening_balance SET amount = amount - ? WHERE sheet_id = ? AND period_name = ?"
+                    + " AND person_id = ?", o.amount(), sheetId, o.period(), o.personId());
+        }
+    }
+
+    /** Remove a period and what is kept against it. */
+    public void remove(String sheetId, String name) {
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_pool_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM opening_balance WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period WHERE sheet_id = ? AND name = ?", sheetId, name);
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft, cap, locked";
@@ -248,6 +318,9 @@ public class PeriodStore {
     public void clear() {
         jdbc.update("DELETE FROM period_person_total");
         jdbc.update("DELETE FROM period_pool_snapshot");
+        jdbc.update("DELETE FROM last_rollover_opening");
+        jdbc.update("DELETE FROM last_rollover_period");
+        jdbc.update("DELETE FROM last_rollover");
         jdbc.update("DELETE FROM period");
     }
 }

@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: undo
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]

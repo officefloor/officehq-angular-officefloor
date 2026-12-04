@@ -27,7 +27,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * belong, by due-by, to a period of the old year and were OPEN or PENDING at that period's end) is worked out;
  * the next fiscal year's twelve monthly periods are generated as the fiscal year generator does; each non-zero
  * open figure is added to the person's opening figure for the new year's first period (audited OPENING_SET);
- * then ROLLOVER fy=FY&lt;old&gt; periods=&lt;made&gt; is audited.
+ * then ROLLOVER fy=FY&lt;old&gt; periods=&lt;made&gt; is audited. Rolling over again the fiscal year the sheet's last
+ * rollover rolled over (not undone) sets no openings a second time. The rollover is remembered as the sheet's
+ * last, so its steward can undo it on the same sheet-today (see UndoRollover).
  */
 public class RolloverYear {
     public void rollover(@PathVariable("sheetId") String sheetId, @Val RolloverFields fields, PeriodStore store,
@@ -101,18 +103,25 @@ public class RolloverYear {
                 first = p;
             }
         }
-        if (first != null) {
+        // a fiscal year already rolled over (and not undone) carries no openings a second time
+        PeriodStore.LastRollover previous = store.lastRollover(sheet);
+        boolean again = previous != null && previous.fy() == fields.year();
+        List<PeriodStore.RolloverOpening> added = new ArrayList<>();
+        if (first != null && !again) {
             for (Person person : onSheet.values()) {
                 BigDecimal amount = open.get(person.id());
                 if (amount == null || amount.signum() == 0) {
                     continue;
                 }
                 amount = amount.setScale(2);
-                store.addOpening(sheet, first.name(), person.id(), amount);
+                boolean created = store.addOpening(sheet, first.name(), person.id(), amount);
+                added.add(new PeriodStore.RolloverOpening(first.name(), person.id(), amount, created));
                 audit.record("OPENING_SET sheet=" + sheet + " by=" + by + " name=" + person.name() + " period="
                         + first.name() + " amount=" + amount.toPlainString());
             }
         }
+        store.rememberRollover(sheet, new PeriodStore.LastRollover(by, claims.today(sheet), fields.year(),
+                made.stream().map(Period::name).toList(), added));
         audit.record("ROLLOVER sheet=" + sheet + " by=" + by + " fy=FY" + fields.year() + " periods=" + made.size());
         response.send(new RolloverResult(made.size(), made));
     }

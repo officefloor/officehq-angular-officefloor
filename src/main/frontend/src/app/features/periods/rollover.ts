@@ -17,6 +17,7 @@ import { PeriodsApi } from './periods-api';
         (input)="year.set(asValue($event)); error.set(null)"
       />
       <button type="submit" data-testid="rollover">Roll year over</button>
+      <button type="button" data-testid="rollover-undo" (click)="undo()">Undo last rollover</button>
       @if (made() !== null) {
         <span role="status">Periods made: <strong data-testid="rollover-made">{{ made() }}</strong></span>
       }
@@ -50,6 +51,30 @@ export class Rollover {
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  protected undo(): void {
+    if (this.busy) return;
+    this.error.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy = true;
+    this.api.rolloverUndo(sheet).subscribe({
+      next: () => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.made.set(null);
+        this.rolled.emit(sheet);
+      },
+      error: (e: unknown) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.error.set(errorText(e));
+      },
+    });
   }
 
   protected submit(event: Event): void {

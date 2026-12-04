@@ -80,6 +80,12 @@ export class PeriodsApi {
     return this.http.post<GenerateResult>(`/api/sheets/${encodeURIComponent(sheetId)}/rollover`, { year });
   }
 
+  /** Undo the sheet's last rollover (only its steward, on the same sheet-today, while no claim belongs to
+   * a period it generated): its periods are removed and its openings taken back. */
+  rolloverUndo(sheetId: string): Observable<GenerateResult> {
+    return this.http.post<GenerateResult>(`/api/sheets/${encodeURIComponent(sheetId)}/rollover/undo`, {});
+  }
+
   /** Make the four calendar quarters of the year, named <year>-Q1 to <year>-Q4; clashing quarters are left out. */
   generateQuarters(sheetId: string, year: string): Observable<GenerateResult> {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-quarters`, { year });
