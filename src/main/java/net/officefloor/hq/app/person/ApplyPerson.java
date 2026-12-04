@@ -18,7 +18,7 @@ public class ApplyPerson {
         if (!repository.update(person.id(), expected, request.name(), request.grade())) {
             throw conflict();
         }
-        return new Person(person.id(), person.sheetId(), request.name(), request.grade(), expected + 1);
+        return person.edited(request.name(), request.grade(), expected + 1);
     }
 
     private static PersonConflictException conflict() {

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by, stated, stated_due_cents";
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +28,7 @@ public class ClaimRepository {
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
                 ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
                 rs.getObject("settled_due_cents", Long.class),
-                rs.getString("opened_by"));
+                rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class));
     }
 
     /** The sheet's claims, newest first. */
@@ -58,7 +58,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
     /** Changes a claim's amount, date and note. */
@@ -97,5 +97,16 @@ public class ClaimRepository {
     /** Clears a claim's number (it is not given to anyone else). */
     public void clearNumber(long id) {
         jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
+    }
+
+    /** The person's claims on the sheet, newest first. */
+    public List<Claim> listForPerson(String sheetId, long personId) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+                ClaimRepository::map, sheetId, personId);
+    }
+
+    /** Binds a claim to the figure it has at a statement (null: none), or unbinds it (stated false). */
+    public void setStated(long id, boolean stated, Long dueCents) {
+        jdbc.update("UPDATE claim SET stated = ?, stated_due_cents = ? WHERE id = ?", stated, stated ? dueCents : null, id);
     }
 }

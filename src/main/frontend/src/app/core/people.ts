@@ -11,6 +11,12 @@ export interface Person {
   grade: Grade;
   /** Bumped on every save; an edit sends back the version it loaded. */
   version: number;
+  /** How many statements the person has had. */
+  statementCount: number;
+  /** The last statement's due-total, two decimals ("n/a" when it had none); "" with no statement. */
+  statedTotal: string;
+  /** The sheet's today (yyyy-mm-dd) the last statement was taken on; "" with no statement. */
+  statementDate: string;
 }
 
 export interface PersonFields {
@@ -56,6 +62,22 @@ export class People {
         { headers: headers(user) },
       ),
     );
+    this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
+  }
+
+  /** Takes the person's statement; rejects (and changes nothing) when refused. */
+  async statement(sheetId: string, user: string, id: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/statement`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+  }
+
+  /** Shows a person as the store now has them. */
+  replace(person: Person): void {
     this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
   }
 

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, cents, money } from '../../core/claims';
+import { Claims, cents, figure, keepsFigure, money } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -61,6 +61,21 @@ import { PersonClaims } from '../claims/person-claims';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+            @if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
+            @if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+            <button
+              type="button"
+              data-testid="person-statement"
+              [attr.aria-label]="'Take statement for ' + p.name"
+              [attr.aria-busy]="stating()[p.id] ?? false"
+              (click)="statement(p)"
+            >
+              Statement
+            </button>
+            @if (rowError()[p.id]; as message) {
+              <p role="alert" data-testid="person-error">{{ message }}</p>
+            }
             <app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" />
           </li>
         }
@@ -83,6 +98,10 @@ export class PeoplePanel {
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  /** The refusal shown on a person's row, by person id. */
+  protected readonly rowError = signal<Record<string, string>>({});
+  /** A statement is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly stating = signal<Record<string, boolean>>({});
 
   /** The sheet's due-total: everyone's due-total added up, skipping the ones that are n/a. */
   protected readonly dueTotal = computed(() =>
@@ -91,24 +110,57 @@ export class PeoplePanel {
 
   /**
    * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
-   * claim's frozen due, otherwise its live due at their grade's rate in force on the claim's date
-   * (a claim with no figure adds nothing). 0 with nothing that counts. null (n/a) when their grade
-   * has no rate on the sheet's today, unless a settled claim keeps a figure.
+   * claim's frozen due, else the figure bound at their last statement, else its live due at their
+   * grade's rate in force on the claim's date (a claim with no figure adds nothing). 0 with nothing
+   * that counts. null (n/a) when their grade has no rate on the sheet's today, unless a settled or
+   * stated claim keeps a figure.
    */
   protected personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
     let total = 0;
     let frozen = false;
     for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
-      if (c.status === 'SETTLED' && c.settledDue) {
-        frozen = true;
-        total += cents(c.settledDue);
-      } else {
-        total += this.rates.due(cents(c.amount), p.grade, c.date) ?? 0;
-      }
+      if (keepsFigure(c)) frozen = true;
+      total += figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date)) ?? 0;
     }
     if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
     return total;
+  }
+
+  /**
+   * Takes the person's statement; the row then shows the person and their claims as the store now
+   * has them. A refusal shows the error on the row.
+   */
+  protected async statement(p: Person): Promise<void> {
+    if (this.stating()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.stating.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      const person = await this.people.statement(sheet.id, user, p.id);
+      try {
+        await this.claims.reload(sheet.id, user);
+      } catch {
+        // the statement was taken; the claims show their new binding on the next load
+      }
+      this.people.replace(person);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The statement could not be taken.');
+    } finally {
+      this.stating.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  private setRowError(id: string, message: string): void {
+    this.rowError.update((m) => {
+      const next = { ...m };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
   }
 
   protected shown(c: number | null): string {

@@ -17,6 +17,10 @@ export interface Claim {
   settledDue: string;
   /** The user who opened the claim; "" when it was never opened. That user cannot settle it. */
   openedBy: string;
+  /** Bound at its person's last statement: it shows and totals the figure it had then (statedDue). */
+  stated: boolean;
+  /** The figure bound at the statement, two decimals; "n/a" when it had none; "" when not stated. */
+  statedDue: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -27,6 +31,21 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 /** Only OPEN and SETTLED claims count toward claimed, due and every total. */
 export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'SETTLED';
+}
+
+/**
+ * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
+ * bound at its person's last statement; else its live due (null when no rate applies).
+ */
+export function figure(c: Claim, live: () => number | null): number | null {
+  if (c.status === 'SETTLED' && c.settledDue) return cents(c.settledDue);
+  if (c.stated) return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
+  return live();
+}
+
+/** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
+export function keepsFigure(c: Claim): boolean {
+  return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue && c.statedDue !== 'n/a');
 }
 
 export interface ClaimFields {
@@ -84,6 +103,11 @@ export class Claims {
         headers: headers(user),
       }),
     );
+  }
+
+  /** Re-reads the sheet's claims from the store and shows them. */
+  async reload(sheetId: string, user: string): Promise<void> {
+    this.list.set(await this.fetch(sheetId, user));
   }
 
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */

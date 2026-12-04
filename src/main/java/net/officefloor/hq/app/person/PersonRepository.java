@@ -13,6 +13,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PersonRepository {
 
+    private static final String COLUMNS =
+            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date";
+
     private final JdbcTemplate jdbc;
 
     public PersonRepository(JdbcTemplate jdbc) {
@@ -20,20 +23,22 @@ public class PersonRepository {
     }
 
     private static Person map(ResultSet rs, int i) throws SQLException {
+        java.sql.Date stated = rs.getDate("statement_date");
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
-                rs.getString("grade"), rs.getLong("version"));
+                rs.getString("grade"), rs.getLong("version"), rs.getInt("statement_count"),
+                rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate());
     }
 
     /** The sheet's people in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonRepository::map, sheetId);
     }
 
     /** The person with this id on this sheet, or null. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND id = ?",
                 PersonRepository::map, sheetId, id);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -72,5 +77,16 @@ public class PersonRepository {
     public boolean update(long id, long version, String name, String grade) {
         return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
                 + " WHERE id = ? AND version = ?", name, grade, id, version) == 1;
+    }
+
+    /** Locks the person's row until the transaction ends, so two statements for them run one after the other. */
+    public void lock(long id) {
+        jdbc.queryForList("SELECT id FROM person WHERE id = ? FOR UPDATE", id);
+    }
+
+    /** Records a statement: one more in the count, its due-total in cents (null when n/a) and its date. */
+    public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
+                + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
     }
 }
