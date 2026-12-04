@@ -1,0 +1,641 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 86f8a5cf2..b1a0d59f0 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -48,6 +48,7 @@ export class Session {
+   private readonly inheritedChangesState = signal(0);
+   private readonly datedState = signal<Record<string, DatedValue[]>>({});
+   private readonly asOfState = signal<string | null>(null);
++  private readonly previewState = signal<string | null>(null);
+   private loadSeq = 0;
+   /** Whether a load of the sheet is in flight. */
+   private loading = false;
+@@ -57,8 +58,18 @@ export class Session {
+ 
+   readonly user = this.userState.asReadonly();
+   readonly sheetId = this.sheetState.asReadonly();
+-  /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
+-  readonly today = this.todayState.asReadonly();
++  /**
++   * The date every figure on this screen is worked out on (yyyy-mm-dd): the preview date while one is set,
++   * else the active sheet's today; null until the sheet has been read from the store.
++   */
++  readonly today = computed(() => (this.todayState() === null ? null : (this.previewState() ?? this.todayState())));
++  /** The active sheet's real today (yyyy-mm-dd), null until read: every change and every default date uses it. */
++  readonly realToday = this.todayState.asReadonly();
++  /**
++   * The date this user's screen previews the sheet as if it were its today (yyyy-mm-dd), null: none. While set,
++   * every figure is shown as of that date over the sheet's current records; changes still use the real today.
++   */
++  readonly preview = this.previewState.asReadonly();
+   /** Whether the active sheet is archived: it stays visible and every change to it is refused. */
+   readonly archived = this.archivedState.asReadonly();
+   /** The number of the active sheet's last settle batch (bulk settle that settled any); null when none. */
+@@ -82,7 +93,7 @@ export class Session {
+   readonly latePct = this.latePctState.asReadonly();
+   /** The active sheet's cap (two decimals) on a person's due-total in force on its today; null: none. */
+   readonly cap = computed(() => {
+-    const dated = valueOn(this.datedState()['cap'], this.todayState());
++    const dated = valueOn(this.datedState()['cap'], this.today());
+     return dated === undefined ? this.capState() : dated;
+   });
+   /** The cap in cents; null: none. */
+@@ -100,7 +111,7 @@ export class Session {
+     const pcts = this.datedState()['late-pct'];
+     const dated = this.datedState();
+     return {
+-      today: this.todayState(),
++      today: this.today(),
+       pctOn: (date: string) => valueOn(pcts, date) ?? DEFAULT_LATE_PCT,
+       policyDate: this.policyDateState(),
+       graceOn: (grade: string, date: string) => Number(valueOn(dated[`grace-${grade}`], date) || 0),
+@@ -194,6 +205,15 @@ export class Session {
+     return id ? this.loadSheet(id) : of(null);
+   }
+ 
++  /** Preview the sheet as if its today were a date (null: clear), re-reading it. Emits null on success, else an error. */
++  setPreview(date: string | null): Observable<string | null> {
++    const trimmed = date === null ? null : date.trim();
++    if (trimmed !== null && !isDate(trimmed)) return of('Enter the preview date as yyyy-mm-dd.');
++    this.previewState.set(trimmed);
++    const id = this.sheetState();
++    return id ? this.loadSheet(id) : of(null);
++  }
++
+   /** Change the active sheet's today. Emits null on success, else an error. */
+   setToday(date: string): Observable<string | null> {
+     const id = this.sheetState();
+diff --git a/src/main/frontend/src/app/core/user-header.ts b/src/main/frontend/src/app/core/user-header.ts
+index 002563a81..a359b9c64 100644
+--- a/src/main/frontend/src/app/core/user-header.ts
++++ b/src/main/frontend/src/app/core/user-header.ts
+@@ -8,6 +8,8 @@ export const USER_HEADER = 'X-User';
+ /** Sends the signed-in user's name with every request to the server. */
+ /** The header carrying the date the screen shows the sheet as of, while one is set. */
+ export const AS_OF_HEADER = 'X-As-Of';
++/** The header carrying the screen's preview date on its reads (never on a change), while one is set. */
++export const PREVIEW_HEADER = 'X-Preview';
+ 
+ /** Sends the signed-in user's name, and the screen's as-of date while one is set, with every request. */
+ export const userHeaderInterceptor: HttpInterceptorFn = (req, next) => {
+@@ -17,5 +19,7 @@ export const userHeaderInterceptor: HttpInterceptorFn = (req, next) => {
+   const headers: Record<string, string> = {};
+   if (user) headers[USER_HEADER] = encodeURIComponent(user);
+   if (asOf) headers[AS_OF_HEADER] = asOf;
++  const preview = session.preview();
++  if (preview && req.method === 'GET') headers[PREVIEW_HEADER] = preview;
+   return next(Object.keys(headers).length ? req.clone({ setHeaders: headers }) : req);
+ };
+diff --git a/src/main/frontend/src/app/features/holidays/holidays.ts b/src/main/frontend/src/app/features/holidays/holidays.ts
+index a3596de14..430b4d10d 100644
+--- a/src/main/frontend/src/app/features/holidays/holidays.ts
++++ b/src/main/frontend/src/app/features/holidays/holidays.ts
+@@ -73,7 +73,7 @@ export class Holidays {
+       this.error.set('Load a sheet first.');
+       return;
+     }
+-    const date = this.date().trim() || (this.session.today() ?? '');
++    const date = this.date().trim() || (this.session.realToday() ?? '');
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+       this.error.set('Enter a holiday date as yyyy-mm-dd.');
+       return;
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 2bf291c2f..36924b900 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -44,7 +44,7 @@ import { LocaleFigures } from '../../core/locale-figures';
+         </form>
+         @if (session.sheetId(); as id) {
+           <p>Sheet: <strong data-testid="sheet-current-id">{{ id }}</strong></p>
+-          @if (session.today(); as today) {
++          @if (session.realToday(); as today) {
+             <p>Today: <strong data-testid="sheet-today">{{ today }}</strong></p>
+           }
+           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
+@@ -124,6 +124,23 @@ import { LocaleFigures } from '../../core/locale-figures';
+               <p role="alert" data-testid="asof-error">{{ err }}</p>
+             }
+           </form>
++          <form data-testid="preview-form" (submit)="setPreview($event)">
++            <label for="preview-date">Preview as if today were (yyyy-mm-dd)</label>
++            <input
++              id="preview-date"
++              data-testid="preview-date"
++              inputmode="numeric"
++              placeholder="yyyy-mm-dd"
++              [value]="previewInput()"
++              (input)="previewInput.set(asValue($event)); previewError.set(null)"
++            />
++            <button type="submit" data-testid="preview-set">Set preview</button>
++            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
++            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
++            @if (previewError(); as err) {
++              <p role="alert" data-testid="preview-error">{{ err }}</p>
++            }
++          </form>
+           <app-dashboard />
+           <app-duplicates />
+           <app-snapshots />
+@@ -148,6 +165,8 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal<string | null>(null);
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal<string | null>(null);
+   protected readonly cloneInput = signal('');
+   protected readonly locales = LOCALES;
+   /** The locale chosen in the select: the user's saved locale until they pick another. */
+@@ -231,6 +250,17 @@ export class Home {
+     this.session.setAsOf(null).subscribe((err) => this.asOfError.set(err));
+   }
+ 
++  protected setPreview(event: Event): void {
++    event.preventDefault();
++    this.previewError.set(null);
++    this.session.setPreview(this.previewInput()).subscribe((err) => this.previewError.set(err));
++  }
++
++  protected clearPreview(): void {
++    this.previewError.set(null);
++    this.session.setPreview(null).subscribe((err) => this.previewError.set(err));
++  }
++
+   protected saveToday(event: Event): void {
+     event.preventDefault();
+     if (this.savingToday) return;
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index cfb68ae96..134d732a1 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -195,7 +195,7 @@ export class Periods {
+       this.genError.set('Load a sheet first.');
+       return;
+     }
+-    const from = this.genFrom().trim() || (this.session.today() ?? '');
++    const from = this.genFrom().trim() || (this.session.realToday() ?? '');
+     const to = this.genTo().trim();
+     if (!from || !validFrom(from)) {
+       this.genError.set('Enter a from-date as yyyy-mm-dd.');
+@@ -358,7 +358,7 @@ export class Periods {
+       this.error.set('Load a sheet first.');
+       return;
+     }
+-    const today = this.session.today() ?? '';
++    const today = this.session.realToday() ?? '';
+     const input: PeriodInput = {
+       name: this.name().trim(),
+       from: this.from().trim() || today,
+diff --git a/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java b/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
+index 554f8711f..609e552ea 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
++++ b/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
+@@ -48,6 +48,13 @@ public class AsOfHistory {
+     /** The header the front end sends while its screen shows the sheet as of a date (yyyy-mm-dd). */
+     public static final String HEADER = "X-As-Of";
+ 
++    /**
++     * The header the front end sends on its reads while its screen previews the sheet as if its today were a
++     * date (yyyy-mm-dd): the sheet's current records, with that date standing in for its today. Changes never
++     * carry it, so they always use the sheet's real today.
++     */
++    public static final String PREVIEW_HEADER = "X-Preview";
++
+     /** The label of the snapshot of a sheet before its first change. */
+     private static final LocalDate START = LocalDate.of(1, 1, 1);
+ 
+@@ -79,6 +86,75 @@ public class AsOfHistory {
+         }
+     }
+ 
++    /**
++     * Read the sheet as it stood at the end of the as-of header's date; else, with a preview date, its current
++     * records as if its today were that date (worked out in a transaction rolled back, so nothing a change of
++     * today does happens and nothing is written); as it is now when there is neither.
++     */
++    public <T> T read(String sheetId, String header, String previewHeader, Supplier<T> reader)
++            throws InvalidSheetRequestException {
++        if (parse(header) == null) {
++            LocalDate preview = parsePreview(previewHeader);
++            if (preview != null) {
++                return readTreePreview(sheetId, List.of(), preview, reader);
++            }
++        }
++        return read(sheetId, header, reader);
++    }
++
++    /** Read a tree of sheets as {@link #readTree}; with only a preview date, each with that date as its today. */
++    public <T> T readTree(String sheetId, java.util.Collection<String> others, String header, String previewHeader,
++            Supplier<T> reader) throws InvalidSheetRequestException {
++        if (parse(header) == null) {
++            LocalDate preview = parsePreview(previewHeader);
++            if (preview != null) {
++                return readTreePreview(sheetId, others, preview, reader);
++            }
++        }
++        return readTree(sheetId, others, header, reader);
++    }
++
++    /** The preview date the header asks for; null when none. */
++    public static LocalDate parsePreview(String header) throws InvalidSheetRequestException {
++        if (header == null || header.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(header.trim());
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetRequestException("Enter the preview date as yyyy-mm-dd.");
++        }
++    }
++
++    private <T> T readTreePreview(String sheetId, java.util.Collection<String> others, LocalDate preview,
++            Supplier<T> reader) {
++        sheets.today(sheetId);
++        Set<String> all = new java.util.TreeSet<>();
++        all.add(sheetId);
++        all.addAll(others);
++        List<ReentrantLock> held = new ArrayList<>();
++        try {
++            for (String id : all) {
++                ReentrantLock lock = locks.computeIfAbsent(id, k -> new ReentrantLock());
++                lock.lock();
++                held.add(lock);
++            }
++            return tx.execute(status -> {
++                status.setRollbackOnly();
++                for (String id : all) {
++                    if (id.equals(sheetId) || sheets.exists(id)) {
++                        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(preview), id);
++                    }
++                }
++                return reader.get();
++            });
++        } finally {
++            for (int i = held.size() - 1; i >= 0; i--) {
++                held.get(i).unlock();
++            }
++        }
++    }
++
+     /** Read the sheet as it stood at the end of the header's date; as it is now when there is none. */
+     public <T> T read(String sheetId, String header, Supplier<T> reader) throws InvalidSheetRequestException {
+         LocalDate asOf = parse(header);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index ce911c761..16423c341 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/claims: every claim on the sheet, newest first. */
+ public class ListClaims {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, ClaimStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, ClaimStore store,
+             ObjectResponse<List<Claim>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListTags.java b/src/main/java/net/officefloor/hq/app/claim/ListTags.java
+index eca078f41..d9709698a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListTags.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListTags.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/tags: every tag ever used on a claim of the sheet, sorted. */
+ public class ListTags {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, ClaimStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, ClaimStore store,
+             ObjectResponse<List<String>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.tagsUsed(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.tagsUsed(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+index 3ada7c532..bb0d85b15 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  */
+ public class ListConsolidated {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             SettingsStore settings, Rollup rollup, PersonStore personStore, ClaimStore claimStore,
+             ObjectResponse<Consolidated> response)
+             throws InvalidSheetRequestException {
+@@ -33,7 +34,7 @@ public class ListConsolidated {
+         // the tree as it is now (the parent links are kept outside the sheets' history)
+         List<String> tree = SheetTree.descendants(settings, sheet);
+         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
+-        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
++        response.send(history.readTree(sheet, tree, asOf, preview, () -> figures(rollup, personStore, claimStore, sheet, tree)));
+     }
+ 
+     private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ListCrews.java b/src/main/java/net/officefloor/hq/app/crew/ListCrews.java
+index e46c5ad7b..d1ae7397a 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/ListCrews.java
++++ b/src/main/java/net/officefloor/hq/app/crew/ListCrews.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/crews: the sheet's crews in the order added, each with its lead and members. */
+ public class ListCrews {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             CrewStore store, ObjectResponse<List<Crew>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/duplicate/ListDuplicates.java b/src/main/java/net/officefloor/hq/app/duplicate/ListDuplicates.java
+index 730e1ac24..d277584c5 100644
+--- a/src/main/java/net/officefloor/hq/app/duplicate/ListDuplicates.java
++++ b/src/main/java/net/officefloor/hq/app/duplicate/ListDuplicates.java
+@@ -32,11 +32,12 @@ public class ListDuplicates {
+     }
+ 
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             PersonStore people, ClaimStore claims, ObjectResponse<List<String>> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> {
++        response.send(history.read(sheet, asOf, preview, () -> {
+             Map<Long, TreeMap<Key, Integer>> counts = new java.util.HashMap<>();
+             for (Claim c : claims.list(sheet)) {
+                 if (ClaimStatus.VOID.equals(c.status()) || ClaimStatus.DELETED.equals(c.status())) continue;
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/ListHolidays.java b/src/main/java/net/officefloor/hq/app/holiday/ListHolidays.java
+index 46d7d00e2..15d9d7806 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/ListHolidays.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/ListHolidays.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/holidays: the sheet's holidays, by date. */
+ public class ListHolidays {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             HolidayStore store, ObjectResponse<List<Holiday>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/note/ListNotes.java b/src/main/java/net/officefloor/hq/app/note/ListNotes.java
+index 1aa3e103b..01c0138d8 100644
+--- a/src/main/java/net/officefloor/hq/app/note/ListNotes.java
++++ b/src/main/java/net/officefloor/hq/app/note/ListNotes.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/notes: the sheet's notes newest first (as of a date: those added by its end). */
+ public class ListNotes {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             NoteStore store, ObjectResponse<List<Note>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+index 0def91fc3..df9db5953 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/periods: the sheet's periods, by from-date. */
+ public class ListPeriods {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PeriodStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, PeriodStore store,
+             ObjectResponse<List<Period>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index c4ee7aadb..ce3fa40da 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/people: the sheet's people in their list order (by position). */
+ public class ListPeople {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PersonStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, PersonStore store,
+             ObjectResponse<List<Person>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListWatches.java b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+index 1a715d8eb..db63e5a3d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListWatches.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+@@ -12,10 +12,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/watches: the ids of the people on the sheet the signed-in user watches. */
+ public class ListWatches {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, WatchStore watches,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, WatchStore watches,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
+             ObjectResponse<List<Long>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> watches.watchedBy(sheet, SignedInUser.name(user))));
++        response.send(history.read(sheet, asOf, preview, () -> watches.watchedBy(sheet, SignedInUser.name(user))));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
+index 53fb4b70b..b7ddc2606 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
+@@ -22,14 +22,16 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  */
+ public class ListPoolHistory {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings, PoolSnapshots snapshots,
+             ObjectResponse<List<PoolHistory>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         LocalDate shown = AsOfHistory.parse(asOf);
+-        LocalDate today = shown != null ? shown : sheets.today(sheet);
+-        List<Period> list = history.read(sheet, asOf, () -> periods.list(sheet));
+-        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, () -> snapshots.fixed(sheet));
++        LocalDate previewed = shown == null ? AsOfHistory.parsePreview(preview) : null;
++        LocalDate today = shown != null ? shown : previewed != null ? previewed : sheets.today(sheet);
++        List<Period> list = history.read(sheet, asOf, preview, () -> periods.list(sheet));
++        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, preview, () -> snapshots.fixed(sheet));
+         List<PoolHistory> out = new ArrayList<>();
+         for (Period p : list) {
+             if (p.to() == null || p.to().compareTo(today.toString()) > 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListPools.java b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+index db7ef785c..9019f204b 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListPools.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/pools: the sheet's pools in the order added, each with its members. */
+ public class ListPools {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             PoolStore store, ObjectResponse<List<Pool>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListRates.java b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+index c0d39e59c..afc9b3eca 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/rates: the sheet's rate for each grade that has one, then the rates its parent sheets supply (marked inherited). */
+ public class ListRates {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, RateStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, RateStore store,
+             ObjectResponse<List<Rate>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.withInherited(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.withInherited(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+index 51249ca26..db8fb6707 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+@@ -20,14 +20,15 @@ public class LoadDashboard {
+     }
+ 
+     public void load(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, SettingsStore settings,
+             Rollup rollup, ObjectResponse<DashboardResponse> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String name = SignedInUser.name(user);
+         // the tree as it is now (the parent links are kept outside the sheets' history)
+         java.util.List<String> tree = SheetTree.descendants(settings, sheet);
+-        response.send(history.readTree(sheet, tree, asOf, () -> {
++        response.send(history.readTree(sheet, tree, asOf, preview, () -> {
+             if (!SettingsStore.STEWARD.equals(settings.role(sheet, name))) {
+                 return new DashboardResponse(null, null, null);
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 4ebe57d35..1d7f337d5 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -283,6 +283,12 @@ public class Rollup {
+         return parts;
+     }
+ 
++    /** The person's net part (two decimals) of the shared claims that count on the sheet's today; zero when none. */
++    public BigDecimal sharePart(String sheetId, long personId) {
++        BigDecimal part = shareParts(new Context(sheetId), people.list(sheetId)).get(personId);
++        return part == null ? BigDecimal.ZERO.setScale(2) : part;
++    }
++
+     /** A holder's part of a claim's due: the due times the share divided by 100, rounded half to even. */
+     public static BigDecimal partOf(BigDecimal due, String share) {
+         return due.setScale(2, RoundingMode.HALF_EVEN).multiply(new BigDecimal(share))
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ListSettings.java b/src/main/java/net/officefloor/hq/app/settings/ListSettings.java
+index 6e3e4d17a..ada605bda 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ListSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ListSettings.java
+@@ -10,9 +10,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/settings: the sheet's roles and clerk limit. */
+ public class ListSettings {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, SettingsStore store,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, SettingsStore store,
+             ObjectResponse<Settings> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.load(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.load(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index a2ba1a877..9c0b86767 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -32,9 +32,12 @@ public class StatementStore {
+     private final SettingsStore settings;
+     private final AsOfStore history;
+     private final net.officefloor.hq.app.pool.PoolStore pools;
++    private final org.springframework.beans.factory.ObjectProvider<net.officefloor.hq.app.rollup.Rollup> rollup;
+ 
+     public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings,
+-            AsOfStore history, net.officefloor.hq.app.pool.PoolStore pools) {
++            AsOfStore history, net.officefloor.hq.app.pool.PoolStore pools,
++            org.springframework.beans.factory.ObjectProvider<net.officefloor.hq.app.rollup.Rollup> rollup) {
++        this.rollup = rollup;
+         this.history = history;
+         this.pools = pools;
+         this.settings = settings;
+@@ -66,6 +69,12 @@ public class StatementStore {
+                 claims.bind(sheetId, c.id(), false, null);
+             }
+         }
++        // a share's part moves from the claim's own person to its holder, as in the live due-total
++        BigDecimal part = rollup.getObject().sharePart(sheetId, personId);
++        if (part.signum() != 0) {
++            total = total.add(part);
++            anyFigure = true;
++        }
+         // n/a when the grade in force today has no rate today and no counted claim has a figure
+         BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)
+                 ? SettingsStore.capped(total, settings.cap(sheetId), cutTotal(sheetId, personId, today))
+diff --git a/src/main/java/net/officefloor/hq/app/template/ListTemplates.java b/src/main/java/net/officefloor/hq/app/template/ListTemplates.java
+index 09107d952..5c470ebbf 100644
+--- a/src/main/java/net/officefloor/hq/app/template/ListTemplates.java
++++ b/src/main/java/net/officefloor/hq/app/template/ListTemplates.java
+@@ -11,10 +11,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/templates: the sheet's claim templates in the order first saved. */
+ public class ListTemplates {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             ClaimTemplateStore store, ObjectResponse<List<ClaimTemplate>> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/voidreason/ListVoidReasons.java b/src/main/java/net/officefloor/hq/app/voidreason/ListVoidReasons.java
+index 1629a07be..fe987e2dd 100644
+--- a/src/main/java/net/officefloor/hq/app/voidreason/ListVoidReasons.java
++++ b/src/main/java/net/officefloor/hq/app/voidreason/ListVoidReasons.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /** GET /api/sheets/{sheetId}/void-reasons: the sheet's void reasons in the order added, each with its VOID count. */
+ public class ListVoidReasons {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
+             VoidReasonStore store, ObjectResponse<List<VoidReason>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
++        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
+     }
+ }
