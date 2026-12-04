@@ -82,7 +82,7 @@ public class PersonStore {
                 }, sheetId);
         java.util.Map<Long, List<String>> statements = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
-                + " ORDER BY person_id, statement_date, seq, id",
+                + " ORDER BY person_id, seq, id",
                 (java.sql.ResultSet rs) -> {
                     statements.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(statementLine(rs));
                 }, sheetId);
@@ -193,10 +193,10 @@ public class PersonStore {
         return rs.getDate(2).toLocalDate() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString());
     }
 
-    /** A person's statement lines (each still standing), oldest first: by date, then in the order taken. */
+    /** A person's statement lines (each still standing), in the order taken. */
     private List<String> statementsOf(String sheetId, long personId) {
         return jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
-                + " AND person_id = ? ORDER BY statement_date, seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
+                + " AND person_id = ? ORDER BY seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
     }
 
     /** A person's snapshot lines, oldest first. */

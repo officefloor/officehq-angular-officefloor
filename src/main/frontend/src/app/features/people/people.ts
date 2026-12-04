@@ -8,7 +8,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
-import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
+import { addDays, cappedCents, claimDueCents, personAgedCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { OpeningImport } from '../periods/opening-import';
@@ -193,6 +193,11 @@ type SortKey = (typeof SORT_KEYS)[number];
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <p>Cut total: <strong data-testid="rollup-cut-total">{{ cutTotal() }}</strong></p>
+      <p>
+        Due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ aged().upTo30 }}</strong>,
+        31–60 days <strong data-testid="rollup-aged-31-60">{{ aged().upTo60 }}</strong>,
+        61+ days <strong data-testid="rollup-aged-61">{{ aged().over60 }}</strong>
+      </p>
       <section aria-labelledby="consolidated-heading" data-testid="consolidated">
         <h3 id="consolidated-heading">Consolidated (this sheet and its descendants)</h3>
         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
@@ -883,6 +888,21 @@ export class People {
       open += s.open;
     }
     return { settled: formatCents(settled), open: formatCents(open) };
+  });
+  /** Everyone's age buckets of OPEN and PENDING dues that count, each simply added up (not trimmed). */
+  protected readonly aged = computed(() => {
+    let upTo30 = 0;
+    let upTo60 = 0;
+    let over60 = 0;
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    for (const p of this.people()) {
+      const a = personAgedCents(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
+      upTo30 += a.upTo30;
+      upTo60 += a.upTo60;
+      over60 += a.over60;
+    }
+    return { upTo30: formatCents(upTo30), upTo60: formatCents(upTo60), over60: formatCents(over60) };
   });
   /** Everyone's overdue claims that count: how many, and their dues in cents (trimmed of the highest and lowest person). */
   protected readonly overdue = computed(() => {
