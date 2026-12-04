@@ -48,7 +48,7 @@ public class MergePerson {
             throw new InvalidSheetRequestException("A retired person cannot be merged.");
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        Person merged = store.merge(sheet, from, into);
+        Person merged = store.merge(sheet, from, into, by);
         audit.record("PERSON_MERGED sheet=" + sheet + " by=" + by + " from=" + from.name() + " into=" + into.name());
         rollup.report(sheet, by, before);
         response.send(merged);

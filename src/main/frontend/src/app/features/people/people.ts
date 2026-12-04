@@ -809,6 +809,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <button type="button" data-testid="person-merge" (click)="merge(p, mergeInto.value)">
                   Merge<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <button type="button" data-testid="person-merge-undo" (click)="undoMerge(p)">
+                  Undo last merge<span class="visually-hidden"> into {{ p.name }}</span>
+                </button>
                 <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
                 <input
                   #transferTo
@@ -2105,6 +2108,32 @@ export class People {
         this.merging.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         // the row goes when the sheet is read again, together with the claims it hands on
+        this.reload(sheet);
+      },
+      error: (e: unknown) => {
+        this.merging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Undo the last merge into the person (whoever made it, the same sheet-today): the merged person is back. */
+  protected undoMerge(p: Person): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.merging.has(p.id)) return;
+    this.merging.add(p.id);
+    this.api.undoMerge(sheet, p.id).subscribe({
+      next: () => {
+        this.merging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        // the merged person's row comes back when the sheet is read again, with their claims
         this.reload(sheet);
       },
       error: (e: unknown) => {

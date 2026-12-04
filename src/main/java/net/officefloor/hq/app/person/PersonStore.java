@@ -872,6 +872,156 @@ public class PersonStore {
         return find(sheetId, t);
     }
 
+    /** The tables of a merged person's own rows that a merge drops, kept to put back when it is undone. */
+    private static final List<String> MERGE_DROPPED = List.of("person_hold", "person_retirement", "person_watch",
+            "person_grade", "person_grade_history", "person_terms_dated");
+
+    /**
+     * Merge as {@link #merge(String, Person, Person)} does, made by the user: the merge is kept (who made it, the
+     * sheet's today, and what of the merged person it dropped or moved) so it can be undone.
+     */
+    public Person merge(String sheetId, Person from, Person into, String by) {
+        long f = from.id();
+        java.util.HashMap<String, Object> saved = new java.util.HashMap<>();
+        List<java.util.Map<String, Object>> self = jdbc.queryForList("SELECT * FROM person WHERE sheet_id = ? AND id = ?",
+                sheetId, f);
+        saved.put("person", new java.util.HashMap<>(self.get(0)));
+        java.util.HashMap<String, Object> tables = new java.util.HashMap<>();
+        for (String table : MERGE_DROPPED) {
+            List<java.util.HashMap<String, Object>> rows = new java.util.ArrayList<>();
+            for (java.util.Map<String, Object> r : jdbc.queryForList("SELECT * FROM " + table
+                    + " WHERE sheet_id = ? AND person_id = ? ORDER BY id", sheetId, f)) {
+                rows.add(new java.util.HashMap<>(r));
+            }
+            tables.put(table, new java.util.ArrayList<>(rows));
+        }
+        saved.put("tables", tables);
+        saved.put("claims", new java.util.ArrayList<>(jdbc.queryForList(
+                "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?", Long.class, sheetId, f)));
+        saved.put("aliases", new java.util.ArrayList<>(jdbc.queryForList(
+                "SELECT id FROM person_alias WHERE sheet_id = ? AND person_id = ?", Long.class, sheetId, f)));
+        saved.put("statements", new java.util.ArrayList<>(jdbc.queryForList(
+                "SELECT id FROM person_statement WHERE sheet_id = ? AND person_id = ?", Long.class, sheetId, f)));
+        Person merged = merge(sheetId, from, into);
+        List<Long> nameAlias = jdbc.queryForList("SELECT id FROM person_alias WHERE sheet_id = ? AND person_id = ?"
+                + " AND alias_key = ? ORDER BY id DESC", Long.class, sheetId, into.id(), nameKey(from.name()));
+        saved.put("nameAlias", nameAlias.isEmpty() ? null : nameAlias.get(0));
+        byte[] bytes;
+        try (java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                java.io.ObjectOutputStream o = new java.io.ObjectOutputStream(out)) {
+            o.writeObject(saved);
+            o.flush();
+            bytes = out.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        jdbc.update("INSERT INTO person_merge (sheet_id, into_id, from_id, made_by, made_on, saved) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, into.id(), f, by, java.sql.Date.valueOf(sheets.today(sheetId)), bytes);
+        return merged;
+    }
+
+    /** A merge kept for undoing: who made it, the sheet's today when made, and whether it was undone. */
+    public record MergeRecord(long id, long intoId, long fromId, String madeBy, java.time.LocalDate madeOn,
+            boolean undone, byte[] saved) {
+    }
+
+    /** The last merge into the person on the sheet (undone or not); null when none was made. */
+    public MergeRecord lastMergeInto(String sheetId, long intoId) {
+        List<MergeRecord> found = jdbc.query("SELECT id, into_id, from_id, made_by, made_on, undone, saved FROM person_merge"
+                + " WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC FETCH FIRST 1 ROWS ONLY",
+                (rs, i) -> new MergeRecord(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4),
+                        rs.getDate(5).toLocalDate(), rs.getBoolean(6), rs.getBytes(7)), sheetId, intoId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * Undo a merge into the person: the merged person is back (at the end of the list, with their grades, terms,
+     * holds, retirements and watches) with the claims that came from them as they are now, their statements and
+     * their own aliases, which leave the other's (the alias of their name goes); patron, pool and crew changes
+     * stay. Refused, writing nothing, when their name is now a name or another alias on the sheet. Answers with
+     * the person restored.
+     */
+    @SuppressWarnings("unchecked")
+    public Person undoMerge(String sheetId, MergeRecord m) throws InvalidSheetRequestException {
+        java.util.Map<String, Object> saved;
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(m.saved()))) {
+            saved = (java.util.Map<String, Object>) in.readObject();
+        } catch (java.io.IOException | ClassNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+        long f = m.fromId();
+        long t = m.intoId();
+        java.util.Map<String, Object> person = (java.util.Map<String, Object>) saved.get("person");
+        Long nameAlias = (Long) saved.get("nameAlias");
+        List<Long> aliasIds = (List<Long>) saved.get("aliases");
+        String name = (String) person.get("NAME");
+        String key = nameKey(name);
+        Integer taken = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM person WHERE sheet_id = ? AND (name_key = ? OR id = ?))"
+                + " + (SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ? AND id <> ?)", Integer.class,
+                sheetId, key, f, sheetId, key, nameAlias == null ? -1L : nameAlias);
+        if (taken != null && taken > 0) {
+            throw new InvalidSheetRequestException(name + " is already a name or alias on this sheet.");
+        }
+        if (nameAlias != null) {
+            jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND id = ?", sheetId, nameAlias);
+        }
+        java.util.Map<String, Object> row = new java.util.LinkedHashMap<>(person);
+        row.remove("LIST_POS"); // back at the end of the list
+        insertRow("person", row);
+        java.util.Map<String, Object> tables = (java.util.Map<String, Object>) saved.get("tables");
+        for (String table : MERGE_DROPPED) {
+            for (java.util.Map<String, Object> r : (List<java.util.Map<String, Object>>) tables.getOrDefault(table,
+                    List.of())) {
+                java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>(r);
+                copy.remove("ID");
+                insertRow(table, copy);
+            }
+        }
+        for (Long a : aliasIds) {
+            jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND id = ? AND person_id = ?", f,
+                    sheetId, a, t);
+        }
+        for (Long c : (List<Long>) saved.get("claims")) {
+            int n = jdbc.update("UPDATE claim SET person_id = ? WHERE sheet_id = ? AND id = ? AND person_id = ?", f,
+                    sheetId, c, t);
+            if (n > 0) {
+                jdbc.update("UPDATE claim_lock SET person_id = ? WHERE sheet_id = ? AND claim_id = ?", f, sheetId, c);
+            }
+        }
+        List<Long> statementIds = (List<Long>) saved.get("statements");
+        if (!statementIds.isEmpty()) {
+            for (Long s : statementIds) {
+                jdbc.update("UPDATE person_statement SET person_id = ? WHERE sheet_id = ? AND id = ? AND person_id = ?",
+                        f, sheetId, s, t);
+            }
+            renumberStatements(sheetId, f);
+            renumberStatements(sheetId, t);
+        }
+        jdbc.update("UPDATE person SET version = version + 1 WHERE sheet_id = ? AND id = ?", sheetId, t);
+        jdbc.update("UPDATE person_merge SET undone = TRUE WHERE id = ?", m.id());
+        return find(sheetId, f);
+    }
+
+    /** Number the person's statements 1.. in the order taken, and keep their count and last statement with them. */
+    private void renumberStatements(String sheetId, long personId) {
+        List<Object[]> rows = jdbc.query("SELECT id, due_total, statement_date FROM person_statement WHERE sheet_id = ?"
+                + " AND person_id = ? ORDER BY seq, id", (rs, i) -> new Object[] { rs.getLong(1), rs.getBigDecimal(2),
+                        rs.getDate(3) }, sheetId, personId);
+        for (int i = 0; i < rows.size(); i++) {
+            jdbc.update("UPDATE person_statement SET seq = ? WHERE id = ?", i + 1, rows.get(i)[0]);
+        }
+        Object[] last = rows.isEmpty() ? new Object[3] : rows.get(rows.size() - 1);
+        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ?"
+                + " AND id = ?", rows.size(), last[1], last[2], sheetId, personId);
+    }
+
+    /** Insert a row of the table from its columns, as read back by a SELECT *. */
+    private void insertRow(String table, java.util.Map<String, Object> row) {
+        String columns = String.join(", ", row.keySet());
+        String marks = String.join(", ", java.util.Collections.nCopies(row.size(), "?"));
+        jdbc.update("INSERT INTO " + table + " (" + columns + ") VALUES (" + marks + ")", row.values().toArray());
+    }
+
     /**
      * Move the merged person's statements to the person merged into: they count first (seq 1..m) and the
      * other's own follow, so the other's last statement stays theirs; having none, it becomes the merged

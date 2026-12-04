@@ -244,6 +244,11 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { intoId });
   }
 
+  /** Undo the last merge into the person (whoever made it, the same sheet-today): the merged person is back. */
+  undoMerge(sheetId: string, id: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/merge-undo`, {});
+  }
+
   /** Undo the transfer that brought the person here (a steward, the day they arrived): they go back. */
   undoTransfer(sheetId: string, id: number): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/transfer-undo`, {});
