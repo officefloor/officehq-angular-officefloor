@@ -1,0 +1,4 @@
+# The sheet's settings: its clerk limit ("" no limit) and the roles it assigns.
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings
+  govern: [ readonly-transaction ]

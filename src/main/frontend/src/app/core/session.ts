@@ -5,6 +5,7 @@ import { Claims } from './claims';
 import { People } from './people';
 import { Periods } from './periods';
 import { Rates } from './rates';
+import { Settings } from './settings';
 
 export interface Sheet {
   id: string;
@@ -20,6 +21,7 @@ export class Session {
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
+  private readonly settings = inject(Settings);
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<Sheet | null>(null);
@@ -31,6 +33,7 @@ export class Session {
     this.claims.list.set([]);
     this.rates.list.set([]);
     this.periods.list.set([]);
+    this.settings.reset();
   }
 
   /** Re-reads the sheet from the store; a sheet never loaded before starts empty. */
@@ -39,17 +42,19 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods] = await Promise.all([
+    const [people, claims, rates, periods, settings] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
       this.periods.fetch(sheet.id, this.user() ?? ''),
+      this.settings.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.sheet.set(sheet);
     this.people.list.set(people);
     this.claims.list.set(claims);
     this.rates.list.set(rates);
     this.periods.list.set(periods);
+    this.settings.current.set(settings);
   }
 
   /** Changes the active sheet's today; rejects (and changes nothing) when it is not a date. */

@@ -3,11 +3,12 @@ import { Session } from '../../core/session';
 import { PeoplePanel } from '../people/people-panel';
 import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
+import { SettingsPanel } from '../settings/settings-panel';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PeoplePanel, PeriodsPanel, RatesPanel],
+  imports: [PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel],
   template: `
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
@@ -38,6 +39,7 @@ import { RatesPanel } from '../rates/rates-panel';
           />
           <button type="submit" data-testid="sheet-today-save">Set today</button>
         </form>
+        <app-settings-panel />
         <app-rates-panel />
         <app-periods-panel />
         <app-people-panel />

@@ -1,0 +1,19 @@
+# Assign a role (clerk or steward) to a user name. Validate first so a bad role is a 400 before anything is written.
+validate:
+  class: net.officefloor.hq.app.setting.ValidateRole
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SaveRole
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordRoleSet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings
+  govern: [ transaction ]
