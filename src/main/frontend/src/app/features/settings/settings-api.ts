@@ -92,6 +92,8 @@ export interface Settings {
   rounding?: string | null;
   /** The review threshold in force on the sheet's today (two decimals); null: none. */
   reviewThreshold?: string | null;
+  /** The escalation gap (whole days; not dated); null: off. */
+  escalateAfter?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -162,6 +164,8 @@ export interface SettingsChange {
   fiscalStartMonth: string | null;
   /** The alert threshold (two decimals; blank: off); null: left as it is. */
   alertThreshold: string | null;
+  /** The escalation gap (whole days; blank: off); null: left as it is. */
+  escalateAfter?: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

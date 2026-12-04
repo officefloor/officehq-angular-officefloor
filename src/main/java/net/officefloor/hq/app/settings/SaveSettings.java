@@ -281,6 +281,15 @@ public class SaveSettings {
             }
             fiscalStart = Integer.parseInt(rawFiscal);
         }
+        // the escalation gap: whole days between reminders at which a reminder escalates (blank: off; not dated)
+        String rawEscalate = request == null || request.escalateAfter() == null ? null : request.escalateAfter().trim();
+        Integer escalateAfter = null;
+        if (rawEscalate != null && !rawEscalate.isEmpty()) {
+            if (!DAYS.matcher(rawEscalate).matches()) {
+                throw new InvalidSheetRequestException("Enter an escalation gap as a whole number of days (0 or more), or leave it blank.");
+            }
+            escalateAfter = Integer.parseInt(rawEscalate);
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -427,6 +436,12 @@ public class SaveSettings {
             store.setFiscalStartMonth(sheet, fiscalStart);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.FISCAL_START_MONTH
                     + " value=" + fiscalStart);
+        }
+        // the escalation gap only decides when a reminder writes an ESCALATE line: it moves no figure, so no roll-up lines follow
+        if (rawEscalate != null) {
+            store.setEscalateAfter(sheet, escalateAfter);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ESCALATE_AFTER
+                    + " value=" + (escalateAfter == null ? "" : String.valueOf(escalateAfter)));
         }
         response.send(store.load(sheet));
     }

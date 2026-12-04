@@ -59,6 +59,9 @@ public class SettingsStore {
     /** The due-total above which a person's crossing writes an ALERT line (two decimals); blank: off (not dated). */
     public static final String ALERT_THRESHOLD = "alert-threshold";
 
+    /** Whole days between a claim's reminders at which a reminder escalates it; blank: off (not dated). */
+    public static final String ESCALATE_AFTER = "escalate-after";
+
     /** The month (1 to 12) each fiscal year starts on; 1 unless set (not dated). */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
 
@@ -127,7 +130,8 @@ public class SettingsStore {
                 String.valueOf(fiscalStartMonth(sheetId)),
                 alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString(),
                 history(sheetId, ROUNDING).on(today),
-                reviewThreshold == null ? null : reviewThreshold.toPlainString());
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(),
+                escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -424,6 +428,20 @@ public class SettingsStore {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, ALERT_THRESHOLD,
                 threshold == null ? null : threshold.setScale(2).toPlainString());
+    }
+
+    /** The escalation gap (whole days); null when blank (off). */
+    public Integer escalateAfter(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, ESCALATE_AFTER);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    public void setEscalateAfter(String sheetId, Integer days) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, ESCALATE_AFTER, days == null ? null : String.valueOf(days));
     }
 
     /** The month (1 to 12) each fiscal year starts on; 1 unless set. */

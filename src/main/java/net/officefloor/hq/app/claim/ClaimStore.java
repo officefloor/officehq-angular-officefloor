@@ -362,6 +362,18 @@ public class ClaimStore {
      * on the sheet's today. Answers the claim as it is now.
      */
     public Claim remind(String sheetId, long id) throws InvalidSheetRequestException {
+        return remind(sheetId, id, null).claim();
+    }
+
+    /** A reminder: the claim as it is now, and whether this reminder escalated it. */
+    public record Reminded(Claim claim, boolean escalated) {
+    }
+
+    /**
+     * Remind as {@link #remind(String, long)}; when an escalation gap (whole days; null: off) is given and the
+     * previous reminder was at least that many days before the sheet's today, the claim is escalated — once ever.
+     */
+    public Reminded remind(String sheetId, long id, Integer escalateAfter) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (found.isEmpty()) {
@@ -376,12 +388,20 @@ public class ClaimStore {
         if (today.toString().equals(claim.remindedOn())) {
             throw new InvalidSheetRequestException("This claim was already reminded today (" + today + ").");
         }
-        int n = jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ?",
-                Date.valueOf(today), id, sheetId, claim.status());
+        boolean escalate = false;
+        if (escalateAfter != null && claim.remindedOn() != null && !claim.remindedOn().isEmpty()) {
+            java.time.LocalDate previous = java.time.LocalDate.parse(claim.remindedOn());
+            Boolean already = jdbc.queryForObject("SELECT escalated FROM claim WHERE id = ? AND sheet_id = ?",
+                    Boolean.class, id, sheetId);
+            escalate = !Boolean.TRUE.equals(already)
+                    && java.time.temporal.ChronoUnit.DAYS.between(previous, today) >= escalateAfter;
+        }
+        int n = jdbc.update("UPDATE claim SET reminded_on = ?, escalated = escalated OR ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(today), escalate, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(refusal);
         }
-        return find(sheetId, id);
+        return new Reminded(find(sheetId, id), escalate);
     }
 
     /** A re-dating: the claim as it was and as it is now. */
