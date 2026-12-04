@@ -1,0 +1,491 @@
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Figures.java b/src/main/java/net/officefloor/hq/app/rollup/Figures.java
+new file mode 100644
+index 000000000..24f954714
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/Figures.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.rollup;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * A sheet's figures at one moment: each person's claimed and due-total in cents (due null when n/a), by person
++ * id in the order they were added, with their names, and the sheet's claimed-total and due-total.
++ */
++public record Figures(Map<Long, PersonFigures> people, long claimedTotal, long dueTotal) {
++
++    /** One person's figures: their name, claimed in cents and due-total in cents (null when n/a). */
++    public record PersonFigures(String name, long claimed, Long due) {
++        boolean sameFiguresAs(PersonFigures other) {
++            return other != null && claimed == other.claimed && java.util.Objects.equals(due, other.due);
++        }
++    }
++
++    /** No people and nothing claimed or due. */
++    public static Figures empty() {
++        return new Figures(new LinkedHashMap<>(), 0, 0);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RecordClaimRollup.java b/src/main/java/net/officefloor/hq/app/rollup/RecordClaimRollup.java
+new file mode 100644
+index 000000000..154d983c4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RecordClaimRollup.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** After the change's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the claim goes on. */
++public class RecordClaimRollup {
++    public Claim record(@Parameter Claim passed, @Val Figures before, @PathVariable("sheetId") String sheetId,
++            HttpServletRequest request, Rollup rollup) {
++        rollup.record(sheetId.trim(), AuditLine.user(request), before);
++        return passed;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RecordPersonRollup.java b/src/main/java/net/officefloor/hq/app/rollup/RecordPersonRollup.java
+new file mode 100644
+index 000000000..da4de2290
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RecordPersonRollup.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** After the change's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the person goes on. */
++public class RecordPersonRollup {
++    public Person record(@Parameter Person passed, @Val Figures before, @PathVariable("sheetId") String sheetId,
++            HttpServletRequest request, Rollup rollup) {
++        rollup.record(sheetId.trim(), AuditLine.user(request), before);
++        return passed;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RecordRateRollup.java b/src/main/java/net/officefloor/hq/app/rollup/RecordRateRollup.java
+new file mode 100644
+index 000000000..ad0235328
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RecordRateRollup.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** After the change's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the rate goes on. */
++public class RecordRateRollup {
++    public Rate record(@Parameter Rate passed, @Val Figures before, @PathVariable("sheetId") String sheetId,
++            HttpServletRequest request, Rollup rollup) {
++        rollup.record(sheetId.trim(), AuditLine.user(request), before);
++        return passed;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RecordSheetRollup.java b/src/main/java/net/officefloor/hq/app/rollup/RecordSheetRollup.java
+new file mode 100644
+index 000000000..46d1741bd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RecordSheetRollup.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** After the change's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the sheet goes on. */
++public class RecordSheetRollup {
++    public Sheet record(@Parameter Sheet passed, @Val Figures before, @PathVariable("sheetId") String sheetId,
++            HttpServletRequest request, Rollup rollup) {
++        rollup.record(sheetId.trim(), AuditLine.user(request), before);
++        return passed;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+new file mode 100644
+index 000000000..797f6bc7e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -0,0 +1,90 @@
++package net.officefloor.hq.app.rollup;
++
++import java.time.LocalDate;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++
++/**
++ * Works out a sheet's figures as the screen shows them, and audits what a change moved: one ROLLUP line per
++ * person whose claimed or due-total changed (people in the order they were added; a new person counts as
++ * changed), then a TOTALS line when the sheet's claimed-total or due-total changed.
++ */
++@Service
++public class Rollup {
++
++    private final PersonRepository people;
++    private final ClaimRepository claims;
++    private final RateRepository rates;
++    private final JdbcTemplate jdbc;
++    private final Audit audit;
++
++    public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, JdbcTemplate jdbc,
++            Audit audit) {
++        this.people = people;
++        this.claims = claims;
++        this.rates = rates;
++        this.jdbc = jdbc;
++        this.audit = audit;
++    }
++
++    /** The sheet's figures now (empty when the sheet does not exist yet). */
++    public Figures figures(String sheetId) {
++        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
++        if (todays.isEmpty()) return Figures.empty();
++        LocalDate today = todays.get(0);
++        List<Rate> rateList = rates.list(sheetId);
++        List<Claim> claimList = claims.list(sheetId);
++        Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
++        long claimedTotal = 0;
++        long dueTotal = 0;
++        for (Person p : people.list(sheetId)) {
++            long claimed = 0;
++            long due = 0;
++            boolean kept = false;
++            for (Claim c : claimList) {
++                if (c.personId() != p.id() || !c.counts()) continue;
++                claimed += c.amountCents();
++                Long live = Rate.inForce(rateList, p.grade(), c.date())
++                        .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
++                Long figure = c.figure(live);
++                if (c.keepsFigure()) kept = true;
++                due += figure == null ? 0 : figure;
++            }
++            Long personDue = !kept && Rate.inForce(rateList, p.grade(), today).isEmpty() ? null : due;
++            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue));
++            claimedTotal += claimed;
++            dueTotal += personDue == null ? 0 : personDue;
++        }
++        return new Figures(byPerson, claimedTotal, dueTotal);
++    }
++
++    /** Audits the figures that moved on the sheet since {@code before}, by the user. */
++    public void record(String sheetId, String user, Figures before) {
++        Figures after = figures(sheetId);
++        boolean moved = false;
++        for (Map.Entry<Long, Figures.PersonFigures> e : after.people().entrySet()) {
++            Figures.PersonFigures now = e.getValue();
++            if (now.sameFiguresAs(before.people().get(e.getKey()))) continue;
++            moved = true;
++            audit.record(AuditLine.of("ROLLUP", sheetId, user, "person=" + now.name(),
++                    "claimed=" + Claim.money(now.claimed()),
++                    "due-total=" + (now.due() == null ? "n/a" : Claim.money(now.due()))));
++        }
++        if (moved && (after.claimedTotal() != before.claimedTotal() || after.dueTotal() != before.dueTotal())) {
++            audit.record(AuditLine.of("TOTALS", sheetId, user, "claimed-total=" + Claim.money(after.claimedTotal()),
++                    "due-total=" + Claim.money(after.dueTotal())));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/TakeFigures.java b/src/main/java/net/officefloor/hq/app/rollup/TakeFigures.java
+new file mode 100644
+index 000000000..cb71c19ae
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/TakeFigures.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.rollup;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Takes the sheet's figures before the change, so the change can audit what it moved. */
++public class TakeFigures {
++    public void take(@PathVariable("sheetId") String sheetId, Rollup rollup, Out<Figures> before) {
++        before.set(rollup.figures(sheetId.trim()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index a05c9c712..259a9710f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -9,6 +9,10 @@ sheet:
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.claim.ApplyClaim
+@@ -17,6 +21,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.RecordClaimEdited
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
+index 52caaf5bb..119e7f996 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
+@@ -2,6 +2,10 @@
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.claim.OpenClaim
+@@ -10,6 +14,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.RecordClaimOpened
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+index f37519421..b2d55e6b0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+@@ -2,6 +2,10 @@
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.claim.SettleClaim
+@@ -10,6 +14,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.RecordClaimSettled
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+index 2756d8af8..8f5d67385 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+@@ -2,6 +2,10 @@
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.claim.VoidClaim
+@@ -10,6 +14,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.RecordClaimVoided
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 42fc0ec35..08648124c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -5,6 +5,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: unique
+ unique:
+   class: net.officefloor.hq.app.person.ValidatePersonNameFree
+@@ -17,6 +21,10 @@ build:
+ audit:
+   class: net.officefloor.hq.app.person.RecordPersonAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPersonCreated
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 60ff74a7f..be1da576c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -5,6 +5,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.person.LoadPerson
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.person.ApplyPerson
+@@ -13,6 +17,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.person.RecordPersonEdited
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPerson
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index 10c7b960b..253b070a6 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -9,6 +9,10 @@ sheet:
+ person:
+   class: net.officefloor.hq.app.person.LoadPerson
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: build
+ build:
+   class: net.officefloor.hq.app.claim.BuildClaim
+@@ -17,6 +21,10 @@ build:
+ audit:
+   class: net.officefloor.hq.app.claim.RecordClaimAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaimCreated
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+index 10aa993ff..887a28718 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+@@ -2,6 +2,10 @@
+ load:
+   class: net.officefloor.hq.app.person.LoadPerson
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.statement.TakeStatement
+@@ -10,6 +14,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.statement.RecordStatement
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPerson
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+index 052084e77..d90c7d56a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+@@ -5,6 +5,10 @@ validate:
+ sheet:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: save
+ save:
+   class: net.officefloor.hq.app.rate.SaveRate
+@@ -13,6 +17,10 @@ save:
+ audit:
+   class: net.officefloor.hq.app.rate.RecordRateSet
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordRateRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.rate.RespondWithRate
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index 8d4638c38..e574139bc 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -5,10 +5,18 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.sheet.ApplyToday
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordSheetRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithUpdatedSheet
