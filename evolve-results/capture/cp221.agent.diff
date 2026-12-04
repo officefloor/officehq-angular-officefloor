@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/header/sheet-header.ts b/src/main/frontend/src/app/features/header/sheet-header.ts
+index dead90f4f..ac1ba7e62 100644
+--- a/src/main/frontend/src/app/features/header/sheet-header.ts
++++ b/src/main/frontend/src/app/features/header/sheet-header.ts
+@@ -30,6 +30,8 @@ export interface StatusCount {
+         <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
+         <dt>My reviews</dt>
+         <dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd>
++        <dt>Watched due total</dt>
++        <dd data-testid="watched-due-total">{{ watchedDueTotal() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -58,4 +60,6 @@ export class SheetHeader {
+   readonly myCrewDueTotal = input.required<string>();
+   /** How many REVIEW claims are assigned to the signed-in user. */
+   readonly myReviewsCount = input.required<number>();
++  /** The due-totals of the people the signed-in user watches, added up (0.00 when watching no one). */
++  readonly watchedDueTotal = input.required<string>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d621c5aa1..ec3d63aa4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -51,6 +51,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+       [myOverdueTotal]="myFigures().overdue"
+       [myCrewDueTotal]="myCrewDueTotal()"
+       [myReviewsCount]="myReviewsCount()"
++      [watchedDueTotal]="watchedDueTotal()"
+     />
+     <app-settings />
+     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+@@ -1752,6 +1753,14 @@ export class People {
+     return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, due), 0));
+   });
+ 
++  /** The due-totals of the people the signed-in user watches, added up, n/a skipped; 0.00 when watching no one. */
++  protected readonly watchedDueTotal = computed(() => {
++    const due = this.dueCentsById();
++    let cents = 0;
++    for (const id of this.watchedIds()) cents += due.get(id) ?? 0;
++    return formatCents(cents);
++  });
++
+   protected readonly myFigures = computed(() => {
+     const me = this.myPerson();
+     if (!me) return { due: '', overdue: '' };
