@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
-import { GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+import { Consolidated, GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
@@ -140,6 +140,12 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       <p>Open total: <strong data-testid="rollup-open-total">{{ split().open }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+      <section aria-labelledby="consolidated-heading" data-testid="consolidated">
+        <h3 id="consolidated-heading">Consolidated (this sheet and its descendants)</h3>
+        <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
+        <p>Due total: <strong data-testid="consolidated-due-total">{{ consolidatedFigures().due }}</strong></p>
+        <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ consolidatedFigures().overdue }}</strong></p>
+      </section>
       <section aria-labelledby="summary-heading" data-testid="summary">
         <h3 id="summary-heading">Summary</h3>
         <table>
@@ -578,6 +584,17 @@ export class People {
     return { count, cents: trimmedSum(figures) };
   });
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+  /** The figures of the sheet's descendants as read on load; null until read. */
+  private readonly descendants = signal<Consolidated | null>(null);
+  /** This sheet's figures as shown here plus those of its descendants (none: its own alone). */
+  protected readonly consolidatedFigures = computed(() => {
+    const d = this.descendants();
+    return {
+      people: this.people().length + (d?.peopleCount ?? 0),
+      due: formatCents(toCents(this.dueTotal()) + (d ? toCents(d.dueTotal) : 0)),
+      overdue: formatCents(this.overdue().cents + (d ? toCents(d.overdueTotal) : 0)),
+    };
+  });
   /** Each person's live due-total per period in cents: the dues (as shown now) of their claims due in it (by due-by) that counted at its end. */
   private readonly livePersonPeriodCents = computed(() => {
     const byPerson = new Map<number, Map<string, number>>();
@@ -909,6 +926,7 @@ export class People {
       this.usedTags.set(new Set());
       this.rates.set([]);
       this.periods.set([]);
+      this.descendants.set(null);
       this.rowError.set(null);
     this.patronError.set(null);
       this.quickName.set('');
@@ -1453,9 +1471,11 @@ export class People {
       watches: this.api.watches(sheet),
       locks: this.claimsApi.locks(sheet),
       tags: this.claimsApi.tags(sheet),
+      consolidated: this.api.consolidated(sheet),
     }).subscribe({
-      next: ({ people, claims, rates, periods, watches, locks, tags }) => {
+      next: ({ people, claims, rates, periods, watches, locks, tags, consolidated }) => {
         if (seq !== this.listSeq) return;
+        this.descendants.set(consolidated);
         this.usedTags.set(new Set(tags));
         this.watchedIds.set(new Set(watches));
         this.lockedIds.set(locks);

@@ -696,6 +696,8 @@ export class PersonClaims implements OnInit {
       this.actionError.set({ id: c.id, text: NOT_DRAFT });
       return;
     }
+    const press = ++this.editPress;
+    this.editPressedId = c.id;
     this.api.lock(sheet, c.id).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
@@ -704,6 +706,8 @@ export class PersonClaims implements OnInit {
       },
       error: (e: unknown) => {
         if (this.session.sheetId() !== sheet) return;
+        // the form changed or was submitted while the editor was asked for: that next action supersedes it
+        if (press !== this.editPress) return;
         this.actionError.set({ id: c.id, text: errorText(e) });
       },
     });
@@ -784,8 +788,16 @@ export class PersonClaims implements OnInit {
   }
 
   /** The form changed: its error, and a refused save's error on the claim being edited, go. */
+  /** Counts presses of an edit button, and form changes since: a refusal answering an older one is not shown. */
+  private editPress = 0;
+  /** The claim whose edit button was pressed last: its refusal goes once the form is changed or submitted. */
+  private editPressedId: number | null = null;
+
   protected clearErrors(): void {
+    this.editPress++;
     this.error.set(null);
+    if (this.editPressedId !== null && this.actionError()?.id === this.editPressedId) this.actionError.set(null);
+    this.editPressedId = null;
     this.clearEditError();
   }
 

@@ -38,6 +38,15 @@ export interface Person {
   aliases: string[];
 }
 
+/** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows it. */
+export interface Consolidated {
+  peopleCount: number;
+  /** Their due-totals added up (two decimals). */
+  dueTotal: string;
+  /** Their overdue-totals added up (two decimals). */
+  overdueTotal: string;
+}
+
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
 export interface StatementResult {
   person: Person;
@@ -91,6 +100,11 @@ export class PeopleApi {
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
+  }
+
+  /** The figures of the sheet's descendants: the sheets naming it as their parent, and theirs in turn. */
+  consolidated(sheetId: string): Observable<Consolidated> {
+    return this.http.get<Consolidated>(`/api/sheets/${encodeURIComponent(sheetId)}/consolidated`);
   }
 
   list(sheetId: string): Observable<Person[]> {
