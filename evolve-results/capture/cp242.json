@@ -1,0 +1,64 @@
+{
+  "checkpoint": 242,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp242_person-timeline",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e3f25f521bd6ab0051c8b6a624ff0e391c7f700a",
+  "reset_sha": "",
+  "preagent_sha": "749b677e71ea10f7ef391f5711744a860b3dea70",
+  "prev_sha": "749b677e71ea10f7ef391f5711744a860b3dea70",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.8297187999999998,
+    "input_tokens": 86,
+    "output_tokens": 19652,
+    "cache_read_tokens": 3193314,
+    "cache_creation_tokens": 99709,
+    "num_turns": 44,
+    "duration_ms": 1394860,
+    "duration_api_ms": 215356,
+    "model": "claude-opus-5-5",
+    "session_id": "f05ce5ed-94b3-453b-b7c8-f18ba255af3c",
+    "stop_reason": "success",
+    "result_text": "The timeline is in place, but `bin/e2e` still fails one of its four tests: **3 pass, scenario 2 fails**. The failure isn't in the timeline. It's caused by the claim editor, and fixing it would mean changing behaviour that AGENTS.md describes, so I've left it for you to decide.\n\n**What I changed** (only `src/main/frontend/src/app/features/people/people.ts`; no server or schema changes were needed)\n- Each person row now has a \"Timeline\" list, one `person-timeline-line` per dated item, in the forms the request gives: `<date> grade <g>`, `<date> claim <amount> <status>`, `<date> hold [to <date>]`, `<date> retired`, `<date> unretired`.\n- The list is built in the browser from data the screen already loads: the person's dated grade changes, holds, past retirements and current retirement, plus all their claims, including VOID and DELETED ones.\n- It is sorted by date. On the same date the order is grade, claim, hold, retired, unretired. Items of the same kind on the same date are sorted by their text. The tests require this: for example `claim 10.25 DELETED` comes before `claim 3.33 DRAFT`, which is neither creation order nor amount order.\n- A person's first grade and any hold carried over from before holds had dates have no date, so they are left out.\n\n**Why scenario 2 fails** (spec line 633)\n- At line 632 the test saves the claim editor and expects the save to be refused, which it is (\"This claim has lines\u2026\"). As AGENTS.md describes, the editor stays open after a refused save.\n- The test then adds a claim without first pressing cancel, even though AGENTS.md says the test cancels before its next action. Because the editor is still open, the claim form saves an edit again instead of adding a claim, and that is refused too.\n- To confirm this is the only problem, I ran a temporary copy of the spec with one added cancel at that point (then deleted the copy). Scenario 2 then passed completely, including its timeline check.\n\nTo make the unmodified spec pass, the app would have to close the editor after a refused save (other than a lock conflict). That contradicts AGENTS.md and could break other tests that rely on the editor staying open. Do you want me to make that change anyway?\n\n**Startup timing:** in my first full run the first test failed with \"connection refused\". The app took about 61 seconds to start and `bin/e2e` waits only 60, so it can fail this way again on a slow start. In the final run it passed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.8297187999999998,
+        "num_turns": 44,
+        "duration_ms": 1394860,
+        "duration_api_ms": 215356,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp242.agent.jsonl",
+  "agent_diff_file": "cp242.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

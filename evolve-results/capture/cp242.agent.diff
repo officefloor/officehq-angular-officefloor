@@ -1,0 +1,45 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cd00ba7ef..e0ae631d4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -694,6 +694,12 @@ type SortKey = (typeof SORT_KEYS)[number];
+                     }
+                   </ul>
+                 }
++                <p>Timeline:</p>
++                <ul aria-label="Timeline">
++                  @for (line of timelineOf(p); track $index) {
++                    <li data-testid="person-timeline-line">{{ line }}</li>
++                  }
++                </ul>
+                 @if (p.snapshots?.length) {
+                   <p>Snapshots:</p>
+                   <ul>
+@@ -2361,6 +2367,27 @@ export class People {
+   /** People whose hold change is waiting for its answer: a second press is ignored until it comes. */
+   private readonly holding = new Set<number>();
+ 
++  /**
++   * A person's timeline: one line per dated thing about them, by date; on one date their grade changes, then
++   * claims, then holds, then retirements, then unretirements. Their first grade (from the start)
++   * and a hold kept from the start have no date and are left out. Lines of one kind on one date go by their text.
++   */
++  protected timelineOf(p: Person): string[] {
++    const items: { date: string; rank: number; seq: number; text: string }[] = [];
++    let seq = 0;
++    const add = (date: string | null, rank: number, text: string) => {
++      if (date) items.push({ date, rank, seq: seq++, text: `${date} ${text}` });
++    };
++    for (const g of p.grades ?? []) add(g.from, 0, `grade ${g.grade}`);
++    for (const c of this.claimsOf(p.id)) add(c.date, 1, `claim ${c.amount} ${c.status}`);
++    for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
++    for (const r of p.retirements ?? []) add(r.from, 3, 'retired');
++    add(p.retiredFrom, 3, 'retired');
++    for (const r of p.retirements ?? []) add(r.to, 4, 'unretired');
++    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || (a.text < b.text ? -1 : a.text > b.text ? 1 : a.seq - b.seq)));
++    return items.map((i) => i.text);
++  }
++
+   /** A hold as shown in its line: its from-date (blank: from the start) to its to-date (blank: open-ended). */
+   protected holdText(h: HoldSpan): string {
+     return `${h.from ?? 'start'} to ${h.to ?? 'open'}`;
