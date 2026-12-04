@@ -1,0 +1,230 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 7eeec3901..4d2917085 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -84,9 +84,10 @@ export interface PasteResult {
+   claims: Claim[];
+ }
+ 
+-/** An import done: how many people were added, and those people in the order of their lines. */
++/** An import done: how many people were added and how many updated, and those people in the order of their lines. */
+ export interface ImportResult {
+   added: number;
++  updated: number;
+   people: Person[];
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5a5a4622d..eeb6fb429 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -128,7 +128,8 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+         ></textarea>
+         <button type="submit" data-testid="import-submit">Import people</button>
+         @if (importAdded() !== null) {
+-          <span role="status">Added: <strong data-testid="import-added">{{ importAdded() }}</strong></span>
++          <span role="status">Added: <strong data-testid="import-added">{{ importAdded() }}</strong>
++            Updated: <strong data-testid="import-updated">{{ importUpdated() }}</strong></span>
+         }
+         @if (importError(); as err) {
+           <p role="alert" data-testid="import-error">{{ err }}</p>
+@@ -760,6 +761,7 @@ export class People {
+   protected readonly importText = signal('');
+   /** How many the last import added; gone while the next one runs. */
+   protected readonly importAdded = signal<number | null>(null);
++  protected readonly importUpdated = signal<number | null>(null);
+   protected readonly importError = signal<string | null>(null);
+   private importBusy = false;
+   protected readonly pasteText = signal('');
+@@ -975,6 +977,7 @@ export class People {
+       this.quickError.set(null);
+       this.importText.set('');
+       this.importAdded.set(null);
++      this.importUpdated.set(null);
+       this.importError.set(null);
+       this.pasteText.set('');
+       this.pasteAdded.set(null);
+@@ -1516,6 +1519,7 @@ export class People {
+     event.preventDefault();
+     if (this.importBusy) return;
+     this.importAdded.set(null);
++    this.importUpdated.set(null);
+     this.importError.set(null);
+     const sheet = this.session.sheetId();
+     if (!sheet) {
+@@ -1527,9 +1531,15 @@ export class People {
+       next: (r) => {
+         this.importBusy = false;
+         if (this.session.sheetId() !== sheet) return;
+-        this.people.update((list) => [...list, ...r.people]);
++        this.people.update((list) => {
++          const byId = new Map(r.people.map((p) => [p.id, p]));
++          const kept = list.map((p) => byId.get(p.id) ?? p);
++          const known = new Set(list.map((p) => p.id));
++          return [...kept, ...r.people.filter((p) => !known.has(p.id))];
++        });
+         this.importText.set('');
+         this.importAdded.set(r.added);
++        this.importUpdated.set(r.updated);
+       },
+       error: (e: unknown) => {
+         this.importBusy = false;
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+index 901d31054..9545144fa 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+@@ -13,35 +13,71 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * POST /api/sheets/{sheetId}/people/import: add every imported person, in order, each exactly as the
+- * person form would (audited and rolled up the same). Every name and contact is checked against the
+- * sheet first: when any is taken, nothing is written.
++ * POST /api/sheets/{sheetId}/people/import: for every imported line, in order, update the person on
++ * the sheet it names (by name or alias) exactly as the person form would — their grade from the
++ * sheet's today, their terms and contact when the line gives them — or else add them as the person
++ * form would (audited and rolled up the same). Every line is checked against the sheet first: when
++ * any is refused, nothing is written.
+  */
+ public class ImportPeople {
+     public void importPeople(@PathVariable("sheetId") String sheetId, @Val ImportLines lines, PersonStore store,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+-            ObjectResponse<ImportResult> response) throws InvalidSheetRequestException {
++            ObjectResponse<ImportResult> response) throws InvalidSheetRequestException, PersonConflictException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
+         List<PersonFields> people = lines.people();
++        List<Person> matched = new ArrayList<>();
+         for (int i = 0; i < people.size(); i++) {
++            PersonFields line = people.get(i);
+             try {
+-                store.checkAddable(sheet, people.get(i));
++                Person existing = store.findByName(sheet, line.name());
++                if (existing == null) {
++                    store.checkAddable(sheet, line);
++                } else {
++                    for (Person other : matched) {
++                        if (other != null && other.id() == existing.id()) {
++                            throw new InvalidSheetRequestException("that person is already earlier in the import.");
++                        }
++                    }
++                    store.checkUpdatable(sheet, existing.id(), editOf(existing, line));
++                }
++                matched.add(existing);
+             } catch (InvalidSheetRequestException e) {
+-                throw new InvalidSheetRequestException("Person " + (i + 1) + " (" + people.get(i).name() + "): "
++                throw new InvalidSheetRequestException("Person " + (i + 1) + " (" + line.name() + "): "
+                         + e.getMessage());
+             }
+         }
+-        List<Person> added = new ArrayList<>();
+-        for (PersonFields fields : people) {
++        List<Person> done = new ArrayList<>();
++        int added = 0;
++        int updated = 0;
++        for (int i = 0; i < people.size(); i++) {
++            PersonFields line = people.get(i);
++            Person existing = matched.get(i);
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+-            Person p = store.add(sheet, fields);
+-            audit.record("PERSON_ADDED sheet=" + sheet + " by=" + by + " name=" + p.name() + " grade=" + p.grade()
+-                    + (p.terms() == null ? "" : " terms=" + p.terms())
+-                    + (p.contact() == null ? "" : " contact=" + p.contact()));
++            Person p;
++            if (existing == null) {
++                p = store.add(sheet, line);
++                audit.record("PERSON_ADDED sheet=" + sheet + " by=" + by + " name=" + p.name() + " grade=" + p.grade()
++                        + (p.terms() == null ? "" : " terms=" + p.terms())
++                        + (p.contact() == null ? "" : " contact=" + p.contact()));
++                added++;
++            } else {
++                Person was = store.find(sheet, existing.id());
++                PersonFields fields = editOf(was, line);
++                p = store.update(sheet, existing.id(), fields);
++                audit.record(UpdatePerson.edited(sheet, by, was, p, fields));
++                updated++;
++            }
+             rollup.report(sheet, by, before);
+-            added.add(p);
++            done.add(p);
+         }
+-        response.send(new ImportResult(added.size(), added));
++        response.send(new ImportResult(added, updated, done));
++    }
++
++    /** The edit a line makes to a person: their name kept, the line's grade, its terms and contact when given. */
++    private static PersonFields editOf(Person person, PersonFields line) {
++        return new PersonFields(person.name(), line.grade(), null, null,
++                line.terms() != null ? line.terms() : person.terms(),
++                line.contact() != null ? line.contact() : person.contact());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportResult.java b/src/main/java/net/officefloor/hq/app/person/ImportResult.java
+index 433764a78..dba8f310c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ImportResult.java
++++ b/src/main/java/net/officefloor/hq/app/person/ImportResult.java
+@@ -2,6 +2,9 @@ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
+ 
+-/** An import done: how many people were added, and those people in the order of their lines. */
+-public record ImportResult(int added, List<Person> people) {
++/**
++ * An import done: how many people were added and how many (matched by name or alias) were updated,
++ * and those people as stored now in the order of their lines.
++ */
++public record ImportResult(int added, int updated, List<Person> people) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 35aa96a7a..67d3dd22d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -338,6 +338,21 @@ public class PersonStore {
+         checkContactFree(sheetId, fields.contact(), null);
+     }
+ 
++    /** Refuse, writing nothing, when an update of the person to these fields would be refused for a clash. */
++    public void checkUpdatable(String sheetId, long id, PersonFields fields) throws InvalidSheetRequestException {
++        Person current = find(sheetId, id);
++        if (current == null) {
++            throw new InvalidSheetRequestException(NO_PERSON);
++        }
++        checkNameFree(sheetId, nameKey(fields.name()), id);
++        for (String alias : current.aliases()) {
++            if (usedInTree(sheetId, nameKey(alias))) {
++                throw new InvalidSheetRequestException(ALIAS_CLASHES);
++            }
++        }
++        checkContactFree(sheetId, fields.contact(), id);
++    }
++
+     public Person add(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
+         String key = nameKey(fields.name());
+         checkNameFree(sheetId, key, null);
+diff --git a/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+index c47eb92d2..a9e53f30e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+@@ -30,13 +30,18 @@ public class UpdatePerson {
+         if (updated == null) {
+             throw new InvalidSheetRequestException("No such person on this sheet.");
+         }
+-        audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
++        audit.record(edited(sheet, SignedInUser.name(user), was, updated, fields));
++        rollup.report(sheet, SignedInUser.name(user), before);
++        response.send(updated);
++    }
++
++    /** The PERSON_EDITED record of a change to a person: terms and contact only when they changed. */
++    static String edited(String sheet, String by, Person was, Person updated, PersonFields fields) {
++        return "PERSON_EDITED sheet=" + sheet + " by=" + by + " name=" + updated.name()
+                 + " grade=" + updated.grade()
+                 + (was == null || java.util.Objects.equals(was.terms(), updated.terms()) ? ""
+                         : " terms=" + (updated.terms() == null ? "" : updated.terms()))
+                 + (was == null || java.util.Objects.equals(was.contact(), fields.contact()) ? ""
+-                        : " contact=" + (fields.contact() == null ? "" : fields.contact())));
+-        rollup.report(sheet, SignedInUser.name(user), before);
+-        response.send(updated);
++                        : " contact=" + (fields.contact() == null ? "" : fields.contact()));
+     }
+ }
