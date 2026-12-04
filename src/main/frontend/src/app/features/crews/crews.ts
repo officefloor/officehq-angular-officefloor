@@ -92,7 +92,7 @@ export class Crews {
     const due = this.dueCents();
     return this.crews.list().map((crew) => ({
       crew,
-      lead: this.nameOf(crew.leadId, crew.lead),
+      lead: crew.leadId === null ? '' : this.nameOf(crew.leadId, crew.lead),
       dueTotal: formatCents(crewDueCents(crew, due)),
     }));
   });

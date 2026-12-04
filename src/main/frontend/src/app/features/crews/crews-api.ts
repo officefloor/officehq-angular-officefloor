@@ -13,7 +13,8 @@ export interface CrewMember {
 /** A crew on a sheet: its name, its lead and its members in the order added. */
 export interface Crew {
   name: string;
-  leadId: number;
+  /** Null (and lead blank) when the lead has left the sheet. */
+  leadId: number | null;
   lead: string;
   members: CrewMember[];
 }
@@ -21,7 +22,7 @@ export interface Crew {
 /** A crew's due-total in cents: its lead's and members' due-totals added up, n/a (null) skipped. */
 export function crewDueCents(crew: Crew, due: ReadonlyMap<number, number | null>): number {
   let cents = 0;
-  for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+  for (const id of [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]) {
     const c = due.get(id);
     if (c !== null && c !== undefined) cents += c;
   }

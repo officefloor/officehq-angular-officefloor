@@ -53,14 +53,17 @@ public class PoolStore {
 
     /**
      * Each crew as a pool, in the order the crews were added: the lead then the members in the order added, at equal
-     * shares of 100.00 (each rounded half to even), the remainder on the lead.
+     * shares of 100.00 (each rounded half to even), the remainder on the first (the lead, unless they have left the
+     * sheet).
      */
     private List<Pool> crewPools(String sheetId) {
         Map<String, List<CrewPerson>> crews = new LinkedHashMap<>();
-        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id AND p.sheet_id = c.sheet_id"
+        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_id AND p.sheet_id = c.sheet_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.seq", rs -> {
                     List<CrewPerson> l = new ArrayList<>();
-                    l.add(new CrewPerson(rs.getString(1), rs.getLong(2), rs.getString(3)));
+                    if (rs.getString(3) != null) { // a lead who has left the sheet is not a member
+                        l.add(new CrewPerson(rs.getString(1), rs.getLong(2), rs.getString(3)));
+                    }
                     crews.put(rs.getString(1), l);
                 }, sheetId);
         jdbc.query("SELECT m.crew, m.person_id, p.name FROM crew_member m"
@@ -73,6 +76,10 @@ public class PoolStore {
                 }, sheetId);
         List<Pool> out = new ArrayList<>();
         crews.forEach((name, people) -> {
+            if (people.isEmpty()) {
+                out.add(new Pool(name, new ArrayList<>(), true));
+                return;
+            }
             BigDecimal n = BigDecimal.valueOf(people.size());
             BigDecimal each = HUNDRED.divide(n, 2, java.math.RoundingMode.HALF_EVEN);
             BigDecimal lead = HUNDRED.subtract(each.multiply(n.subtract(BigDecimal.ONE)));

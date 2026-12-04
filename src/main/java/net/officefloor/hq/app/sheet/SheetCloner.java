@@ -67,6 +67,9 @@ public class SheetCloner {
                 + " FROM period WHERE sheet_id = ?", to, from);
 
         Map<Long, Long> people = copyPeople(from, to);
+        // a crew whose lead has left the sheet goes over without a lead
+        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id, seq) SELECT ?, name, NULL, seq FROM crew"
+                + " WHERE sheet_id = ? AND lead_id IS NULL", to, from);
         for (Map.Entry<Long, Long> p : people.entrySet()) {
             jdbc.update("INSERT INTO pool_member (sheet_id, pool, person_id, share, seq, from_date, to_date)"
                     + " SELECT ?, pool, ?, share, seq, from_date, to_date FROM pool_member WHERE sheet_id = ? AND person_id = ?",

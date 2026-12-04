@@ -18,16 +18,16 @@ public class CrewStore {
         this.jdbc = jdbc;
     }
 
-    private record Head(long leadId, String lead) {
+    private record Head(Long leadId, String lead) {
     }
 
     /** The sheet's crews in the order added, each with its lead and its members in the order added. */
     public List<Crew> list(String sheetId) {
         Map<String, Head> heads = new LinkedHashMap<>();
         Map<String, List<CrewMember>> members = new LinkedHashMap<>();
-        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id AND p.sheet_id = c.sheet_id"
+        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_id AND p.sheet_id = c.sheet_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.seq", rs -> {
-                    heads.put(rs.getString(1), new Head(rs.getLong(2), rs.getString(3)));
+                    heads.put(rs.getString(1), new Head(rs.getObject(2, Long.class), rs.getString(3) == null ? "" : rs.getString(3)));
                     members.put(rs.getString(1), new ArrayList<>());
                 }, sheetId);
         jdbc.query("SELECT m.crew, m.person_id, p.name FROM crew_member m"
@@ -79,7 +79,7 @@ public class CrewStore {
             throw new InvalidSheetRequestException("There is no crew \"" + crew + "\".");
         }
         String name = personName(sheetId, personId);
-        if (leads.get(0) == personId) {
+        if (leads.get(0) != null && leads.get(0) == personId) {
             throw new InvalidSheetRequestException(name + " leads crew \"" + crew + "\".");
         }
         Integer n = jdbc.queryForObject(
