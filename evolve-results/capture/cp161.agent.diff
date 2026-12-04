@@ -1,0 +1,208 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 99b74a70a..db4eba81c 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -46,6 +46,11 @@ export class Session {
+   private readonly datedState = signal<Record<string, DatedValue[]>>({});
+   private readonly asOfState = signal<string | null>(null);
+   private loadSeq = 0;
++  /** Whether a load of the sheet is in flight. */
++  private loading = false;
++  /** For each feature's read, the load (`loads()`) it last came back for. */
++  private readonly reads = new Map<string, number>();
++  private waiters: { keys: readonly string[]; run: () => void }[] = [];
+ 
+   readonly user = this.userState.asReadonly();
+   readonly sheetId = this.sheetState.asReadonly();
+@@ -112,6 +117,7 @@ export class Session {
+     const trimmed = id.trim();
+     if (!trimmed) return of('Enter a sheet id.');
+     const seq = ++this.loadSeq;
++    this.loading = true;
+     this.todayState.set(null);
+     this.archivedState.set(false);
+     this.lastBatchState.set(null);
+@@ -130,14 +136,49 @@ export class Session {
+           this.localeState.set(mine.locale);
+           this.hiddenColumnsState.set(new Set(cols.hidden));
+           this.apply(sheet);
++          this.loading = false;
+           this.loadsState.update((n) => n + 1);
+         }
+         return null;
+       }),
+-      catchError((e: unknown) => of(seq === this.loadSeq ? errorText(e) : null)),
++      catchError((e: unknown) => {
++        if (seq !== this.loadSeq) return of(null);
++        this.loading = false;
++        this.flushWaiters();
++        return of(errorText(e));
++      }),
+     );
+   }
+ 
++  /** Note that a feature's read of the sheet has come back for the given load (`loads()` when it started). */
++  markRead(key: string, load: number): void {
++    this.reads.set(key, load);
++    this.flushWaiters();
++  }
++
++  /**
++   * Run once the sheet's load, and each named feature's read for it, have come back — so what runs (an export)
++   * works on the sheet as the screen now shows it (as of its as-of date while one is set), not on a stale read.
++   */
++  whenRead(keys: readonly string[], run: () => void): void {
++    if (this.readsDone(keys)) run();
++    else this.waiters.push({ keys, run });
++  }
++
++  private readsDone(keys: readonly string[]): boolean {
++    if (!this.sheetState()) return true;
++    if (this.loading) return false;
++    const load = this.loadsState();
++    return keys.every((k) => this.reads.get(k) === load);
++  }
++
++  private flushWaiters(): void {
++    const ready = this.waiters.filter((w) => this.readsDone(w.keys));
++    if (!ready.length) return;
++    this.waiters = this.waiters.filter((w) => !ready.includes(w));
++    ready.forEach((w) => w.run());
++  }
++
+   /** Show the sheet as of a date (null: as it is now), re-reading it. Emits null on success, else an error. */
+   setAsOf(date: string | null): Observable<string | null> {
+     const trimmed = date === null ? null : date.trim();
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 9c6f242a7..cf0fd5088 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -4,6 +4,9 @@ import { Observable } from 'rxjs';
+ import { Claim, HoldSpan } from '../claims/claims-api';
+ import { GradeFrom } from '../rates/rates-api';
+ 
++/** The key the people list's read of the sheet is marked by (see `Session.whenRead`). */
++export const PEOPLE_READ = 'people';
++
+ export const GRADES = ['A', 'B', 'C'] as const;
+ 
+ /** A person on a sheet as the server returns it. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1e2e7a361..81348e440 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
+ import { Observable, forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { csvField, downloadCsv } from '../../core/csv';
+-import { Consolidated, GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
++import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonPlans, PlanGenerate } from '../plans/plans';
+@@ -1468,6 +1468,10 @@ export class People {
+ 
+   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
+   protected exportPeople(): void {
++    this.session.whenRead([PEOPLE_READ], () => this.downloadPeople());
++  }
++
++  private downloadPeople(): void {
+     const due = this.dueCentsById();
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of this.people()) {
+@@ -1483,6 +1487,10 @@ export class People {
+    * order (retired included), each person's claims oldest first, figures as the screen shows them.
+    */
+   protected exportClaims(): void {
++    this.session.whenRead([PEOPLE_READ], () => this.downloadClaims());
++  }
++
++  private downloadClaims(): void {
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     const lines = ['person,number,date,amount,due,status,period'];
+@@ -2080,6 +2088,7 @@ export class People {
+ 
+   private reload(sheet: string): void {
+     const seq = ++this.listSeq;
++    const load = untracked(() => this.session.loads());
+     forkJoin({
+       people: this.api.list(sheet),
+       claims: this.claimsApi.list(sheet),
+@@ -2100,9 +2109,11 @@ export class People {
+         this.periods.set(periods);
+         this.claims.set(claims);
+         this.people.set(people);
++        this.session.markRead(PEOPLE_READ, load);
+       },
+       error: (e: unknown) => {
+         if (seq === this.listSeq) this.error.set(errorText(e));
++        if (seq === this.listSeq) this.session.markRead(PEOPLE_READ, load);
+       },
+     });
+   }
+diff --git a/src/main/frontend/src/app/features/pools/pools-api.ts b/src/main/frontend/src/app/features/pools/pools-api.ts
+index 62a3869d5..1d03c34f6 100644
+--- a/src/main/frontend/src/app/features/pools/pools-api.ts
++++ b/src/main/frontend/src/app/features/pools/pools-api.ts
+@@ -1,4 +1,4 @@
+-import { Injectable, effect, inject, signal } from '@angular/core';
++import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+ import { Observable, tap } from 'rxjs';
+ import { Session } from '../../core/session';
+@@ -27,6 +27,9 @@ export interface Pool {
+   members: PoolMember[];
+ }
+ 
++/** The key the pools' read of the sheet is marked by (see `Session.whenRead`). */
++export const POOLS_READ = 'pools';
++
+ /** The sheet's pools (in the order added), re-read on every sheet load. */
+ @Injectable({ providedIn: 'root' })
+ export class PoolsApi {
+@@ -55,11 +58,16 @@ export class PoolsApi {
+     const sheet = this.session.sheetId();
+     const seq = ++this.seq;
+     if (!sheet) return;
++    const load = untracked(() => this.session.loads());
++    const done = () => {
++      if (this.session.sheetId() === sheet) this.session.markRead(POOLS_READ, load);
++    };
+     this.http.get<Pool[]>(`${this.base(sheet)}/pools`).subscribe({
+       next: (list) => {
+         if (seq === this.seq && this.session.sheetId() === sheet) this.state.set(list);
++        done();
+       },
+-      error: () => undefined,
++      error: () => done(),
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 94eba3cb3..79a58043b 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,8 +1,8 @@
+ import { Component, computed, effect, inject, input, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+ import { csvField, downloadCsv } from '../../core/csv';
+-import { Person } from '../people/people-api';
+-import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
++import { PEOPLE_READ, Person } from '../people/people-api';
++import { POOLS_READ, Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
+ import { formatCents, heldOnIds, inDates, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
+ import { validFrom } from '../rates/rates-api';
+ 
+@@ -231,6 +231,10 @@ export class Pools {
+    * member as pool:<name>, the cut as shown (empty when none).
+    */
+   protected exportPools(): void {
++    this.session.whenRead([POOLS_READ, PEOPLE_READ], () => this.downloadPools());
++  }
++
++  private downloadPools(): void {
+     const lines = ['pool,member,share,cut'];
+     for (const v of this.views()) {
+       for (const m of v.pool.members) {
