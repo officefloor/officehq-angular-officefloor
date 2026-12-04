@@ -75,6 +75,10 @@ export interface Consolidated {
   ownPeopleCount: number;
   ownDueTotal: string;
   ownOverdueTotal: string;
+  /** Per grade: the due-totals of their people on it (retired left out) added up (two decimals). */
+  gradeDueTotals: Record<string, string>;
+  /** Per status: how many of their claims have it. */
+  statusCounts: Record<string, number>;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */

@@ -205,6 +205,30 @@ type SortKey = (typeof SORT_KEYS)[number];
         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
         <p>Due total: <strong data-testid="consolidated-due-total">{{ consolidatedFigures().due }}</strong></p>
         <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ consolidatedFigures().overdue }}</strong></p>
+        <table>
+          <caption>By grade (people not retired, on that grade)</caption>
+          <thead><tr><th scope="col">Grade</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (g of consolidatedGrades(); track g.grade) {
+              <tr>
+                <th scope="row">{{ g.grade }}</th>
+                <td [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <table>
+          <caption>By status</caption>
+          <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
+          <tbody>
+            @for (s of consolidatedStatuses(); track s.status) {
+              <tr>
+                <th scope="row">{{ s.status }}</th>
+                <td [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
       </section>
       <section aria-labelledby="summary-heading" data-testid="summary">
         <h3 id="summary-heading">Summary</h3>
@@ -946,6 +970,19 @@ export class People {
       overdue: formatCents(this.overdue().cents + (d ? toCents(d.overdueTotal) : 0)),
     };
   });
+  /** Per grade: this sheet's grade due-total as shown here plus that of its descendants. */
+  protected readonly consolidatedGrades = computed(() => {
+    const d = this.descendants();
+    return this.gradeSummary().map((g) => ({
+      grade: g.grade,
+      dueTotal: formatCents(toCents(g.dueTotal) + toCents(d?.gradeDueTotals?.[g.grade] ?? '0.00')),
+    }));
+  });
+  /** Per status: this sheet's claims in it plus those of its descendants. */
+  protected readonly consolidatedStatuses = computed(() => {
+    const d = this.descendants();
+    return this.statusSummary().map((s) => ({ status: s.status, count: s.count + (d?.statusCounts?.[s.status] ?? 0) }));
+  });
   /** Each person's live due-total per period in cents: the dues (as shown now) of their claims due in it (by due-by) that counted at its end. */
   private readonly livePersonPeriodCents = computed(() => {
     const byPerson = new Map<number, Map<string, number>>();
@@ -1498,15 +1535,20 @@ export class People {
     effect(() => {
       this.session.loads();
       const id = this.session.sheetId();
-      this.people.set([]);
+      // re-loading the same sheet keeps what is shown until the store's figures arrive (no blank flash)
+      const other = id !== this.shownSheet;
+      this.shownSheet = id;
+      if (other) {
+        this.people.set([]);
+        this.watchedIds.set(new Set());
+        this.lockedIds.set([]);
+        this.claims.set([]);
+        this.usedTags.set(new Set());
+        this.rates.set([]);
+        this.periods.set([]);
+        this.descendants.set(null);
+      }
       this.selectedPeople.set(new Set());
-      this.watchedIds.set(new Set());
-      this.lockedIds.set([]);
-      this.claims.set([]);
-      this.usedTags.set(new Set());
-      this.rates.set([]);
-      this.periods.set([]);
-      this.descendants.set(null);
       this.rowError.set(null);
     this.patronError.set(null);
       this.quickName.set('');
@@ -1534,6 +1576,9 @@ export class People {
       if (id) this.reload(id);
     });
   }
+
+  /** The sheet whose data is on screen (null: none yet). */
+  private shownSheet: string | null | undefined = undefined;
 
   private static readonly NO_CLAIMS: Claim[] = [];
 

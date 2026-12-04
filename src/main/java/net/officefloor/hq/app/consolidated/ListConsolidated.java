@@ -4,7 +4,13 @@ import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonStore;
 import java.util.Set;
 import net.officefloor.hq.app.asof.AsOfHistory;
 import net.officefloor.hq.app.rollup.Rollup;
@@ -24,13 +30,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class ListConsolidated {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
-            SettingsStore settings, Rollup rollup, ObjectResponse<Consolidated> response)
+            SettingsStore settings, Rollup rollup, PersonStore personStore, ClaimStore claimStore,
+            ObjectResponse<Consolidated> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         // the tree as it is now (the parent links are kept outside the sheets' history)
         List<String> tree = descendants(settings, sheet);
         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
-        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, sheet, tree)));
+        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
     }
 
     private static List<String> descendants(SettingsStore settings, String sheet) {
@@ -54,7 +61,13 @@ public class ListConsolidated {
         return found;
     }
 
-    private static Consolidated figures(Rollup rollup, String sheet, List<String> tree) {
+    private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,
+            String sheet, List<String> tree) {
+        Map<String, BigDecimal> byGrade = new LinkedHashMap<>();
+        for (String g : SettingsStore.GRADES) {
+            byGrade.put(g, BigDecimal.ZERO.setScale(2));
+        }
+        Map<String, Integer> byStatus = new LinkedHashMap<>();
         int people = 0;
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
@@ -63,9 +76,21 @@ public class ListConsolidated {
             people += s.people().size();
             due = due.add(new BigDecimal(s.dueTotal()));
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+            for (Person p : personStore.list(child)) {
+                Rollup.Figures f = s.people().get(p.id());
+                if (p.retiredFrom() != null || f == null || "n/a".equals(f.dueTotal())) {
+                    continue;
+                }
+                byGrade.merge(p.grade(), new BigDecimal(f.dueTotal()), BigDecimal::add);
+            }
+            for (Claim c : claimStore.list(child)) {
+                byStatus.merge(c.status(), 1, Integer::sum);
+            }
         }
+        Map<String, String> gradeDue = new LinkedHashMap<>();
+        byGrade.forEach((g, v) -> gradeDue.put(g, v.toPlainString()));
         Rollup.Snapshot own = rollup.snapshot(sheet);
         return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                own.dueTotal(), own.overdueTotal());
+                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus);
     }
 }
