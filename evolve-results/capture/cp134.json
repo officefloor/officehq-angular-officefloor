@@ -1,0 +1,64 @@
+{
+  "checkpoint": 134,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp134_sorting",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8d751f3c9d55f15c5f1981064cdfe7c453cad5a1",
+  "reset_sha": "",
+  "preagent_sha": "a8fc9af33d2981113a8bf7374d4925810cdb7aaa",
+  "prev_sha": "a8fc9af33d2981113a8bf7374d4925810cdb7aaa",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5512252,
+    "input_tokens": 36,
+    "output_tokens": 5352,
+    "cache_read_tokens": 663646,
+    "cache_creation_tokens": 38914,
+    "num_turns": 19,
+    "duration_ms": 406014,
+    "duration_api_ms": 61508,
+    "model": "claude-opus-5-5",
+    "session_id": "e725e651-7d3f-43a2-bbfc-b27493a00558",
+    "stop_reason": "success",
+    "result_text": "I added the people-list sort, and all 4 sorting tests in `bin/e2e` now pass. It's a front-end-only change in `src/main/frontend/src/app/features/people/people.ts`. Nothing changed in the stored data, the server or the audit file.\n\n**What it does:**\n- A select (`data-testid=\"sort-by\"`) sits above the people table with the options **added**, **name**, **grade** and **due-total**. It starts on \"added\", which is the existing list order.\n- The choice belongs to each user's own screen. It stays when the sheet is reloaded, and another signed-in user still sees list order.\n- **name** compares names trimmed with case ignored, the same way the app already matches names.\n- **grade** uses the grade in force on the sheet's today.\n- **due-total** goes lowest first, uses the same capped figure the row shows, and puts n/a last.\n- When two people have the same key, they keep their list order.\n- Only the order of the table rows changes. The rollups, CSV export, move up/down, bulk actions and pools still work in list order.\n\n**Test runs:** the first two `bin/e2e` attempts failed because of crashes in the environment, not in the app. The front-end build segfaulted (exit 139), then the JVM crashed with a SIGSEGV during garbage collection while starting up, so the tests couldn't connect. The third run built and started cleanly and all 4 tests passed. I deleted the `hs_err_pid*.log` crash report the JVM left in the repo root. If those segfaults come back, the machine itself is worth checking.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5512252,
+        "num_turns": 19,
+        "duration_ms": 406014,
+        "duration_api_ms": 61508,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp134.agent.jsonl",
+  "agent_diff_file": "cp134.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

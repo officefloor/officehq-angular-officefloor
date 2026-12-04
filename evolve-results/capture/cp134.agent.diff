@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a0a846239..d8c5f13ed 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -26,6 +26,9 @@ import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } fr
+ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+ 
+ // The sheet's people, in list order (by position; the up and down buttons swap neighbours), with one form to add a person or edit one.
++const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
++type SortKey = (typeof SORT_KEYS)[number];
++
+ @Component({
+   selector: 'app-people',
+   imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
+@@ -361,12 +364,20 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       </p>
++      <p>
++        <label for="sort-by">Sort people by</label>
++        <select id="sort-by" data-testid="sort-by" [value]="sortBy()" (change)="sortBy.set(asSortKey($event))">
++          @for (k of sortKeys; track k) {
++            <option [value]="k" [selected]="k === sortBy()">{{ k }}</option>
++          }
++        </select>
++      </p>
+       <table data-testid="people-list">
+         <thead>
+           <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+-          @for (p of shownPeople(); track p.id) {
++          @for (p of sortedPeople(); track p.id) {
+             <tr [attr.data-testid]="'person-row-' + p.id">
+               <td>
+                 <input
+@@ -597,6 +608,39 @@ export class People {
+   protected readonly shownPeople = computed(() =>
+     this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
+   );
++  protected readonly sortKeys = SORT_KEYS;
++  /** How this user's screen orders the people list; belongs to the screen, so loading a sheet leaves it as it is. */
++  protected readonly sortBy = signal<SortKey>('added');
++  /**
++   * The people listed, in the chosen order: list order (added), by name as names are compared (trimmed,
++   * case ignored), by grade in force today, or by due-total (n/a last). Equal keys keep list order.
++   * Only what the screen shows changes; everything else works in list order.
++   */
++  protected readonly sortedPeople = computed(() => {
++    const list = this.shownPeople();
++    const key = this.sortBy();
++    if (key === 'added') return list;
++    const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
++    let compare: (a: Person, b: Person) => number;
++    if (key === 'name') {
++      compare = (a, b) => cmp(a.name.trim().toLowerCase(), b.name.trim().toLowerCase());
++    } else if (key === 'grade') {
++      compare = (a, b) => cmp(this.gradeShown(a), this.gradeShown(b));
++    } else {
++      const due = this.dueCentsById();
++      compare = (a, b) => {
++        const x = due.get(a.id) ?? null;
++        const y = due.get(b.id) ?? null;
++        if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
++        return x - y;
++      };
++    }
++    return list.map((p, i) => ({ p, i })).sort((a, b) => compare(a.p, b.p) || a.i - b.i).map((e) => e.p);
++  });
++  protected asSortKey(event: Event): SortKey {
++    const v = (event.target as HTMLSelectElement).value;
++    return (SORT_KEYS as readonly string[]).includes(v) ? (v as SortKey) : 'added';
++  }
+   /** Every claim on the sheet, newest first. */
+   private readonly claims = signal<Claim[]>([]);
+   private readonly claimsByPerson = computed(() => {
