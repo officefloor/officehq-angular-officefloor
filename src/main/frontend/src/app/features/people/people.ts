@@ -1837,6 +1837,12 @@ export class People {
 
   protected rateSaved(saved: Rate): void {
     this.rates.update((list) => withRate(list, saved));
+    // a forward-only rate changes which rates the claims already on the sheet see: read the rates again
+    const sheet = this.session.sheetId();
+    if (!sheet) return;
+    this.ratesApi.list(sheet).subscribe((rates) => {
+      if (this.session.sheetId() === sheet) this.rates.set(rates);
+    });
   }
 
   protected asValue(event: Event): string {

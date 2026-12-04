@@ -1,5 +1,5 @@
 import { Claim, HoldSpan, counts, heldBy, isCorrection, isDeferred, isOpen, toCents } from './claims-api';
-import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
+import { GradeFrom, Rate, claimRateOn, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
 /** The floor in cents in force on a claim's date (yyyy-mm-dd). */
 export type FloorOn = (date: string) => number;
@@ -82,7 +82,7 @@ function figureCents(
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
-  return dueCents(toCents(c.amount), rateOn(rates, grade, c.date), halfUp);
+  return dueCents(toCents(c.amount), claimRateOn(rates, grade, c.date, c.addedSeq), halfUp);
 }
 
 /**

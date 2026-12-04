@@ -21,10 +21,12 @@ public class ClaimStore {
     private final SheetStore sheets;
     private final SettingsStore settings;
     private final net.officefloor.hq.app.holiday.HolidayStore holidays;
+    private final net.officefloor.hq.app.rate.RateStore rates;
 
     public ClaimStore(JdbcTemplate jdbc, SheetStore sheets, SettingsStore settings,
-            net.officefloor.hq.app.holiday.HolidayStore holidays) {
+            net.officefloor.hq.app.holiday.HolidayStore holidays, net.officefloor.hq.app.rate.RateStore rates) {
         this.jdbc = jdbc;
+        this.rates = rates;
         this.sheets = sheets;
         this.settings = settings;
         this.holidays = holidays;
@@ -35,7 +37,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -45,7 +47,7 @@ public class ClaimStore {
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
-                (Integer) rs.getObject(22, Integer.class));
+                (Integer) rs.getObject(22, Integer.class), rs.getLong(23));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -245,7 +247,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch);
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch, claim.addedSeq());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -258,7 +260,7 @@ public class ClaimStore {
             out.add(new Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(), c.due(),
                     c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.deferredUntil(),
                     c.proofs(), c.splitFrom(), c.log(), c.lateEntry(), c.remindedOn(), c.ref(), c.tags(), c.comments(),
-                    batch));
+                    batch, c.addedSeq()));
         }
         return out;
     }
@@ -462,7 +464,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -471,7 +473,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -565,7 +567,7 @@ public class ClaimStore {
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */
     public boolean hasRate(String sheetId, long personId, java.time.LocalDate date) {
-        return rateOn(sheetId, personId, date) != null;
+        return rateOn(sheetId, personId, date, Long.MAX_VALUE) != null; // as a claim added now would see it
     }
 
     /** The grade a person holds on a date: the one with the latest from-date on or before it; null when none. */
@@ -589,27 +591,13 @@ public class ClaimStore {
         return grade.isEmpty() ? null : grade.get(0);
     }
 
-    /** The rate of the person's grade on a date, in force on that date; null when none applies. */
-    private java.math.BigDecimal rateOn(String sheetId, long personId, java.time.LocalDate date) {
-        String grade = gradeOn(sheetId, personId, date);
-        if (grade == null) {
-            return null;
-        }
-        java.sql.Date on = java.sql.Date.valueOf(date);
+    /**
+     * The rate of the person's grade on a date, in force on that date, as a claim of the added sequence sees it
+     * (a forward-only rate only for claims added after it was saved); null when none applies.
+     */
+    private java.math.BigDecimal rateOn(String sheetId, long personId, java.time.LocalDate date, long addedSeq) {
         // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
-        for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
-            // the rate that would apply (latest from-date on or before the date) applies through its to-date only
-            List<java.math.BigDecimal> rate = jdbc.query("SELECT rate, to_date FROM grade_rate WHERE sheet_id = ? AND grade = ? "
-                    + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1",
-                    (rs, i) -> {
-                        java.sql.Date to = rs.getDate(2);
-                        return to != null && to.before(on) ? null : rs.getBigDecimal(1);
-                    }, level, grade, on);
-            if (!rate.isEmpty() && rate.get(0) != null) {
-                return rate.get(0);
-            }
-        }
-        return null;
+        return rates.claimRateOn(sheetId, gradeOn(sheetId, personId, date), date, addedSeq);
     }
 
     /** A claim on the sheet; null when the sheet has no such claim. */
@@ -639,7 +627,7 @@ public class ClaimStore {
 
     /** A claim's rate figure: its amount at its grade's rate in force on its date (no floor); null when no rate applies. */
     private java.math.BigDecimal liveDue(String sheetId, Claim claim) {
-        java.math.BigDecimal rate = rateOn(sheetId, claim.personId(), java.time.LocalDate.parse(claim.date()));
+        java.math.BigDecimal rate = rateOn(sheetId, claim.personId(), java.time.LocalDate.parse(claim.date()), claim.addedSeq());
         if (rate == null) {
             return null;
         }
@@ -751,7 +739,7 @@ public class ClaimStore {
         long id = keys.getKey().longValue();
         markTagsUsed(sheetId, fields.tagList());
         Claim added = claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id),
-                dueBy.toString(), lateEntry);
+                dueBy.toString(), lateEntry, addedSeqOf(sheetId, id));
         log(sheetId, added, user);
         return withLog(sheetId, added);
     }
@@ -847,9 +835,9 @@ public class ClaimStore {
     }
 
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
-            String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry) {
+            String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry, long addedSeq) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags(), List.of(), null);
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags(), List.of(), null, addedSeq);
     }
 
     /**
@@ -884,6 +872,12 @@ public class ClaimStore {
         if (n != null && n > 0) {
             throw new InvalidSheetRequestException("The reference " + ref + " is already used on this sheet.");
         }
+    }
+
+    /** A claim's place in the order claims were added (Long.MAX_VALUE when the sheet has no such claim). */
+    private long addedSeqOf(String sheetId, long id) {
+        List<Long> seq = jdbc.queryForList("SELECT added_seq FROM claim WHERE id = ? AND sheet_id = ?", Long.class, id, sheetId);
+        return seq.isEmpty() ? Long.MAX_VALUE : seq.get(0);
     }
 
     private long listedOf(String sheetId, long id) {
@@ -994,7 +988,7 @@ public class ClaimStore {
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, "
-                            + "opened_by, split_from, late_entry, tags, due_terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry, tags, due_terms, added_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, claim.personId());
@@ -1009,6 +1003,7 @@ public class ClaimStore {
             ps.setBoolean(11, lateEntry);
             ps.setString(12, claim.tags()); // a claim split off carries the original's tags
             ps.setInt(13, terms);
+            ps.setLong(14, claim.addedSeq()); // a claim split off was on the sheet as long as the original
             return ps;
         }, keys);
         long newId = keys.getKey().longValue();

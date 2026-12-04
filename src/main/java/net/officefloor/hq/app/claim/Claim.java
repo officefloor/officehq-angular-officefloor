@@ -19,42 +19,43 @@ package net.officefloor.hq.app.claim;
  * it has none; comments: its comments in the order written, each as {@code <user> on <date>: <text>};
  * batch: the number of the bulk settle (batch) that settled it, null when it was settled one at a time or never;
  * lines: its lines in the order added, each as {@code <label> <qty> x <unit>} (a claim with lines has their
- * quantities times unit amounts added up as its amount).
+ * quantities times unit amounts added up as its amount); addedSeq: its place in the order claims were added
+ * (a forward-only rate applies only to claims added after it was saved).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
         boolean lateEntry, String remindedOn, String ref, String tags,
-        java.util.List<String> comments, Integer batch, java.util.List<String> lines) {
+        java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq) {
 
     public Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy,
             boolean stated, String statedDue, String corrects, long listed, String dueBy,
             String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
             boolean lateEntry, String remindedOn, String ref, String tags,
-            java.util.List<String> comments, Integer batch) {
+            java.util.List<String> comments, Integer batch, long addedSeq) {
         this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, listed,
                 dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch,
-                java.util.List.of());
+                java.util.List.of(), addedSeq);
     }
 
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> logged) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines);
+                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq);
     }
 
     /** This claim with the given comments. */
     public Claim withComments(java.util.List<String> written) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq);
     }
 
     /** This claim with the given lines. */
     public Claim withLines(java.util.List<String> added) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq);
     }
 
 

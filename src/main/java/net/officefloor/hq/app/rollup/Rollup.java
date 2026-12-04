@@ -63,6 +63,9 @@ public class Rollup {
         final String today;
         final java.time.LocalDate todayDate;
         final List<Rate> rateList;
+        /** The rates as the claims see them (a forward-only rate only by claims added after it was saved). */
+        final List<Rate> rateWindows;
+        private final Map<Long, List<Rate>> seen = new java.util.HashMap<>();
         final List<Claim> claimList;
         final SettingsStore.History floors;
         final SettingsStore.History latePcts;
@@ -73,7 +76,8 @@ public class Rollup {
         Context(String sheetId) {
             today = sheets.today(sheetId).toString();
             todayDate = java.time.LocalDate.parse(today);
-            rateList = rates.effective(sheetId); // its parents' rates fill in where it has none
+            rateWindows = rates.effectiveWindows(sheetId); // its parents' rates fill in where it has none
+            rateList = RateStore.inForce(rateWindows);
             claimList = claims.list(sheetId);
             // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
             floors = settings.history(sheetId, SettingsStore.FLOOR);
@@ -89,6 +93,11 @@ public class Rollup {
             };
             policy = claims.policyDate(sheetId);
             roundings = settings.history(sheetId, SettingsStore.ROUNDING);
+        }
+
+        /** The rates the claim sees. */
+        List<Rate> ratesOf(Claim c) {
+            return seen.computeIfAbsent(c.addedSeq(), seq -> RateStore.seenBy(rateWindows, seq));
         }
 
         String overdueFrom(Claim c, String grade) {
@@ -139,7 +148,7 @@ public class Rollup {
             if (p == null || !ClaimStatus.open(c.status()) || !grade.equals(GradeFrom.on(p.grades(), c.date()))) {
                 continue;
             }
-            BigDecimal now = ctx.due(c, grade, ctx.rateList);
+            BigDecimal now = ctx.due(c, grade, ctx.ratesOf(c));
             BigDecimal then = ctx.due(c, grade, candidate);
             BigDecimal a = now == null ? BigDecimal.ZERO : now;
             BigDecimal b = then == null ? BigDecimal.ZERO : then;
@@ -175,7 +184,7 @@ public class Rollup {
                     claimed = claimed.add(new BigDecimal(c.amount()));
                 }
                 String grade = GradeFrom.on(p.grades(), c.date());
-                BigDecimal figure = ctx.due(c, grade, rateList);
+                BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));
                 String overdueFrom = ctx.overdueFrom(c, grade);
                 if (figure != null) {
                     due = due.add(figure);

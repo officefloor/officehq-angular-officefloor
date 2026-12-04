@@ -143,7 +143,7 @@ public class StatementStore {
                 figure = bound
                         ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
                         : claims.figureAt(sheetId, c,
-                                history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf));
+                                history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf, c.addedSeq()));
                 shown = claims.shownOn(sheetId, c, status, figure, asOf, latePct,
                         floors.decimalOn(date, SettingsStore.DEFAULT_FLOOR));
             }
@@ -160,7 +160,7 @@ public class StatementStore {
         for (Object[] b : bind) {
             claims.bind(sheetId, (Long) b[0], true, (BigDecimal) b[1]);
         }
-        boolean hasRate = history.rateOn(sheetId, history.gradeOn(sheetId, personId, asOf, asOf), asOf, asOf) != null;
+        boolean hasRate = history.rateOn(sheetId, history.gradeOn(sheetId, personId, asOf, asOf), asOf, asOf, Long.MAX_VALUE) != null;
         BigDecimal cap = history.setting(sheetId, SettingsStore.CAP, asOf).decimalOn(asOf, null);
         BigDecimal dueTotal = anyFigure || hasRate ? SettingsStore.capped(total, cap) : null;
         Person now = people.recordStatement(sheetId, person, dueTotal, asOf, today);

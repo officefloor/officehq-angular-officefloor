@@ -16,6 +16,31 @@ export interface Rate {
   inherited?: boolean;
   /** How many versions the rate has for its grade and from-date; the newest is the one in force. */
   version?: number;
+  /**
+   * The claims that see this entry: those whose `addedSeq` is above `visibleAfter` (null: every claim) and at
+   * most `hiddenFrom` (null: no limit). A rate saved forward-only is seen only by claims added after it was saved,
+   * so older claims keep seeing the rates that applied to them (entries with a `hiddenFrom`). The rates in force
+   * — the panel, the preview, the calendar — are the entries with no `hiddenFrom`.
+   */
+  visibleAfter?: number | null;
+  hiddenFrom?: number | null;
+}
+
+/** Whether an entry is one of the rates in force (not one only older claims still see). */
+export function inForce(r: Rate): boolean {
+  return r.hiddenFrom === null || r.hiddenFrom === undefined;
+}
+
+/** Whether a claim added at `addedSeq` sees the entry (a claim with no sequence sees the rates in force). */
+function seenBy(r: Rate, addedSeq: number | undefined): boolean {
+  if (addedSeq === undefined) return inForce(r);
+  return (r.visibleAfter == null || addedSeq > r.visibleAfter) && (r.hiddenFrom == null || addedSeq <= r.hiddenFrom);
+}
+
+/** The rate of a grade a claim added at `addedSeq` sees on a date: as {@link rateOn}, among the entries it sees. */
+export function claimRateOn(rates: readonly Rate[], grade: string, date: string | null, addedSeq: number | undefined): string | null {
+  const seen = rates.filter((r) => seenBy(r, addedSeq));
+  return levelRateOn(seen, false, grade, date) ?? levelRateOn(seen, true, grade, date);
 }
 
 /** What the form sends: a blank from-date means from the beginning of time, a blank to-date open-ended. */
@@ -75,7 +100,8 @@ export class RatesApi {
  */
 export function rateOn(rates: readonly Rate[], grade: string, date: string | null): string | null {
   // the sheet's own rate, else the one its parent sheets supply
-  return levelRateOn(rates, false, grade, date) ?? levelRateOn(rates, true, grade, date);
+  const live = rates.filter(inForce);
+  return levelRateOn(live, false, grade, date) ?? levelRateOn(live, true, grade, date);
 }
 
 function levelRateOn(rates: readonly Rate[], inherited: boolean, grade: string, date: string | null): string | null {
@@ -112,7 +138,7 @@ export function gradeOn(grades: readonly GradeFrom[], date: string | null): stri
 
 /** A sheet's rates with one replaced or added: a grade and from-date that exist are replaced. */
 export function withRate(rates: readonly Rate[], saved: Rate): Rate[] {
-  return [...rates.filter((r) => r.inherited || !(r.grade === saved.grade && r.from === saved.from)), saved].sort(
+  return [...rates.filter((r) => r.inherited || !inForce(r) || !(r.grade === saved.grade && r.from === saved.from)), saved].sort(
     (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
   );
 }

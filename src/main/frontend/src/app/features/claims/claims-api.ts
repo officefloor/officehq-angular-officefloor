@@ -49,6 +49,8 @@ export interface Claim {
   comments?: string[];
   /** The claim's lines in the order added, each `<label> <qty> x <unit>`; with lines, its amount is their total. */
   lines?: string[];
+  /** Its place in the order claims were added: a forward-only rate applies only to claims added after it was saved. */
+  addedSeq?: number;
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
   batch?: number | null;
 }

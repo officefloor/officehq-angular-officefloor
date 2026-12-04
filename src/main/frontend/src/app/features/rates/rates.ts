@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { GRADES } from '../people/people-api';
-import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rates-api';
+import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } from './rates-api';
 
 // The sheet's rates (per grade, each from a date or from the start, and
 // optionally through a to-date), the rate in force on the
@@ -144,7 +144,7 @@ export class Rates {
   /** A rate the form set. */
   readonly saved = output<Rate>();
   /** The sheet's own rates (not those its parent sheets supply). */
-  protected readonly ownRates = computed(() => this.rates().filter((r) => !r.inherited));
+  protected readonly ownRates = computed(() => this.rates().filter((r) => !r.inherited && inForce(r)));
 
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');

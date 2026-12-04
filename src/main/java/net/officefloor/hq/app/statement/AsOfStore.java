@@ -80,7 +80,7 @@ public class AsOfStore {
     public String gradeOn(String sheetId, long personId, LocalDate date, LocalDate asOf) {
         Map<LocalDate, String> byFrom = new LinkedHashMap<>();
         jdbc.query("SELECT from_date, grade FROM person_grade_history WHERE sheet_id = ? AND person_id = ? "
-                + "AND made_on <= ? ORDER BY id", rs -> {
+                + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
                     Date from = rs.getDate(1);
                     byFrom.put(from == null ? null : from.toLocalDate(), rs.getString(2));
                 }, sheetId, personId, Date.valueOf(asOf));
@@ -98,14 +98,17 @@ public class AsOfStore {
     private record RateThen(BigDecimal rate, LocalDate to) {
     }
 
-    /** The rate of a grade in force on the date, as recorded at the end of asOf; null when none applies. */
-    public BigDecimal rateOn(String sheetId, String grade, LocalDate date, LocalDate asOf) {
+    /**
+     * The rate of a grade in force on the date, as recorded at the end of asOf, as a claim of the added sequence
+     * sees it (a forward-only rate only for claims added after it was saved); null when none applies.
+     */
+    public BigDecimal rateOn(String sheetId, String grade, LocalDate date, LocalDate asOf, long addedSeq) {
         if (grade == null) {
             return null;
         }
         // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
         for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
-            BigDecimal rate = ownRateOn(level, grade, date, asOf);
+            BigDecimal rate = ownRateOn(level, grade, date, asOf, addedSeq);
             if (rate != null) {
                 return rate;
             }
@@ -113,15 +116,15 @@ public class AsOfStore {
         return null;
     }
 
-    private BigDecimal ownRateOn(String sheetId, String grade, LocalDate date, LocalDate asOf) {
+    private BigDecimal ownRateOn(String sheetId, String grade, LocalDate date, LocalDate asOf, long addedSeq) {
         Map<LocalDate, RateThen> byFrom = new LinkedHashMap<>();
         jdbc.query("SELECT from_date, rate, to_date FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
-                + "AND made_on <= ? ORDER BY id", rs -> {
+                + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
                     Date from = rs.getDate(1);
                     Date to = rs.getDate(3);
                     byFrom.put(from == null ? null : from.toLocalDate(),
                             new RateThen(rs.getBigDecimal(2), to == null ? null : to.toLocalDate()));
-                }, sheetId, grade, Date.valueOf(asOf));
+                }, sheetId, grade, Date.valueOf(asOf), addedSeq);
         LocalDate best = null;
         boolean found = false;
         for (LocalDate from : byFrom.keySet()) {
