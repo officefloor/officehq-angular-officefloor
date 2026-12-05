@@ -50,6 +50,10 @@ export interface SheetSettings {
   escalateAfter?: string;
   /** The review SLA (a whole number of days, not dated): a REVIEW claim is late once its review day plus these is before the sheet's today; "" for none. */
   reviewSla?: string;
+  /** The mid score threshold (a whole number, not dated); "" when blank. */
+  scoreMid?: string;
+  /** The high score threshold (a whole number, not dated); "" when blank. */
+  scoreHigh?: string;
   /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
   proofKinds?: string;
   /** The default grade (not dated; A, B or C): the grade a quick-added person, or an import line with a blank grade, takes; "" for none (A). */
@@ -159,6 +163,8 @@ const EMPTY: SheetSettings = {
   graceDays: '',
   escalateAfter: '',
   reviewSla: '',
+  scoreMid: '',
+  scoreHigh: '',
   proofKinds: '',
   gradeGrace: {},
   gradeProofThreshold: {},
@@ -196,6 +202,9 @@ export const REVIEW_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** Grace days: a whole number of days, 0 or more, or blank (off). */
 export const GRACE_DAYS_PATTERN = /^(\d{1,5})?$/;
+
+/** A score threshold: a whole number (may be negative), or blank. */
+export const SCORE_THRESHOLD_PATTERN = /^(-?\d{1,9})?$/;
 
 /** The kinds a proof can be (receipt when none is chosen). */
 export const PROOF_KINDS: readonly string[] = ['receipt', 'photo'];
@@ -485,6 +494,32 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/review-sla`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the mid score threshold ("" blank); rejects (and changes nothing) when refused. */
+  async setScoreMid(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/score-mid`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the high score threshold ("" blank); rejects (and changes nothing) when refused. */
+  async setScoreHigh(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/score-high`,
           { value },
           { headers: headers(user) },
         ),

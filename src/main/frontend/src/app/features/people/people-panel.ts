@@ -438,6 +438,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
             }
             — score <span data-testid="person-score">{{ score(p) }}</span>
+            — band <span data-testid="person-band">{{ band(p) }}</span>
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             @let split = figures.splitByPerson().get(p.id);
             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
@@ -951,6 +952,18 @@ export class PeoplePanel {
   protected score(p: Person): string {
     const s = this.figures.scoreByPerson().get(p.id) ?? 0;
     return s === 0 ? '0' : String(s);
+  }
+
+  /** A person's score band while both score thresholds are set: HIGH at or above the high one, MID at or above
+   *  the mid one, else LOW; "" while either is blank. */
+  protected band(p: Person): string {
+    const s = this.settings.current();
+    const mid = (s.scoreMid ?? '').trim();
+    const high = (s.scoreHigh ?? '').trim();
+    if (mid === '' || high === '') return '';
+    const score = this.figures.scoreByPerson().get(p.id) ?? 0;
+    if (score >= Number(high)) return 'HIGH';
+    return score >= Number(mid) ? 'MID' : 'LOW';
   }
 
   /** A person's due-total in cents; null when n/a (see Figures.personDue). */

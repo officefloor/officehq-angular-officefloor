@@ -21,6 +21,7 @@ public class RespondWithSettings {
                         .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
                         .withDefaultGrade(repository.defaultGrade(sheet))
+                        .withScoreThresholds(repository.scoreMid(sheet), repository.scoreHigh(sheet))
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }

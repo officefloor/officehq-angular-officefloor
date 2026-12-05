@@ -530,6 +530,30 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET review_sla_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's mid score threshold (a whole number, not dated); null when blank. */
+    public Integer scoreMid(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT score_mid FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's mid score threshold (null: blank). */
+    public void setScoreMid(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, sheetId);
+    }
+
+    /** The sheet's high score threshold (a whole number, not dated); null when blank. */
+    public Integer scoreHigh(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT score_high FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's high score threshold (null: blank). */
+    public void setScoreHigh(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
+    }
+
     /** The sheet's proof kinds (not dated), in the order set; empty when there are none. */
     public List<String> proofKinds(String sheetId) {
         List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?",

@@ -11,6 +11,7 @@ import {
   FLOOR_PATTERN,
   ROUNDING_PATTERN,
   GRACE_DAYS_PATTERN,
+  SCORE_THRESHOLD_PATTERN,
   PROOF_KINDS,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
@@ -120,6 +121,12 @@ import {
         @if (!settings.current().reviewSla) {
           <span>(none)</span>
         }
+      </p>
+      <p>
+        Score mid:
+        <span data-testid="setting-score-mid-current">{{ settings.current().scoreMid ?? '' }}</span>
+        — high:
+        <span data-testid="setting-score-high-current">{{ settings.current().scoreHigh ?? '' }}</span>
       </p>
       <p>
         Proof kinds:
@@ -411,6 +418,28 @@ import {
           [value]="reviewSla()"
           (input)="reviewSla.set(value($event)); reviewSlaTouched.set(true); settingsError.set('')"
           (focus)="reviewSlaTouched.set(true)"
+        />
+        <label for="setting-score-mid"
+          >Score mid threshold (a person scoring at least this is MID; whole number; blank: no bands)</label
+        >
+        <input
+          id="setting-score-mid"
+          inputmode="numeric"
+          data-testid="setting-score-mid"
+          [value]="scoreMid()"
+          (input)="scoreMid.set(value($event)); scoreMidTouched.set(true); settingsError.set('')"
+          (focus)="scoreMidTouched.set(true)"
+        />
+        <label for="setting-score-high"
+          >Score high threshold (a person scoring at least this is HIGH; whole number; blank: no bands)</label
+        >
+        <input
+          id="setting-score-high"
+          inputmode="numeric"
+          data-testid="setting-score-high"
+          [value]="scoreHigh()"
+          (input)="scoreHigh.set(value($event)); scoreHighTouched.set(true); settingsError.set('')"
+          (focus)="scoreHighTouched.set(true)"
         />
         <label for="setting-proof-kinds"
           >Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label
@@ -715,6 +744,12 @@ export class SettingsPanel {
   protected readonly reviewSla = signal('');
   /** The review SLA was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly scoreMid = signal('');
+  /** The mid score threshold was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly scoreMidTouched = signal(false);
+  protected readonly scoreHigh = signal('');
+  /** The high score threshold was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly scoreHighTouched = signal(false);
   protected readonly proofKinds = signal('');
   /** The proof kinds were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly proofKindsTouched = signal(false);
@@ -879,6 +914,10 @@ export class SettingsPanel {
     const saveEscalateAfter = this.escalateAfterTouched();
     const reviewSla = this.reviewSla().trim();
     const saveReviewSla = this.reviewSlaTouched();
+    const scoreMid = this.scoreMid().trim();
+    const saveScoreMid = this.scoreMidTouched();
+    const scoreHigh = this.scoreHigh().trim();
+    const saveScoreHigh = this.scoreHighTouched();
     const proofKinds = this.proofKinds().trim();
     const saveProofKinds = this.proofKindsTouched();
     const parent = this.parent().trim();
@@ -918,6 +957,8 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveEscalateAfter &&
         !saveReviewSla &&
+        !saveScoreMid &&
+        !saveScoreHigh &&
         !saveProofKinds &&
         !saveParent &&
         !savePot &&
@@ -1013,6 +1054,14 @@ export class SettingsPanel {
     }
     if (saveReviewSla && !GRACE_DAYS_PATTERN.test(reviewSla)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveScoreMid && !SCORE_THRESHOLD_PATTERN.test(scoreMid)) {
+      this.settingsError.set('The mid score threshold must be a whole number, or blank.');
+      return;
+    }
+    if (saveScoreHigh && !SCORE_THRESHOLD_PATTERN.test(scoreHigh)) {
+      this.settingsError.set('The high score threshold must be a whole number, or blank.');
       return;
     }
     if (saveProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => PROOF_KINDS.includes(k.trim().toLowerCase()))) {
@@ -1145,6 +1194,16 @@ export class SettingsPanel {
         await this.settings.setReviewSla(sheet.id, user, reviewSla);
         this.reviewSla.set('');
         this.reviewSlaTouched.set(false);
+      }
+      if (saveScoreMid) {
+        await this.settings.setScoreMid(sheet.id, user, scoreMid);
+        this.scoreMid.set('');
+        this.scoreMidTouched.set(false);
+      }
+      if (saveScoreHigh) {
+        await this.settings.setScoreHigh(sheet.id, user, scoreHigh);
+        this.scoreHigh.set('');
+        this.scoreHighTouched.set(false);
       }
       if (saveProofKinds) {
         await this.settings.setProofKinds(sheet.id, user, proofKinds);
