@@ -1,7 +1,12 @@
 # Move a claim to VOID; refused (409, nothing written) when its status does not allow it, or — for a SETTLED
-# claim — when the user is not a steward or it was settled more than 7 days before the sheet's today.
+# claim — when the user is not a steward or it was settled more than 7 days before the sheet's today — or, while the
+# sheet's list of void reasons is not empty, when no reason from it is given.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.claim.ValidateVoid
+  govern: [ transaction ]
   next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim

@@ -1,0 +1,4 @@
+# The sheet's void reasons, in the order added (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.voidreason.RespondWithVoidReasons
+  govern: [ readonly-transaction ]

@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
+import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
 import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
 import { SettingsPanel } from '../settings/settings-panel';
@@ -12,7 +13,7 @@ import { SummaryPanel } from '../summary/summary-panel';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel],
+  imports: [HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -70,6 +71,7 @@ import { SummaryPanel } from '../summary/summary-panel';
         <app-rates-panel />
         <app-periods-panel />
         <app-holidays-panel />
+        <app-void-reasons-panel />
         <app-summary-panel />
         <app-people-panel />
       } @else {

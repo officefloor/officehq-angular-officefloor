@@ -45,6 +45,8 @@ export interface Claim {
   ref?: string;
   /** Its tags: lower-cased, sorted, comma separated without spaces; "" when none. */
   tags?: string;
+  /** The reason it was voided with, from the sheet's list of void reasons; "" when none. */
+  voidReason?: string;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -546,14 +548,14 @@ export class Claims {
   }
 
   /**
-   * Changes a claim's status (a rejection with its reason); rejects (and changes nothing) when its status
+   * Changes a claim's status (a rejection with its reason typed, a void with its reason chosen); rejects (and changes nothing) when its status
    * does not allow it.
    */
   async act(sheetId: string, user: string, id: string, action: ClaimAction, reason?: string): Promise<void> {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/${action}`,
-        action === 'reject' ? { reason: reason ?? '' } : null,
+        action === 'reject' || action === 'void' ? { reason: reason ?? '' } : null,
         { headers: headers(user) },
       ),
     );

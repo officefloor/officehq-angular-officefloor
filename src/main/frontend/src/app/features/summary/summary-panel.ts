@@ -4,6 +4,7 @@ import { Figures } from '../../core/figures';
 import { GRADES, People, gradeOn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Session } from '../../core/session';
+import { VoidReasons } from '../../core/void-reasons';
 
 // The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
 // added up and how many of them are active, per period its due-total, and per status how many claims have it — all as the list shows them.
@@ -56,6 +57,22 @@ import { Session } from '../../core/session';
           }
         </tbody>
       </table>
+      @if (byVoidReason().length) {
+        <table>
+          <caption>Voided by reason</caption>
+          <thead>
+            <tr><th scope="col">Reason</th><th scope="col">Claims</th></tr>
+          </thead>
+          <tbody>
+            @for (r of byVoidReason(); track r.reason) {
+              <tr>
+                <th scope="row">{{ r.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + r.reason + '-count'">{{ r.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
@@ -65,6 +82,7 @@ export class SummaryPanel {
   private readonly periods = inject(Periods);
   private readonly figures = inject(Figures);
   private readonly session = inject(Session);
+  private readonly voidReasons = inject(VoidReasons);
   protected readonly money = money;
 
   /**
@@ -87,6 +105,15 @@ export class SummaryPanel {
     return this.periods
       .sorted()
       .map((p) => ({ name: p.name, due: p.closed ? p.closedTotal : money(dues.get(p.id) ?? 0) }));
+  });
+
+  /** Per reason on the sheet's list of void reasons: how many VOID claims were voided with it. */
+  protected readonly byVoidReason = computed(() => {
+    const voided = this.claims.list().filter((c) => c.status === 'VOID');
+    return this.voidReasons.list().map((reason) => ({
+      reason,
+      count: voided.filter((c) => c.voidReason === reason).length,
+    }));
   });
 
   /** Per status: how many claims on the sheet have it. */

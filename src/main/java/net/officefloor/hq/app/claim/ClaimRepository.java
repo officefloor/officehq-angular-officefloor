@@ -5,7 +5,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -252,5 +254,27 @@ public class ClaimRepository {
         }
         bumpListOrder(claim.sheetId(), claim.id());
         return true;
+    }
+
+    /** Keeps the reason a claim was voided with. */
+    public void setVoidReason(long id, String reason) {
+        jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ?", reason, id);
+    }
+
+    /** The reason each claim on the sheet voided with one was voided with, by claim id. */
+    public Map<Long, String> voidReasons(String sheetId) {
+        Map<Long, String> reasons = new HashMap<>();
+        jdbc.query("SELECT id, void_reason FROM claim WHERE sheet_id = ? AND void_reason IS NOT NULL",
+                rs -> {
+                    reasons.put(rs.getLong(1), rs.getString(2));
+                }, sheetId);
+        return reasons;
+    }
+
+    /** The reason the claim was voided with, or null when none. */
+    public String voidReason(String sheetId, long id) {
+        List<String> found = jdbc.queryForList("SELECT void_reason FROM claim WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, id);
+        return found.isEmpty() ? null : found.get(0);
     }
 }

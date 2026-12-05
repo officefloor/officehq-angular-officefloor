@@ -6,6 +6,7 @@ import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
+import { VoidReasons } from '../../core/void-reasons';
 
 // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
 @Component({
@@ -101,6 +102,19 @@ import { Settings } from '../../core/settings';
             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+          @if (voidReasons.list().length) {
+            <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+            <select
+              [id]="'claim-void-reason-' + c.id"
+              data-testid="claim-void-reason"
+              (change)="setVoidReason(c.id, value($event))"
+            >
+              <option value="" [selected]="!voidReason()[c.id]">Choose a reason</option>
+              @for (r of voidReasons.list(); track r) {
+                <option [value]="r" [selected]="voidReason()[c.id] === r">{{ r }}</option>
+              }
+            </select>
+          }
           <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
           <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
@@ -236,6 +250,9 @@ export class PersonClaims {
   protected readonly inlineAmount = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
+  /** The void reason chosen for voiding a claim, by claim id. */
+  protected readonly voidReason = signal<Record<string, string>>({});
+  protected readonly voidReasons = inject(VoidReasons);
   /** Whether the editor this user left open (the claim they hold locked) was looked for since the sheet loaded. */
   private restored = false;
 
@@ -357,8 +374,10 @@ export class PersonClaims {
     const sheet = this.session.sheet();
     if (!sheet) return;
     try {
-      await this.store.act(sheet.id, this.session.user() ?? '', c.id, action, this.rejectReason()[c.id]);
+      const reason = action === 'void' ? this.voidReason()[c.id] : this.rejectReason()[c.id];
+      await this.store.act(sheet.id, this.session.user() ?? '', c.id, action, reason);
       if (action === 'reject') this.setReason(c.id, '');
+      if (action === 'void') this.setVoidReason(c.id, '');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
@@ -477,6 +496,10 @@ export class PersonClaims {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The claim could not be moved.');
     }
+  }
+
+  protected setVoidReason(id: string, reason: string): void {
+    this.voidReason.update((m) => ({ ...m, [id]: reason }));
   }
 
   protected setReason(id: string, reason: string): void {

@@ -28,7 +28,10 @@ public class RespondWithClaims {
         }
         Map<Long, List<String>> lines = log.linesBySheet(sheet);
         Map<Long, String> locked = locks.bySheet(sheet);
+        Map<Long, String> reasons = repository.voidReasons(sheet);
         response.send(repository.list(sheet).stream()
-                .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()))).toList());
+                .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
+                        reasons.get(c.id())))
+                .toList());
     }
 }

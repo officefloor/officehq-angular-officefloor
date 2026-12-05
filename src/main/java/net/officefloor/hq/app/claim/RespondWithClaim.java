@@ -5,8 +5,9 @@ import net.officefloor.web.ObjectResponse;
 
 /** Responds with the claim as it is after a change. */
 public class RespondWithClaim {
-    public void respond(@Parameter Claim claim, ClaimLog log, ClaimLocks locks, ObjectResponse<ClaimResponse> response) {
+    public void respond(@Parameter Claim claim, ClaimLog log, ClaimLocks locks, ClaimRepository repository,
+            ObjectResponse<ClaimResponse> response) {
         response.send(ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()),
-                locks.lockedBy(claim.sheetId(), claim.id())));
+                locks.lockedBy(claim.sheetId(), claim.id()), repository.voidReason(claim.sheetId(), claim.id())));
     }
 }

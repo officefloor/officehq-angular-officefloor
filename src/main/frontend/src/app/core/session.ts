@@ -5,6 +5,7 @@ import { AsOf } from './as-of';
 import { Claims } from './claims';
 import { People } from './people';
 import { Holidays } from './holidays';
+import { VoidReasons } from './void-reasons';
 import { Periods } from './periods';
 import { Rates } from './rates';
 import { Settings } from './settings';
@@ -26,6 +27,7 @@ export class Session {
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
   private readonly holidays = inject(Holidays);
+  private readonly voidReasons = inject(VoidReasons);
   private readonly settings = inject(Settings);
   private readonly asOf = inject(AsOf);
 
@@ -60,6 +62,7 @@ export class Session {
     this.rates.list.set([]);
     this.periods.list.set([]);
     this.holidays.list.set([]);
+    this.voidReasons.list.set([]);
     this.settings.reset();
   }
 
@@ -69,7 +72,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -77,6 +80,7 @@ export class Session {
       this.settings.fetch(sheet.id, this.user() ?? ''),
       this.holidays.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetchTags(sheet.id, this.user() ?? ''),
+      this.voidReasons.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
@@ -89,6 +93,7 @@ export class Session {
     this.rates.list.set(rates);
     this.periods.list.set(periods);
     this.holidays.list.set(holidays);
+    this.voidReasons.list.set(voidReasons);
     this.settings.current.set(settings);
   }
 
