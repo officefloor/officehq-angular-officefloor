@@ -1,7 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Crews } from './crews';
 import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, reviewLate, tagsOf } from './claims';
-import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
+import { GRADES, Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Openings } from './openings';
 import { Rates, dueCents } from './rates';
@@ -189,6 +189,19 @@ export class Figures {
     }
     return { count, diff };
   }
+
+  /**
+   * Per grade, in the summary's order: the due-totals (in cents, n/a skipped) of the people not retired whose grade
+   * in force on the sheet's today is it, added up.
+   */
+  readonly gradeDues = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const on = this.people.list().filter((p) => !p.retired);
+    return GRADES.map((grade) => ({
+      grade,
+      due: on.filter((p) => gradeOn(p, today) === grade).reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
+    }));
+  });
 
   /** Per status, in the summary's order: how many claims on the sheet have it. */
   readonly statusCounts = computed(() => {

@@ -98,7 +98,7 @@ export class SummaryPanel {
     const today = this.session.sheet()?.today ?? '';
     return GRADES.map((grade) => {
       const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
-      const due = on.reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0);
+      const due = this.figures.gradeDues().find((g) => g.grade === grade)?.due ?? 0;
       const active = on.filter((p) => this.figures.activePeople().has(p.id)).length;
       return { grade, count: on.length, due, active };
     });

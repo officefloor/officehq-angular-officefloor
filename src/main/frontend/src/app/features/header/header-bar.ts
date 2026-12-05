@@ -62,6 +62,18 @@ import { Settings } from '../../core/settings';
           <dt>Consolidated overdue total</dt>
           <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
         </div>
+        @for (g of consolidated.gradeDues(); track g.grade) {
+          <div>
+            <dt>Consolidated grade {{ g.grade }} due total</dt>
+            <dd [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ money(g.due) }}</dd>
+          </div>
+        }
+        @for (s of consolidated.statusCounts(); track s.status) {
+          <div>
+            <dt>Consolidated {{ s.status }}</dt>
+            <dd [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</dd>
+          </div>
+        }
       </dl>
       <dl class="counters" aria-label="Steward dashboard">
         <div>

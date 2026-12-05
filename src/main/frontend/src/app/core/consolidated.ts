@@ -14,11 +14,34 @@ import { Settings } from './settings';
 import { Templates } from './templates';
 import { VoidReasons } from './void-reasons';
 
-/** One sheet's figures as its own screen shows them: people, due-total and overdue-total (cents). */
+/**
+ * One sheet's figures as its own screen shows them: people, due-total and overdue-total (cents), per grade the
+ * due-totals of the people on it not retired (cents), and per status the number of claims in it.
+ */
 interface SheetFigures {
   people: number;
   due: number;
   overdue: number;
+  grades: Record<string, number>;
+  statuses: Record<string, number>;
+}
+
+const NONE: SheetFigures = { people: 0, due: 0, overdue: 0, grades: {}, statuses: {} };
+
+function add(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+
+function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
+  return {
+    people: a.people + b.people,
+    due: a.due + b.due,
+    overdue: a.overdue + b.overdue,
+    grades: add(a.grades, b.grades),
+    statuses: add(a.statuses, b.statuses),
+  };
 }
 
 /**
@@ -41,12 +64,22 @@ export class Consolidated {
   private readonly backend = inject(HttpBackend);
 
   /** The descendants' figures added up. */
-  private readonly descendants = signal<SheetFigures>({ people: 0, due: 0, overdue: 0 });
+  private readonly descendants = signal<SheetFigures>(NONE);
   private run = 0;
 
   readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
   readonly dueTotal = computed(() => this.figures.dueTotal() + this.descendants().due);
   readonly overdueTotal = computed(() => this.figures.sheetOverdue().total + this.descendants().overdue);
+  /** Per grade: the due-totals (cents) of the people on it, retired people left out, added up over the tree. */
+  readonly gradeDues = computed(() => {
+    const desc = this.descendants().grades;
+    return this.figures.gradeDues().map((g) => ({ grade: g.grade, due: g.due + (desc[g.grade] ?? 0) }));
+  });
+  /** Per status: the number of claims in it over the tree. */
+  readonly statusCounts = computed(() => {
+    const desc = this.descendants().statuses;
+    return this.figures.statusCounts().map((s) => ({ status: s.status, count: s.count + (desc[s.status] ?? 0) }));
+  });
 
   constructor() {
     effect(() => {
@@ -59,7 +92,7 @@ export class Consolidated {
   /** Re-reads the descendants of the sheet (as of the date; "" for live) and adds up their figures. */
   private async refresh(sheetId: string | null, user: string, asOf: string): Promise<void> {
     const run = ++this.run;
-    this.descendants.set({ people: 0, due: 0, overdue: 0 });
+    this.descendants.set(NONE);
     if (!sheetId) return;
     try {
       const ids = await firstValueFrom(
@@ -69,13 +102,7 @@ export class Consolidated {
       );
       const all = await Promise.all(ids.map((id) => this.figuresOf(id, user, asOf)));
       if (run !== this.run) return;
-      this.descendants.set(
-        all.reduce((s, f) => ({ people: s.people + f.people, due: s.due + f.due, overdue: s.overdue + f.overdue }), {
-          people: 0,
-          due: 0,
-          overdue: 0,
-        }),
-      );
+      this.descendants.set(all.reduce(sumOf, NONE));
     } catch {
       // the descendants could not be read: the active sheet's own figures stand
     }
@@ -118,9 +145,11 @@ export class Consolidated {
         people: child.get(People).list().length,
         due: figures.dueTotal(),
         overdue: figures.sheetOverdue().total,
+        grades: Object.fromEntries(figures.gradeDues().map((g) => [g.grade, g.due])),
+        statuses: Object.fromEntries(figures.statusCounts().map((s) => [s.status, s.count])),
       };
     } catch {
-      return { people: 0, due: 0, overdue: 0 };
+      return NONE;
     } finally {
       child.destroy();
     }
