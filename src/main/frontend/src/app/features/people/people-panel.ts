@@ -605,6 +605,15 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Transfer
             </button>
+            <button
+              type="button"
+              data-testid="person-transfer-undo"
+              [attr.aria-label]="'Undo the transfer that brought ' + p.name + ' to this sheet'"
+              [attr.aria-busy]="transferring()[p.id] ?? false"
+              (click)="undoTransfer(p)"
+            >
+              Undo transfer
+            </button>
             @if (patronError()[p.id]; as message) {
               <p role="alert" data-testid="person-patron-error">{{ message }}</p>
             }
@@ -1188,6 +1197,33 @@ export class PeoplePanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(p.id, reason || 'The person could not be transferred.');
+    } finally {
+      this.transferring.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /**
+   * Undoes the transfer that brought the person to this sheet today, sending them back to the sheet they came
+   * from; the person's row then goes. A refusal shows the error on the row.
+   */
+  protected async undoTransfer(p: Person): Promise<void> {
+    if (this.transferring()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.transferring.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.undoTransfer(sheet.id, user, p.id);
+      try {
+        await this.claims.reload(sheet.id, user);
+        this.pools.list.set(await this.pools.fetch(sheet.id, user));
+      } catch {
+        // the undo was made; the claims and pools show it on the next load
+      }
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The transfer could not be undone.');
     } finally {
       this.transferring.update((m) => ({ ...m, [p.id]: false }));
     }

@@ -359,6 +359,26 @@ export class People {
   }
 
   /**
+   * Undoes the transfer that brought the person to this sheet (a steward only, on the sheet-today they arrived);
+   * rejects (and changes nothing) when refused. Shows the people as they now are, the person gone back.
+   */
+  async undoTransfer(sheetId: string, user: string, id: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/transfer-undo`,
+        {},
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.update((s) => {
+      const next = new Set(s);
+      next.delete(id);
+      return next;
+    });
+    this.list.set(await this.fetch(sheetId, user));
+  }
+
+  /**
    * Moves the person one place up or down the list, swapping them with their neighbour; rejects (and changes
    * nothing) when refused (the top person moving up, the bottom one down). Shows the people in their new order.
    */

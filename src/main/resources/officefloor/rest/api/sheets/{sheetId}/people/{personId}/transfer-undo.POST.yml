@@ -1,0 +1,26 @@
+# On the sheet a transfer brought the person to, a steward undoes it on the same sheet-today they arrived: the
+# person is transferred back to the sheet they came from by exactly the transfer rules and lines, then this sheet
+# writes PERSON_TRANSFER_UNDONE name= to= and its rollup lines. Refused (400, nothing written) for anyone else, a
+# person who did not arrive by transfer, or any later sheet-today.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.UndoPersonTransfer
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonTransferUndone
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

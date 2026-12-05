@@ -471,6 +471,13 @@ public class PersonRepository {
      * go with them; their patron links (both ways), pool memberships, crew memberships (and the crews they lead), closed-period figures, holds and watches are
      * dropped, while their statements go with them; they keep the sheet they came from.
      */
+    /** The sheet-today on which the person arrived on their sheet by transfer; null when they did not arrive so. */
+    public java.time.LocalDate arrivedOn(long id) {
+        List<java.time.LocalDate> on = jdbc.query("SELECT arrived_on FROM person WHERE id = ?",
+                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), id);
+        return on.isEmpty() ? null : on.get(0);
+    }
+
     public void transfer(Person person, String toSheetId) {
         long id = person.id();
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
@@ -486,7 +493,8 @@ public class PersonRepository {
         Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
                 Long.class, toSheetId);
         jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?,"
-                + " version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
+                + " arrived_on = (SELECT today FROM sheet WHERE id = ?),"
+                + " version = version + 1, list_position = ? WHERE id = ?", toSheetId, toSheetId, end, id);
         noteTags(toSheetId, person.tags());
     }
 
