@@ -1,0 +1,334 @@
+diff --git a/src/main/frontend/src/app/core/holidays.ts b/src/main/frontend/src/app/core/holidays.ts
+index d55a4c75c..0e3200683 100644
+--- a/src/main/frontend/src/app/core/holidays.ts
++++ b/src/main/frontend/src/app/core/holidays.ts
+@@ -2,7 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
+ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ 
+-/** The sheet's holidays (yyyy-mm-dd each): a claim's due-by is moved past them when it is created. */
++/** The sheet's holidays (yyyy-mm-dd each): a claim's due-by is moved past them when it is created, and again when one is added. */
+ @Injectable({ providedIn: 'root' })
+ export class Holidays {
+   private readonly http = inject(HttpClient);
+diff --git a/src/main/frontend/src/app/features/holidays/holidays-panel.ts b/src/main/frontend/src/app/features/holidays/holidays-panel.ts
+index 52f95bf32..1024d4da1 100644
+--- a/src/main/frontend/src/app/features/holidays/holidays-panel.ts
++++ b/src/main/frontend/src/app/features/holidays/holidays-panel.ts
+@@ -1,6 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
+ import { Holidays } from '../../core/holidays';
++import { Claims } from '../../core/claims';
+ import { DATE_PATTERN } from '../../core/periods';
+ import { Session } from '../../core/session';
+ 
+@@ -35,6 +36,7 @@ import { Session } from '../../core/session';
+ export class HolidaysPanel {
+   protected readonly holidays = inject(Holidays);
+   private readonly session = inject(Session);
++  private readonly claims = inject(Claims);
+   protected readonly date = signal('');
+   protected readonly error = signal('');
+   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+@@ -63,6 +65,8 @@ export class HolidaysPanel {
+     try {
+       await this.holidays.add(sheet.id, this.session.user() ?? '', date);
+       this.date.set('');
++      // Adding a holiday re-fixes the due-by of claims due on or after it: show them as they now are.
++      await this.claims.reload(sheet.id, this.session.user() ?? '').catch(() => undefined);
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.error.set(reason || 'The holiday could not be added.');
+diff --git a/src/main/java/db/migration/V58__claim_terms.java b/src/main/java/db/migration/V58__claim_terms.java
+new file mode 100644
+index 000000000..80ec8a9f6
+--- /dev/null
++++ b/src/main/java/db/migration/V58__claim_terms.java
+@@ -0,0 +1,55 @@
++package db.migration;
++
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.holiday.HolidayRepository;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Each claim keeps the terms (business days) its due-by was fixed with, so adding a holiday can work its due-by
++ * out again. A claim already on a sheet is given the business days from its date to its due-by (skipping
++ * Saturdays, Sundays and the sheet's holidays as they are now): the terms its due-by stands for.
++ */
++public class V58__claim_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        var connection = context.getConnection();
++        try (Statement st = connection.createStatement()) {
++            st.execute("ALTER TABLE claim ADD COLUMN terms INT DEFAULT 0 NOT NULL");
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (Statement st = connection.createStatement();
++                ResultSet rs = st.executeQuery("SELECT sheet_id, holiday_date FROM holiday")) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        try (Statement st = connection.createStatement();
++                ResultSet rs = st.executeQuery("SELECT id, sheet_id, claim_date, due_by FROM claim");
++                PreparedStatement update = connection.prepareStatement("UPDATE claim SET terms = ? WHERE id = ?")) {
++            while (rs.next()) {
++                Set<LocalDate> sheetHolidays = holidays.getOrDefault(rs.getString(2), Set.of());
++                LocalDate day = rs.getDate(3).toLocalDate();
++                LocalDate due = rs.getDate(4).toLocalDate();
++                int terms = 0;
++                while (day.isBefore(due)) {
++                    day = day.plusDays(1);
++                    if (HolidayRepository.isBusinessDay(day, sheetHolidays)) terms++;
++                }
++                if (terms != 0) {
++                    update.setInt(1, terms);
++                    update.setLong(2, rs.getLong(1));
++                    update.executeUpdate();
++                }
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index ea8106e8e..715c4316c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -23,9 +23,10 @@ public class AddPastedClaims {
+             ValidClaim valid = line.claim();
+             Person person = line.person();
+             LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
+-            LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
++            int terms = person.termsOn(settings, date);
++            LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+             Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+-                    valid.corrects(), dueBy);
++                    valid.corrects(), dueBy, terms);
+             if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
+             log.record(claim, user);
+             ClaimAudit.recordAdded(audit, claim, user, people);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index fd8693afb..ceb0d105b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -15,9 +15,10 @@ public class BuildClaim {
+     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
+             SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+-        LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
++        int terms = person.termsOn(settings, date);
++        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Claim claim = repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
+-                request.corrects(), dueBy);
++                request.corrects(), dueBy, terms);
+         if (request.ref() != null) claim = repository.setRef(claim, request.ref());
+         return request.tags() == null ? claim : repository.setTags(claim, request.tags());
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index bed874a0d..3b84f7ff5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -8,7 +8,8 @@ import java.time.LocalDate;
+  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
+  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
+  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
+- * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date), and
++ * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date, in
++ * business days) and fixed again with those terms whenever a holiday is added on or before it (unless SETTLED or VOID), and
+  * the date it is deferred until (null when it was never deferred), and how many proofs it has, and
+  * the number of the claim it was split from (null when it was not split from one), and whether it was added
+  * while its period was soft-closed (a late entry), and the last sheet-today it was reminded on (null when never),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index eba3fab8f..3a05e2b59 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -50,31 +50,28 @@ public class ClaimRepository {
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
+-    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good); never a late entry. */
+-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+-            LocalDate dueBy) {
+-        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, false);
+-    }
+-
+     /**
+      * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its due-by
+      * falls inside one of the sheet's soft-closed periods.
+      */
+     public Claim insertEntry(String sheetId, long personId, long amountCents, LocalDate date, String note,
+-            String corrects, LocalDate dueBy) {
++            String corrects, LocalDate dueBy, int terms) {
+         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+                 + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
+-        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0);
++        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0, terms);
+     }
+ 
+-    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good), a late entry or not as given. */
++    /**
++     * Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now with {@code terms} business days, kept
++     * so a later holiday can re-fix it), a late entry or not as given.
++     */
+     public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+-            LocalDate dueBy, boolean lateEntry) {
++            LocalDate dueBy, boolean lateEntry, int terms) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by, late_entry)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by, late_entry, terms)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     new String[] {"id"});
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -84,6 +81,7 @@ public class ClaimRepository {
+             ps.setString(6, corrects);
+             ps.setDate(7, Date.valueOf(dueBy));
+             ps.setBoolean(8, lateEntry);
++            ps.setInt(9, terms);
+             return ps;
+         }, keys);
+         bumpListOrder(sheetId, keys.getKey().longValue());
+@@ -177,6 +175,28 @@ public class ClaimRepository {
+                 Date.valueOf(date), claim.id(), claim.status().name(), Date.valueOf(claim.date())) == 1;
+     }
+ 
++    /**
++     * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and is due by {@code from} or
++     * later: the {@code terms}-th business day (the terms it was fixed with) after its date, over {@code holidays}.
++     * Gives back how many due-bys moved.
++     */
++    public int refixDueBys(String sheetId, LocalDate from, java.util.Set<LocalDate> holidays) {
++        record Due(long id, LocalDate date, LocalDate dueBy, int terms) {}
++        List<Due> due = jdbc.query("SELECT id, claim_date, due_by, terms FROM claim WHERE sheet_id = ?"
++                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
++                (rs, i) -> new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
++                        rs.getInt(4)), sheetId, Date.valueOf(from));
++        int moved = 0;
++        for (Due d : due) {
++            LocalDate next = net.officefloor.hq.app.holiday.HolidayRepository.businessDaysAfter(d.date(), d.terms(),
++                    holidays);
++            if (next.equals(d.dueBy())) continue;
++            jdbc.update("UPDATE claim SET due_by = ? WHERE id = ?", Date.valueOf(next), d.id());
++            moved++;
++        }
++        return moved;
++    }
++
+     /** Fixes the due a claim had when it was settled (null to keep it live). */
+     public void setSettledDue(long id, Long dueCents) {
+         jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index aae9fa8dd..7f96d74f8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -43,9 +43,10 @@ public class SplitClaim {
+         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
+         Person person = people.find(claim.sheetId(), claim.personId());
+         LocalDate date = claim.date();
+-        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, person.termsOn(settings, date));
++        int terms = person.termsOn(settings, date);
++        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, terms);
+         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
+-                claim.lateEntry());
++                claim.lateEntry(), terms);
+         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
+         repository.setSplitFrom(opened.id(), claim.number());
+         if (claim.tags() != null) repository.setTags(opened, claim.tags());
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/RefixDueBys.java b/src/main/java/net/officefloor/hq/app/holiday/RefixDueBys.java
+new file mode 100644
+index 000000000..33e186845
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/RefixDueBys.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.holiday;
++
++import java.util.HashSet;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/**
++ * Works out again the due-by of every claim on the sheet that is not SETTLED or VOID and is due by the new holiday
++ * or later: from the claim's date, with the terms it was fixed with, over the holidays now on the sheet.
++ * The holiday goes on.
++ */
++public class RefixDueBys {
++    public Holiday refix(@Parameter Holiday holiday, HolidayRepository holidays, ClaimRepository claims) {
++        claims.refixDueBys(holiday.sheetId(), holiday.date(), new HashSet<>(holidays.list(holiday.sheetId())));
++        return holiday;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RecordHolidayRollup.java b/src/main/java/net/officefloor/hq/app/rollup/RecordHolidayRollup.java
+new file mode 100644
+index 000000000..0604f5faa
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RecordHolidayRollup.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.holiday.Holiday;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** After the change's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the holiday goes on. */
++public class RecordHolidayRollup {
++    public Holiday record(@Parameter Holiday passed, @Val Figures before, @PathVariable("sheetId") String sheetId,
++            HttpServletRequest request, Rollup rollup) {
++        rollup.record(sheetId.trim(), AuditLine.user(request), before);
++        return passed;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+index 67621dffd..f809a1155 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+@@ -1,4 +1,5 @@
+-# Add a holiday. Validate first so a bad date is a 400 before anything is written.
++# Add a holiday. Validate first so a bad date is a 400 before anything is written. The due-by of every claim
++# not SETTLED or VOID due on or after it is worked out again; the figures that moved are audited after it.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+   next: validate
+@@ -8,14 +9,26 @@ validate:
+ sheet:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: save
+ save:
+   class: net.officefloor.hq.app.holiday.SaveHoliday
+   govern: [ transaction ]
++  next: refix
++refix:
++  class: net.officefloor.hq.app.holiday.RefixDueBys
++  govern: [ transaction ]
+   next: audit
+ audit:
+   class: net.officefloor.hq.app.holiday.RecordHolidayAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordHolidayRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.holiday.RespondWithHolidayCreated
