@@ -203,6 +203,17 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
     }
 
+    /** Records the user who last edited a claim. */
+    public void setEditedBy(long id, String user) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE id = ?", user, id);
+    }
+
+    /** The user who last edited a claim, or null when it has never been edited. */
+    public String editedBy(long id) {
+        List<String> found = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ?", String.class, id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** The claim on the sheet with this number, or null. */
     public Claim findByNumber(String sheetId, String number) {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_label = ?",

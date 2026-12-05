@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
 /**
  * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its live figure
  * (a PENDING claim is not bound by a statement) with its late charge on the sheet's today. Refused, changing
- * nothing, when the claim is not PENDING, the user is not a steward, or the user opened the claim, or it has no proofs
+ * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
  * and its due is above the sheet's proof threshold in force on its date.
  */
 public class ApproveClaim {
@@ -22,6 +22,9 @@ public class ApproveClaim {
         StewardCheck.check(claim, settings, user, "approve");
         if (claim.openedBy() != null && claim.openedBy().equals(user)) {
             throw new InvalidClaimStatusException("The user who opened a claim cannot approve it.");
+        }
+        if (user.equals(repository.editedBy(claim.id()))) {
+            throw new InvalidClaimStatusException("The user who last edited a claim cannot approve it.");
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
         ProofCheck.check(claim, due, settings, "approved");
