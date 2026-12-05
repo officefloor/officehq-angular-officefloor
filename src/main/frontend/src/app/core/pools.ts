@@ -4,13 +4,15 @@ import { firstValueFrom } from 'rxjs';
 
 /**
  * A pool member: a person on the sheet (personId) or another pool (memberPool, its name), and the share percent
- * (two decimals).
+ * (two decimals), and the membership's from and to dates (yyyy-mm-dd; null: open).
  */
 export interface PoolMember {
   personId: string | null;
   memberPool: string | null;
   name: string;
   share: string;
+  from: string | null;
+  to: string | null;
 }
 
 /** A pool: its name and its members, in the order added. */
@@ -43,15 +45,23 @@ export class Pools {
 
   /**
    * Adds a member to a pool with a share: a person (by id) or, as "pool:<name>", another pool; rejects (and changes
-   * nothing) when refused.
+   * nothing) when refused. A blank from or to leaves that end of the membership open.
    */
-  async addMember(sheetId: string, user: string, pool: string, member: string, share: string): Promise<void> {
+  async addMember(
+    sheetId: string,
+    user: string,
+    pool: string,
+    member: string,
+    share: string,
+    from: string,
+    to: string,
+  ): Promise<void> {
     const memberPool = member.startsWith('pool:') ? member.slice(5) : null;
     const personId = memberPool === null ? member : null;
     const pools = await firstValueFrom(
       this.http.post<Pool[]>(
         `/api/sheets/${encodeURIComponent(sheetId)}/pool-members`,
-        { pool, personId, memberPool, share },
+        { pool, personId, memberPool, share, from: from || null, to: to || null },
         { headers: headers(user) },
       ),
     );

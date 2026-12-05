@@ -7,9 +7,9 @@ public record PoolResponse(String name, List<Member> members) {
 
     /**
      * A member: a person (personId, memberPool null) or another pool (memberPool its name, personId null), and the
-     * share percent written with two decimals.
+     * share percent written with two decimals, and the membership's from and to dates (yyyy-mm-dd; null: open).
      */
-    public record Member(String personId, String memberPool, String name, String share) {
+    public record Member(String personId, String memberPool, String name, String share, String from, String to) {
     }
 
     public static String percent(int cents) {

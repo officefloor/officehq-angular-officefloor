@@ -38,6 +38,17 @@ export function isRetired(m: PoolMember, retired: Set<string>): boolean {
   return m.personId !== null && retired.has(m.personId);
 }
 
+/** Whether a membership's dates include the day (yyyy-mm-dd); an undated end is open. With no day, it is in force. */
+export function inForce(m: PoolMember, today: string): boolean {
+  if (!today) return true;
+  return (!m.from || m.from <= today) && (!m.to || today <= m.to);
+}
+
+/** A pool with only the members whose dates include the day: the others are left out entirely. */
+function current(pool: Pool, today: string): Pool {
+  return { ...pool, members: pool.members.filter((m) => inForce(m, today)) };
+}
+
 /**
  * Each member's cut of the pot, by member key: the pot times their share divided by the shares of the members with a
  * cut, rounded half to even (a retired member's, and a member on hold on the sheet's today, is 0.00), with the
@@ -86,11 +97,20 @@ export class PoolCuts {
     );
   });
 
-  /** Each pool's total share in hundredths of a percent (a retired member's share counts as 0.00). */
+  /** The sheet's pools with only the members whose dates include the sheet's today. */
+  private readonly current = computed(() => {
+    const today = this.claims.today();
+    return this.pools.list().map((pool) => current(pool, today));
+  });
+
+  /**
+   * Each pool's total share in hundredths of a percent (a retired member's share counts as 0.00; a member whose
+   * dates do not include the sheet's today is left out).
+   */
   readonly totals = computed(() => {
     const retired = this.retired();
     return new Map(
-      this.pools.list().map((pool) => [
+      this.current().map((pool) => [
         pool.name,
         pool.members.reduce((s, m) => s + (isRetired(m, retired) ? 0 : (shareCents(m.share) ?? 0)), 0),
       ]),
@@ -105,7 +125,7 @@ export class PoolCuts {
     const retired = this.retired();
     const held = this.held();
     const sheetPot = this.settings.potCents();
-    const list = this.pools.list();
+    const list = this.current();
     const totals = this.totals();
     const byName = new Map(list.map((p) => [p.name, p]));
     const cutsOf = new Map<string, Record<string, bigint>>();
@@ -119,7 +139,8 @@ export class PoolCuts {
         if (sub) walk(sub, c[memberKey(m)] ?? null, seen);
       }
     };
-    const inner = new Set(list.flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
+    // a pool that is a member of another (whether or not in force today) never takes the sheet's pot
+    const inner = new Set(this.pools.list().flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
     const seen = new Set<string>();
     for (const pool of list) {
       if (!inner.has(pool.name)) walk(pool, sheetPot === null ? null : BigInt(sheetPot), seen);
@@ -130,7 +151,7 @@ export class PoolCuts {
   /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool showing none adds nothing). */
   readonly byPerson = computed(() => {
     const out = new Map<string, bigint>();
-    for (const pool of this.pools.list()) {
+    for (const pool of this.current()) {
       const c = this.byPool().get(pool.name) ?? {};
       for (const m of pool.members) {
         if (m.personId === null) continue;

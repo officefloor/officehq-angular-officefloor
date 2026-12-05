@@ -26,18 +26,22 @@ public class PoolRepository {
             names.put(rs.getLong("id"), rs.getString("name"));
             members.put(rs.getLong("id"), new ArrayList<>());
         }, sheetId);
-        jdbc.query("SELECT m.pool_id, m.person_id, p.name AS person_name, q.name AS pool_name, m.share_cents"
+        jdbc.query("SELECT m.pool_id, m.person_id, p.name AS person_name, q.name AS pool_name, m.share_cents, m.from_date, m.to_date"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id LEFT JOIN person p ON p.id = m.person_id"
                 + " LEFT JOIN pool q ON q.id = m.member_pool_id WHERE o.sheet_id = ? ORDER BY m.id", rs -> {
                     List<PoolResponse.Member> list = members.get(rs.getLong("pool_id"));
                     if (list == null) return;
                     String share = PoolResponse.percent(rs.getInt("share_cents"));
+                    java.sql.Date f = rs.getDate("from_date");
+                    java.sql.Date t = rs.getDate("to_date");
+                    String from = f == null ? null : f.toLocalDate().toString();
+                    String to = t == null ? null : t.toLocalDate().toString();
                     String poolName = rs.getString("pool_name");
                     if (poolName != null) {
-                        list.add(new PoolResponse.Member(null, poolName, poolName, share));
+                        list.add(new PoolResponse.Member(null, poolName, poolName, share, from, to));
                     } else {
                         list.add(new PoolResponse.Member(String.valueOf(rs.getLong("person_id")),
-                                null, rs.getString("person_name"), share));
+                                null, rs.getString("person_name"), share, from, to));
                     }
                 }, sheetId);
         List<PoolResponse> out = new ArrayList<>();
@@ -78,8 +82,9 @@ public class PoolRepository {
         if (found != null && found > 0) {
             throw new InvalidPoolException(person.get(0) + " is already in the pool \"" + member.pool() + "\".");
         }
-        jdbc.update("INSERT INTO pool_member (pool_id, person_id, share_cents) VALUES (?, ?, ?)", poolId,
-                member.personId(), member.shareCents());
+        jdbc.update("INSERT INTO pool_member (pool_id, person_id, share_cents, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?)", poolId, member.personId(), member.shareCents(), sqlDate(member.from()),
+                sqlDate(member.to()));
         return person.get(0);
     }
 
@@ -123,9 +128,14 @@ public class PoolRepository {
         if (depth + height(subId, children) > MAX_DEPTH) {
             throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep.");
         }
-        jdbc.update("INSERT INTO pool_member (pool_id, member_pool_id, share_cents) VALUES (?, ?, ?)", poolId, subId,
-                member.shareCents());
+        jdbc.update("INSERT INTO pool_member (pool_id, member_pool_id, share_cents, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?)", poolId, subId, member.shareCents(), sqlDate(member.from()),
+                sqlDate(member.to()));
         return name;
+    }
+
+    private static java.sql.Date sqlDate(java.time.LocalDate d) {
+        return d == null ? null : java.sql.Date.valueOf(d);
     }
 
     /** The longest chain of pools from this one down (1: it holds no pool). */

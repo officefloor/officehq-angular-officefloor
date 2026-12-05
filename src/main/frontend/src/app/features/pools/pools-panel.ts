@@ -5,6 +5,14 @@ import { Pool, PoolMember, Pools } from '../../core/pools';
 import { PoolCuts, bigMoney, memberKey, shareCents as cents } from '../../core/pool-cuts';
 import { Session } from '../../core/session';
 
+/** A pool's add-member form: the member chosen, the share, and the membership's from and to dates ("" for open). */
+interface Choice {
+  person: string;
+  share: string;
+  from: string;
+  to: string;
+}
+
 function percent(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
@@ -39,6 +47,9 @@ function percent(c: number): string {
                 <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + (m.memberPool !== null ? 'pool-' + m.memberPool : m.personId)">
                   <span data-testid="pool-member-name">{{ m.memberPool !== null ? 'pool:' + m.memberPool : m.name }}</span>
                   share <span data-testid="pool-share">{{ m.share }}</span>
+                  @if (m.from || m.to) {
+                    <span data-testid="pool-member-dates">({{ m.from || 'open' }} to {{ m.to || 'open' }})</span>
+                  }
                   cut <span data-testid="pool-cut">{{ p.cuts[key(m)] ?? '' }}</span>
                 </li>
               }
@@ -65,6 +76,22 @@ function percent(c: number): string {
               [value]="choice(p.pool.name).share"
               (input)="setChoice(p.pool.name, 'share', value($event))"
             />
+            <label [for]="'pool-member-from-' + $index">From</label>
+            <input
+              type="date"
+              [id]="'pool-member-from-' + $index"
+              data-testid="pool-member-from"
+              [value]="choice(p.pool.name).from"
+              (input)="setChoice(p.pool.name, 'from', value($event))"
+            />
+            <label [for]="'pool-member-to-' + $index">To</label>
+            <input
+              type="date"
+              [id]="'pool-member-to-' + $index"
+              data-testid="pool-member-to"
+              [value]="choice(p.pool.name).to"
+              (input)="setChoice(p.pool.name, 'to', value($event))"
+            />
             <button type="button" data-testid="pool-member-add" (click)="addMember(p.pool.name)">Add member</button>
             @if (rowErrors()[p.pool.name]; as err) {
               <p role="alert" data-testid="pool-error">{{ err }}</p>
@@ -83,7 +110,7 @@ export class PoolsPanel {
   protected readonly name = signal('');
   protected readonly error = signal('');
   protected readonly rowErrors = signal<Record<string, string>>({});
-  private readonly choices = signal<Record<string, { person: string; share: string }>>({});
+  private readonly choices = signal<Record<string, Choice>>({});
   protected readonly busy = signal(false);
 
   /**
@@ -109,11 +136,11 @@ export class PoolsPanel {
     return (e.target as HTMLInputElement).value;
   }
 
-  protected choice(pool: string): { person: string; share: string } {
-    return this.choices()[pool] ?? { person: '', share: '' };
+  protected choice(pool: string): Choice {
+    return this.choices()[pool] ?? { person: '', share: '', from: '', to: '' };
   }
 
-  protected setChoice(pool: string, field: 'person' | 'share', v: string): void {
+  protected setChoice(pool: string, field: keyof Choice, v: string): void {
     this.choices.update((c) => ({ ...c, [pool]: { ...this.choice(pool), [field]: v } }));
     this.setRowError(pool, '');
   }
@@ -157,7 +184,7 @@ export class PoolsPanel {
     this.setRowError(pool, '');
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const { person, share } = this.choice(pool);
+    const { person, share, from, to } = this.choice(pool);
     if (!person) {
       this.setRowError(pool, 'Choose a person or a pool.');
       return;
@@ -167,14 +194,18 @@ export class PoolsPanel {
       this.setRowError(pool, 'A share is more than 0.00 and at most 100.00, with at most two decimals.');
       return;
     }
+    if (from && to && to < from) {
+      this.setRowError(pool, "A membership's to-date must be on or after its from-date.");
+      return;
+    }
     if (this.pools.list().find((p) => p.name === pool)?.members.some((m) => memberKey(m) === person)) {
       this.setRowError(pool, 'That member is already in the pool.');
       return;
     }
     this.busy.set(true);
     try {
-      await this.pools.addMember(sheet.id, this.session.user() ?? '', pool, person, share.trim());
-      this.choices.update((ch) => ({ ...ch, [pool]: { person: '', share: '' } }));
+      await this.pools.addMember(sheet.id, this.session.user() ?? '', pool, person, share.trim(), from, to);
+      this.choices.update((ch) => ({ ...ch, [pool]: { person: '', share: '', from: '', to: '' } }));
     } catch (err) {
       this.setRowError(pool, this.reason(err) || 'The member could not be added.');
     } finally {
