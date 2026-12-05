@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e3ad361bf15932cf8af3789daa87eff21bffe988",
+  "reset_sha": "",
+  "preagent_sha": "fa32c61fb131e9f1b7c6b87a765be4f07a45d746",
+  "prev_sha": "fa32c61fb131e9f1b7c6b87a765be4f07a45d746",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5475958,
+    "input_tokens": 6,
+    "output_tokens": 559,
+    "cache_read_tokens": 99109,
+    "cache_creation_tokens": 1776,
+    "num_turns": 2,
+    "duration_ms": 6357,
+    "duration_api_ms": 58179,
+    "model": "claude-opus-5-5",
+    "session_id": "95d9b4d7-e678-45d2-a379-d445c5339b8d",
+    "stop_reason": "success",
+    "result_text": "All four tests in the acceptance spec pass, from a full `bin/e2e` run.\n\nThe change is all in the front end, in `src/main/frontend/src/app/core/consolidated.ts`. The server, the stored data and the audit file are unchanged.\n\n- **Due-total and overdue-total:** every person's figure from every sheet in the tree now goes into one list. The existing trim rule then drops the single highest and the single lowest figure once over that list, when three or more people have one. Before, each sheet was trimmed on its own and the results were added up.\n- **People count:** a person is counted once across the tree. Two people count as one when their names or aliases match, ignoring case and surrounding spaces. If A matches B and B matches C, all three count as one.\n- **Trim vs. count:** someone on two sheets still has two separate figures in the trim; they are only merged for the count. The first test needs this. Ada is on both sheets with 2.00 and 4.00, and the expected due-total of 9.00 only comes out if those stay separate figures. She counts once, giving 5 people.\n- **Unchanged:** the per-grade due-totals and the per-status claim counts are still simple sums over the tree, without trimming.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5475958,
+        "num_turns": 2,
+        "duration_ms": 6357,
+        "duration_api_ms": 58179,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

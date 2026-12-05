@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/app/core/consolidated.ts b/src/main/frontend/src/app/core/consolidated.ts
+index 2611c31a8..998745123 100644
+--- a/src/main/frontend/src/app/core/consolidated.ts
++++ b/src/main/frontend/src/app/core/consolidated.ts
+@@ -3,7 +3,7 @@ import { EnvironmentInjector, Injectable, computed, createEnvironmentInjector, e
+ import { firstValueFrom } from 'rxjs';
+ import { AsOf } from './as-of';
+ import { Claims } from './claims';
+-import { Figures } from './figures';
++import { Figures, trimmedSum } from './figures';
+ import { Holidays } from './holidays';
+ import { People } from './people';
+ import { Periods } from './periods';
+@@ -15,18 +15,47 @@ import { Templates } from './templates';
+ import { VoidReasons } from './void-reasons';
+ 
+ /**
+- * One sheet's figures as its own screen shows them: people, due-total and overdue-total (cents), per grade the
+- * due-totals of the people on it not retired (cents), and per status the number of claims in it.
++ * One sheet's figures as its own screen shows them: each person's names (their name and aliases), each person's
++ * due-total (cents; the n/a ones left out) and overdue-total (cents), untrimmed, per grade the due-totals of the
++ * people on it not retired (cents), and per status the number of claims in it.
+  */
+ interface SheetFigures {
+-  people: number;
+-  due: number;
+-  overdue: number;
++  names: string[][];
++  dues: number[];
++  overdues: number[];
+   grades: Record<string, number>;
+   statuses: Record<string, number>;
+ }
+ 
+-const NONE: SheetFigures = { people: 0, due: 0, overdue: 0, grades: {}, statuses: {} };
++const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {} };
++
++/** A name as names are compared: surrounding spaces and case ignored. */
++function nameKey(n: string): string {
++  return n.trim().toLowerCase();
++}
++
++/**
++ * How many distinct people the lists of names make: two whose names or aliases match (as names are compared) are one
++ * person, and so on transitively.
++ */
++function distinctPeople(people: string[][]): number {
++  const parent = people.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
++    return i;
++  };
++  const owner = new Map<string, number>();
++  people.forEach((names, i) => {
++    for (const n of names) {
++      const k = nameKey(n);
++      if (!k) continue;
++      const o = owner.get(k);
++      if (o === undefined) owner.set(k, i);
++      else parent[find(i)] = find(o);
++    }
++  });
++  return people.filter((_, i) => find(i) === i).length;
++}
+ 
+ function add(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+   const out = { ...a };
+@@ -36,9 +65,9 @@ function add(a: Record<string, number>, b: Record<string, number>): Record<strin
+ 
+ function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
+   return {
+-    people: a.people + b.people,
+-    due: a.due + b.due,
+-    overdue: a.overdue + b.overdue,
++    names: [...a.names, ...b.names],
++    dues: [...a.dues, ...b.dues],
++    overdues: [...a.overdues, ...b.overdues],
+     grades: add(a.grades, b.grades),
+     statuses: add(a.statuses, b.statuses),
+   };
+@@ -46,12 +75,24 @@ function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
+ 
+ /**
+  * The consolidated figures over the active sheet and all its descendants (its children — the sheets naming it as
+- * their parent — theirs, and so on): the number of people, and each sheet's due-total and overdue-total as that
+- * sheet shows them, added up. They are shown at the screen's as-of date: with none, the active sheet counts live
++ * their parent — theirs, and so on): the number of people, each counted once across the tree (people whose names or
++ * aliases match, as names are compared, are one person), and the due-total and overdue-total trimmed once over the
++ * whole tree: every person's figure on every sheet, leaving out the single highest and lowest when three or more
++ * people have one (see trimmedSum). They are shown at the screen's as-of date: with none, the active sheet counts live
+  * from this screen and its descendants as read live when the sheet was loaded; while one is set, every sheet of the
+  * tree counts as it stood at the end of that date, with that date as its today — the active sheet from this screen
+  * (which shows it so), its descendants as read as of that date when the sheet was loaded.
+  */
++/** Each person's due-total on a sheet (cents), the n/a ones left out, untrimmed. */
++function dueFigures(people: People, figures: Figures): number[] {
++  return people.list().map((p) => figures.personDue(p)).filter((d): d is number => d !== null);
++}
++
++/** Each person's overdue-total on a sheet (cents), untrimmed. */
++function overdueFigures(figures: Figures): number[] {
++  return [...figures.overdueByPerson().values()].map((o) => o.total);
++}
++
+ @Injectable({ providedIn: 'root' })
+ export class Consolidated {
+   private readonly injector = inject(EnvironmentInjector);
+@@ -67,9 +108,13 @@ export class Consolidated {
+   private readonly descendants = signal<SheetFigures>(NONE);
+   private run = 0;
+ 
+-  readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
+-  readonly dueTotal = computed(() => this.figures.dueTotal() + this.descendants().due);
+-  readonly overdueTotal = computed(() => this.figures.sheetOverdue().total + this.descendants().overdue);
++  readonly peopleCount = computed(() =>
++    distinctPeople([...this.people.list().map((p) => [p.name, ...p.aliases]), ...this.descendants().names]),
++  );
++  readonly dueTotal = computed(() => trimmedSum([...dueFigures(this.people, this.figures), ...this.descendants().dues]));
++  readonly overdueTotal = computed(() =>
++    trimmedSum([...overdueFigures(this.figures), ...this.descendants().overdues]),
++  );
+   /** Per grade: the due-totals (cents) of the people on it, retired people left out, added up over the tree. */
+   readonly gradeDues = computed(() => {
+     const desc = this.descendants().grades;
+@@ -142,9 +187,9 @@ export class Consolidated {
+       await session.loadSheet(id);
+       const figures = child.get(Figures);
+       return {
+-        people: child.get(People).list().length,
+-        due: figures.dueTotal(),
+-        overdue: figures.sheetOverdue().total,
++        names: child.get(People).list().map((p) => [p.name, ...p.aliases]),
++        dues: dueFigures(child.get(People), figures),
++        overdues: overdueFigures(figures),
+         grades: Object.fromEntries(figures.gradeDues().map((g) => [g.grade, g.due])),
+         statuses: Object.fromEntries(figures.statusCounts().map((s) => [s.status, s.count])),
+       };
