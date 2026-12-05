@@ -14,11 +14,13 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held,"
+            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from,"
                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
                     + " WHERE pp.person_id = person.id) AS patron_ids,"
                     + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
                     + " FROM person_grade pg WHERE pg.person_id = person.id) AS grade_history,"
+                    + " (SELECT LISTAGG(CAST(ph.from_date AS VARCHAR) || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
+                    + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS hold_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -36,7 +38,7 @@ public class PersonRepository {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
-                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"), ids(rs.getString("patron_ids")), grades);
+                retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades);
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -51,6 +53,20 @@ public class PersonRepository {
                 })
                 .sorted(java.util.Comparator.comparing(GradeFrom::from,
                         java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .toList();
+    }
+
+    /** The person's holds from "from:to" pairs (blank to: open-ended), in the order they were added. */
+    private static List<Hold> holds(String joined) {
+        if (joined == null || joined.isBlank()) return List.of();
+        return java.util.Arrays.stream(joined.split(","))
+                .map(String::trim)
+                .map(pair -> {
+                    int at = pair.indexOf(':');
+                    String to = pair.substring(at + 1);
+                    return new Hold(java.time.LocalDate.parse(pair.substring(0, at)),
+                            to.isEmpty() ? null : java.time.LocalDate.parse(to));
+                })
                 .toList();
     }
 
@@ -142,9 +158,10 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = ? WHERE id = ?", java.sql.Date.valueOf(from), id);
     }
 
-    /** Puts the person on hold, or takes them off it. */
-    public void setHeld(long id, boolean held) {
-        jdbc.update("UPDATE person SET held = ? WHERE id = ?", held, id);
+    /** Adds a hold to the person. */
+    public void addHold(long id, Hold hold) {
+        jdbc.update("INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)", id,
+                java.sql.Date.valueOf(hold.from()), hold.to() == null ? null : java.sql.Date.valueOf(hold.to()));
     }
 
     /** Names the patron for the person; false (nothing changed) when already one of their patrons. */

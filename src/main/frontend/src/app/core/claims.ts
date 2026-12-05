@@ -149,10 +149,15 @@ export class Claims {
     });
   }
 
-  /** The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not the open claims of a held person. */
+  /**
+   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not an open claim dated within one
+   * of its person's holds and not bound by a statement.
+   */
   private readonly counted = computed(() => {
-    const held = new Set(this.people.list().filter((p) => p.held).map((p) => p.id));
-    return this.list().filter((c) => counts(c) && !(isOpen(c) && held.has(c.personId)));
+    const holds = new Map(this.people.list().map((p) => [p.id, p.holds]));
+    const heldOn = (personId: string, date: string) =>
+      (holds.get(personId) ?? []).some((h) => h.from <= date && (!h.to || date <= h.to));
+    return this.list().filter((c) => counts(c) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
   });
 
   /** Each person's claimed (counted claims only), in cents, by person id. */

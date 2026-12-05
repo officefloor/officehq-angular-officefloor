@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them (a held person's OPEN and PENDING claims count in none), and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds count in none), and audits what a change moved: one ROLLUP line per
  * person whose claimed or due-total changed (people in the order they were added; a new person counts as
  * changed), then a TOTALS line when the sheet's claimed-total or due-total changed.
  */
@@ -78,7 +78,7 @@ public class Rollup {
     }
 
     /**
-     * The due-total in cents of the counted claims (OPEN, PENDING and SETTLED; not OPEN or PENDING ones of a held person) dated from..to (inclusive): each claim's
+     * The due-total in cents of the counted claims (OPEN, PENDING and SETTLED; not unstated OPEN or PENDING ones dated within a hold of their person) dated from..to (inclusive): each claim's
      * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
      * on its date (a claim with no figure adds nothing) — with its late charge on the sheet's today on top.
      */

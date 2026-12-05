@@ -30,10 +30,18 @@ export interface Person {
   retired: boolean;
   /** The date (yyyy-mm-dd) the person is retired from; "" when not retired. */
   retiredFrom: string;
-  /** On hold: their OPEN and PENDING claims count in no live total (SETTLED ones still do). */
+  /** Whether the person has any hold, whatever its dates. */
   held: boolean;
+  /** The person's holds, oldest first: their unstated OPEN and PENDING claims dated within one count in no live total. */
+  holds: Hold[];
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: string[];
+}
+
+/** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
+export interface Hold {
+  from: string;
+  to: string;
 }
 
 export interface PersonFields {
@@ -125,12 +133,15 @@ export class People {
     this.replace(person);
   }
 
-  /** Puts the person on hold, or takes them off it when held; rejects (and changes nothing) when refused. */
-  async hold(sheetId: string, user: string, id: string): Promise<void> {
+  /**
+   * Adds a hold to the person from a from-date ("" = the sheet's today) to an optional to-date ("" = open-ended);
+   * rejects (and changes nothing) when refused.
+   */
+  async hold(sheetId: string, user: string, id: string, from: string, to: string): Promise<void> {
     const person = await firstValueFrom(
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/hold`,
-        null,
+        { from, to },
         { headers: headers(user) },
       ),
     );

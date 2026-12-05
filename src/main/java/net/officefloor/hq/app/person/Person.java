@@ -8,16 +8,17 @@ import java.util.List;
  * {@code grades} — at a version bumped on every edit, with how many
  * statements they have had, the last one's due-total in cents (null when n/a or none) and its date (null when none),
  * the date they are retired from (null when not retired; set means retired at once, whatever the date), and
- * whether they are on hold (their OPEN and PENDING claims then count in no live total; SETTLED ones still do), and the ids of
+ * their holds (each from a from-date to an optional to-date: their OPEN and PENDING claims dated within one, and not bound
+ * by a statement, count in no live total), and the ids of
  * the people they have named as their patrons.
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
-        int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, boolean held, List<Long> patronIds,
+        int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
         List<GradeFrom> grades) {
 
     /** A person who has had no statement and is not retired. */
     public Person(long id, String sheetId, String name, String grade, long version) {
-        this(id, sheetId, name, grade, version, 0, null, null, null, false, List.of(), List.of(new GradeFrom(grade, null)));
+        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)));
     }
 
     /** The grade in force on a date: the one with the latest from-date on or before it. */
@@ -44,8 +45,21 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return retiredFrom != null && date.isAfter(retiredFrom);
     }
 
-    /** Whether this claim of theirs counts in the live totals: it counts, and is not OPEN or PENDING while they are held. */
+    /** Whether the person has any hold, whatever its dates. */
+    public boolean held() {
+        return !holds.isEmpty();
+    }
+
+    /** Whether a date falls within one of the person's holds. */
+    public boolean heldOn(LocalDate date) {
+        return holds.stream().anyMatch(h -> h.covers(date));
+    }
+
+    /**
+     * Whether this claim of theirs counts in the live totals: it counts, unless it is OPEN or PENDING, dated within
+     * one of their holds and not bound by a statement.
+     */
     public boolean countsLive(net.officefloor.hq.app.claim.Claim c) {
-        return c.counts() && !(held && c.status().isOpen());
+        return c.counts() && !(c.status().isOpen() && !c.stated() && heldOn(c.date()));
     }
 }

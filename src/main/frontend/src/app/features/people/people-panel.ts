@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
 import { Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
 import { Figures } from '../../core/figures';
@@ -149,14 +149,33 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
               Retire
             </button>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            @for (h of p.holds; track $index) {
+              <span data-testid="person-hold-line">{{ h.from }} to {{ h.to || 'open' }}</span>
+            }
+            <label [for]="'hold-from-' + p.id">Hold from</label>
+            <input
+              type="date"
+              [id]="'hold-from-' + p.id"
+              data-testid="person-hold-from"
+              [value]="holdFrom()[p.id] ?? ''"
+              (input)="setHoldDate(holdFrom, p.id, value($event))"
+            />
+            <label [for]="'hold-to-' + p.id">to</label>
+            <input
+              type="date"
+              [id]="'hold-to-' + p.id"
+              data-testid="person-hold-to"
+              [value]="holdTo()[p.id] ?? ''"
+              (input)="setHoldDate(holdTo, p.id, value($event))"
+            />
             <button
               type="button"
               data-testid="person-hold-toggle"
-              [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+              [attr.aria-label]="'Hold ' + p.name"
               [attr.aria-busy]="holding()[p.id] ?? false"
               (click)="hold(p)"
             >
-              {{ p.held ? 'Release' : 'Hold' }}
+              Hold
             </button>
             — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
             — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
@@ -225,7 +244,11 @@ export class PeoplePanel {
   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly retiring = signal<Record<string, boolean>>({});
 
-  /** A hold or release is waiting for its answer, by person id; another press meanwhile is ignored. */
+  /** The from-date typed for a hold, by person id ("" = the sheet's today). */
+  protected readonly holdFrom = signal<Record<string, string>>({});
+  /** The to-date typed for a hold, by person id ("" = open-ended). */
+  protected readonly holdTo = signal<Record<string, string>>({});
+  /** A hold is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly holding = signal<Record<string, boolean>>({});
 
   /** The patron chosen in a person's row, by person id. */
@@ -432,7 +455,12 @@ export class PeoplePanel {
     }
   }
 
-  /** Puts the person on hold, or takes them off it. A refusal shows the error on the row. */
+  protected setHoldDate(dates: WritableSignal<Record<string, string>>, id: string, date: string): void {
+    dates.update((m) => ({ ...m, [id]: date }));
+    this.setRowError(id, '');
+  }
+
+  /** Adds a hold from the dates typed (blank from = the sheet's today, blank to = open-ended). A refusal shows the error on the row. */
   protected async hold(p: Person): Promise<void> {
     if (this.holding()[p.id]) return;
     this.setRowError(p.id, '');
@@ -441,10 +469,17 @@ export class PeoplePanel {
     const user = this.session.user() ?? '';
     this.holding.update((m) => ({ ...m, [p.id]: true }));
     try {
-      await this.people.hold(sheet.id, user, p.id);
+      await this.people.hold(sheet.id, user, p.id, (this.holdFrom()[p.id] ?? '').trim(), (this.holdTo()[p.id] ?? '').trim());
+      const clear = (m: Record<string, string>) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      };
+      this.holdFrom.update(clear);
+      this.holdTo.update(clear);
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
-      this.setRowError(p.id, reason || (p.held ? 'The person could not be released.' : 'The person could not be put on hold.'));
+      this.setRowError(p.id, reason || 'The person could not be put on hold: the dates must be yyyy-mm-dd, to not before from.');
     } finally {
       this.holding.update((m) => ({ ...m, [p.id]: false }));
     }
