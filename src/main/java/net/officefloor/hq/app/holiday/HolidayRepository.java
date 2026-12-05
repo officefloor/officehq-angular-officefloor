@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.holiday;
 
 import java.sql.Date;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -34,13 +35,28 @@ public class HolidayRepository {
         return true;
     }
 
-    /** The due-by for a claim dated {@code date} with {@code terms} days: date plus terms, moved past any holiday. */
+    /**
+     * The due-by for a claim dated {@code date} with {@code terms}: the terms-th business day after its date,
+     * counting forward from the day after it and skipping every Saturday, Sunday and holiday on the sheet.
+     */
     public LocalDate dueBy(String sheetId, LocalDate date, int terms) {
-        Set<LocalDate> holidays = new HashSet<>(list(sheetId));
-        LocalDate due = date.plusDays(terms);
-        while (holidays.contains(due)) {
+        return businessDaysAfter(date, terms, new HashSet<>(list(sheetId)));
+    }
+
+    /** The {@code terms}-th business day after {@code date} (the date itself when terms is 0). */
+    public static LocalDate businessDaysAfter(LocalDate date, int terms, Set<LocalDate> holidays) {
+        LocalDate due = date;
+        int counted = 0;
+        while (counted < terms) {
             due = due.plusDays(1);
+            if (isBusinessDay(due, holidays)) counted++;
         }
         return due;
+    }
+
+    /** Whether the day is neither a Saturday, a Sunday nor a holiday. */
+    public static boolean isBusinessDay(LocalDate day, Set<LocalDate> holidays) {
+        DayOfWeek dow = day.getDayOfWeek();
+        return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidays.contains(day);
     }
 }

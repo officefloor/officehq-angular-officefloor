@@ -148,7 +148,7 @@ import {
           [value]="floorFrom()"
           (input)="floorFrom.set(value($event)); floorTouched.set(true); settingsError.set('')"
         />
-        <label for="setting-terms">Terms in days (a claim is due by its date plus them; blank: 14)</label>
+        <label for="setting-terms">Terms in business days (a claim is due that many business days after its date, skipping weekends and holidays; blank: 14)</label>
         <input
           id="setting-terms"
           inputmode="numeric"
