@@ -2,63 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { People } from '../../core/people';
 import { Pool, PoolMember, Pools } from '../../core/pools';
+import { PoolCuts, bigMoney, memberKey, shareCents as cents } from '../../core/pool-cuts';
 import { Session } from '../../core/session';
-import { Settings } from '../../core/settings';
-
-/** A share percent with at most two decimals, as hundredths; null when it is not one. */
-function cents(share: string): number | null {
-  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(share.trim());
-  if (!m) return null;
-  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
-}
-
-/** Cents as money with two decimals. */
-function money(c: bigint): string {
-  const neg = c < 0n;
-  const a = neg ? -c : c;
-  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
-}
-
-/** The pot (cents) times a share (hundredths of a percent) divided by 100, in cents rounded half to even. */
-function cutOf(pot: bigint, share: number): bigint {
-  const n = pot * BigInt(share);
-  let q = n / 10000n;
-  const r2 = (n % 10000n) * 2n;
-  if (r2 > 10000n || (r2 === 10000n && q % 2n === 1n)) q += 1n;
-  return q;
-}
-
-/** A member's key: the person's id, or "pool:<name>" for a member pool. */
-export function memberKey(m: PoolMember): string {
-  return m.memberPool !== null ? `pool:${m.memberPool}` : (m.personId ?? '');
-}
-
-/**
- * Each member's cut of the pot, by member key, as money: their share of it rounded half to even (a retired
- * member's is 0.00), with the remainder going to the member with the largest share (the earliest added on a
- * tie) so the cuts total exactly the pot.
- */
-function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, bigint> {
-  const out: Record<string, bigint> = {};
-  let total = 0n;
-  let top: { id: string; share: number } | null = null;
-  for (const m of pool.members) {
-    const key = memberKey(m);
-    const gone = isRetired(m, retired);
-    const share = gone ? 0 : (cents(m.share) ?? 0);
-    const cut = share === 0 ? 0n : cutOf(pot, share);
-    out[key] = cut;
-    total += cut;
-    if (!gone && (top === null || share > top.share)) top = { id: key, share };
-  }
-  if (top) out[top.id] += pot - total;
-  return out;
-}
-
-/** A person member who is retired (a member pool never is). */
-function isRetired(m: PoolMember, retired: Set<string>): boolean {
-  return m.personId !== null && retired.has(m.personId);
-}
 
 function percent(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
@@ -134,7 +79,7 @@ export class PoolsPanel {
   protected readonly pools = inject(Pools);
   protected readonly people = inject(People);
   private readonly session = inject(Session);
-  private readonly settings = inject(Settings);
+  private readonly poolCuts = inject(PoolCuts);
   protected readonly name = signal('');
   protected readonly error = signal('');
   protected readonly rowErrors = signal<Record<string, string>>({});
@@ -146,37 +91,12 @@ export class PoolsPanel {
    * member's cut of the pot (none when the pool is unbalanced or there is no pot).
    */
   protected readonly rows = computed(() => {
-    const retired = new Set(this.people.list().filter((p) => p.retired).map((p) => p.id));
-    const sheetPot = this.settings.potCents();
-    const list = this.pools.list();
-    const byName = new Map(list.map((p) => [p.name, p]));
-    const totals = new Map(
-      list.map((pool) => [
-        pool.name,
-        pool.members.reduce((s, m) => s + (isRetired(m, retired) ? 0 : (cents(m.share) ?? 0)), 0),
-      ]),
-    );
-    // A pool that is a member of another has no pot of its own: its pot is its cut in the pool above.
-    const cutsOf = new Map<string, Record<string, bigint>>();
-    const walk = (pool: Pool, pot: bigint | null, seen: Set<string>): void => {
-      if (seen.has(pool.name)) return;
-      seen.add(pool.name);
-      const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired) : {};
-      cutsOf.set(pool.name, c);
-      for (const m of pool.members) {
-        const sub = m.memberPool !== null ? byName.get(m.memberPool) : undefined;
-        if (sub) walk(sub, c[memberKey(m)] ?? null, seen);
-      }
-    };
-    const inner = new Set(list.flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
-    const seen = new Set<string>();
-    for (const pool of list) {
-      if (!inner.has(pool.name)) walk(pool, sheetPot === null ? null : BigInt(sheetPot), seen);
-    }
-    return list.map((pool: Pool) => {
+    const totals = this.poolCuts.totals();
+    const cutsOf = this.poolCuts.byPool();
+    return this.pools.list().map((pool: Pool) => {
       const total = totals.get(pool.name) ?? 0;
       const raw = cutsOf.get(pool.name) ?? {};
-      const cut: Record<string, string> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, money(v)]));
+      const cut: Record<string, string> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, bigMoney(v)]));
       return { pool, total: percent(total), balanced: total === 10000, cuts: cut };
     });
   });

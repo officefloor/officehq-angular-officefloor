@@ -8,6 +8,7 @@ import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { Pools } from '../../core/pools';
+import { PoolCuts } from '../../core/pool-cuts';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
@@ -30,6 +31,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
         Settled total <strong data-testid="rollup-settled-total">{{ money(figures.sheetSplit().settled) }}</strong>
         — open total <strong data-testid="rollup-open-total">{{ money(figures.sheetSplit().open) }}</strong>
       </p>
+      <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotalMoney() }}</strong></p>
       @if (figures.tagDues().length) {
         <ul aria-label="Due total by tag" data-testid="tag-due-totals">
           @for (t of figures.tagDues(); track t.tag) {
@@ -260,6 +262,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             @let split = figures.splitByPerson().get(p.id);
             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
             — open <span data-testid="person-open-total">{{ money(split?.open ?? 0) }}</span>
@@ -463,6 +466,7 @@ export class PeoplePanel {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
   private readonly pools = inject(Pools);
+  protected readonly poolCuts = inject(PoolCuts);
   protected readonly money = money;
   private readonly rates = inject(Rates);
   protected readonly figures = inject(Figures);
