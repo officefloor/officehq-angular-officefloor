@@ -1,10 +1,12 @@
 import { Component, inject } from '@angular/core';
 import { money } from '../../core/claims';
+import { Consolidated } from '../../core/consolidated';
 import { Figures } from '../../core/figures';
 import { People } from '../../core/people';
 
 // The header shown at all times: the people on the sheet (retired included), the claims per status
-// as the summary counts them, and the sheet's due-total and overdue-total as the people panel shows them.
+// as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
+// consolidated figures over the sheet and its descendant sheets.
 @Component({
   selector: 'app-header-bar',
   template: `
@@ -29,6 +31,20 @@ import { People } from '../../core/people';
           <dd data-testid="header-overdue-total">{{ money(figures.sheetOverdue().total) }}</dd>
         </div>
       </dl>
+      <dl class="counters" aria-label="Consolidated with descendant sheets">
+        <div>
+          <dt>Consolidated people</dt>
+          <dd data-testid="consolidated-people-count">{{ consolidated.peopleCount() }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated due total</dt>
+          <dd data-testid="consolidated-due-total">{{ money(consolidated.dueTotal()) }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated overdue total</dt>
+          <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
+        </div>
+      </dl>
     </header>
   `,
   styles: `
@@ -40,5 +56,6 @@ import { People } from '../../core/people';
 export class HeaderBar {
   protected readonly people = inject(People);
   protected readonly figures = inject(Figures);
+  protected readonly consolidated = inject(Consolidated);
   protected readonly money = money;
 }

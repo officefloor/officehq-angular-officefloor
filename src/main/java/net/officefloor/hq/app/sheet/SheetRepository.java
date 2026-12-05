@@ -63,4 +63,26 @@ public class SheetRepository {
     public void setParent(String id, String parentId) {
         jdbc.update("UPDATE sheet SET parent_id = ? WHERE id = ?", parentId, id);
     }
+
+    /**
+     * The sheet's descendants: the sheets naming it as their parent, then theirs and so on, breadth first, each
+     * once (never the sheet itself).
+     */
+    public java.util.List<String> descendants(String id) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(id);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(id);
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id", String.class, at)) {
+                if (seen.add(child)) {
+                    out.add(child);
+                    queue.add(child);
+                }
+            }
+        }
+        return out;
+    }
 }

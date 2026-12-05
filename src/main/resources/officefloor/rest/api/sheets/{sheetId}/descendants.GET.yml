@@ -1,0 +1,4 @@
+# The ids of the sheet's descendants: its children (the sheets naming it as parent), theirs and so on.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithDescendants
+  govern: [ readonly-transaction ]
