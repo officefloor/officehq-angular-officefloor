@@ -1,0 +1,271 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 1eb8b2ca4..a199bad6d 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -63,10 +63,10 @@ export function shownTags(c: Claim): string {
+   return tagsOf(c).join(', ');
+ }
+ 
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ 
+ /** A change of a claim's status, as the server's route names it. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+ 
+ /** Whether a claim is open: OPEN, or PENDING (settled above the clerk limit, awaiting a steward). */
+ export function isOpen(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 67c0fb344..bf674c61e 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -133,6 +133,10 @@ import { Templates } from '../../core/templates';
+           }
+           <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
+             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
++          <button type="button" data-testid="claim-delete" (click)="act(c, 'delete')"
++            [attr.aria-label]="'Delete claim of ' + c.amount + ' on ' + c.date">Delete</button>
++          <button type="button" data-testid="claim-restore" (click)="act(c, 'restore')"
++            [attr.aria-label]="'Restore claim of ' + c.amount + ' on ' + c.date">Restore</button>
+           <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
+             [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+@@ -430,7 +434,7 @@ export class PersonClaims {
+   }
+ 
+   /**
+-   * Opens, settles, re-settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
++   * Opens, settles, re-settles, voids, deletes, restores, approves or rejects (with the reason typed) a claim; a change its status does not
+    * allow shows the error on its row.
+    */
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java b/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
+index 7e16d058f..d69d8c155 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
+@@ -8,7 +8,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class AddClaimProof {
+     public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
+-        if (claim.status() == ClaimStatus.SETTLED || claim.status() == ClaimStatus.VOID) {
++        if (claim.status() == ClaimStatus.SETTLED || claim.status() == ClaimStatus.VOID
++                || claim.status() == ClaimStatus.DELETED) {
+             throw new InvalidClaimStatusException("A proof cannot be added to a " + claim.status() + " claim.");
+         }
+         return claim.withProofs(repository.addProof(claim.id()));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 38c34ebcb..32e6b6ac6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -183,7 +183,7 @@ public class ClaimRepository {
+     public int refixDueBys(String sheetId, LocalDate from, java.util.Set<LocalDate> holidays) {
+         record Due(long id, LocalDate date, LocalDate dueBy, int terms) {}
+         List<Due> due = jdbc.query("SELECT id, claim_date, due_by, terms FROM claim WHERE sheet_id = ?"
+-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
++                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ?",
+                 (rs, i) -> new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
+                         rs.getInt(4)), sheetId, Date.valueOf(from));
+         int moved = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 5c2ade717..00b924aea 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -3,9 +3,10 @@ package net.officefloor.hq.app.claim;
+ /**
+  * Where a claim is: DRAFT, then OPEN, then SETTLED; a clerk's settling above the clerk limit makes it PENDING
+  * instead, which a steward approves (SETTLED) or rejects (back to OPEN); a DRAFT, OPEN or PENDING claim may be VOID.
++ * A DRAFT may be DELETED (it then counts nowhere); on the sheet-today it was deleted it may be restored to DRAFT.
+  */
+ public enum ClaimStatus {
+-    DRAFT, OPEN, PENDING, SETTLED, VOID;
++    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
+ 
+     /** Whether a claim in this status may move to the next one by opening, settling or voiding it. */
+     public boolean canBecome(ClaimStatus next) {
+@@ -13,7 +14,8 @@ public enum ClaimStatus {
+             case OPEN -> this == DRAFT;
+             case SETTLED, PENDING -> this == OPEN;
+             case VOID -> this == DRAFT || this == OPEN || this == PENDING;
+-            case DRAFT -> false;
++            case DELETED -> this == DRAFT;
++            case DRAFT -> false; // a DELETED claim is restored by RestoreClaim, on the day it was deleted only
+         };
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/DeleteClaim.java b/src/main/java/net/officefloor/hq/app/claim/DeleteClaim.java
+new file mode 100644
+index 000000000..7b6e636dc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/DeleteClaim.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Moves a DRAFT claim to DELETED, refusing (nothing written) any other status; the claim as it now is goes on. */
++public class DeleteClaim {
++    public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
++        if (claim.status() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be deleted; only a DRAFT can.");
++        }
++        return ClaimStatusChange.to(claim, ClaimStatus.DELETED, repository);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimDeleted.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimDeleted.java
+new file mode 100644
+index 000000000..865d4da15
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimDeleted.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Logs the claim's new status (DELETED) and audits it (CLAIM_DELETED); the claim goes on to the next step. */
++public class RecordClaimDeleted {
++    public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log, PersonRepository people,
++            Audit audit) {
++        log.record(claim, AuditLine.user(request));
++        ClaimAudit.record(audit, "CLAIM_DELETED", claim, AuditLine.user(request), people);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimRestored.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimRestored.java
+new file mode 100644
+index 000000000..6f9ece289
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimRestored.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Logs the claim's new status (DRAFT) and audits it (CLAIM_RESTORED); the claim goes on to the next step. */
++public class RecordClaimRestored {
++    public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log, PersonRepository people,
++            Audit audit) {
++        log.record(claim, AuditLine.user(request));
++        ClaimAudit.record(audit, "CLAIM_RESTORED", claim, AuditLine.user(request), people);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RestoreClaim.java b/src/main/java/net/officefloor/hq/app/claim/RestoreClaim.java
+new file mode 100644
+index 000000000..baac9ba12
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RestoreClaim.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Makes a DELETED claim a DRAFT again, only on the sheet-today it was deleted (its log's last DELETED line); any
++ * other status, or a later day, is refused (nothing written). The claim as it now is goes on.
++ */
++public class RestoreClaim {
++    public Claim apply(@Val Claim claim, ClaimRepository repository, ClaimLog log, SheetRepository sheets)
++            throws InvalidClaimStatusException {
++        if (claim.status() != ClaimStatus.DELETED) {
++            throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be restored; only a DELETED one can.");
++        }
++        LocalDate deletedOn = log.lastOn(claim.sheetId(), claim.id(), ClaimStatus.DELETED);
++        LocalDate today = sheets.today(claim.sheetId());
++        if (deletedOn == null || !deletedOn.equals(today)) {
++            throw new InvalidClaimStatusException("A deleted claim can be restored only on the day it was deleted"
++                    + (deletedOn == null ? "." : " (" + deletedOn + ")."));
++        }
++        if (!repository.changeStatus(claim.id(), ClaimStatus.DELETED, ClaimStatus.DRAFT)) {
++            throw new InvalidClaimStatusException("A DELETED claim cannot become DRAFT.");
++        }
++        return claim.withStatus(ClaimStatus.DRAFT);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/delete.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/delete.POST.yml
+new file mode 100644
+index 000000000..f30f1254a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/delete.POST.yml
+@@ -0,0 +1,35 @@
++# Delete a DRAFT claim (it becomes DELETED and counts nowhere); refused (409, nothing written) for any other status, a claim in a closed period or one another user is editing.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
++load:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ transaction ]
++  next: period
++period:
++  class: net.officefloor.hq.app.claim.CheckClaimPeriod
++  govern: [ transaction ]
++  next: unlocked
++unlocked:
++  class: net.officefloor.hq.app.claim.CheckClaimUnlocked
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.DeleteClaim
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimDeleted
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/restore.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/restore.POST.yml
+new file mode 100644
+index 000000000..19acabfbe
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/restore.POST.yml
+@@ -0,0 +1,31 @@
++# Restore a DELETED claim to DRAFT, on the sheet-today it was deleted only; refused (409, nothing written) otherwise.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
++load:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ transaction ]
++  next: period
++period:
++  class: net.officefloor.hq.app.claim.CheckClaimPeriod
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.RestoreClaim
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimRestored
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
++  govern: [ transaction ]
