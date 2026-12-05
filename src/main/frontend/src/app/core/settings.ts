@@ -38,6 +38,8 @@ export interface SheetSettings {
    * blank and keeps the standing rule (see DEFAULT_PERMISSIONS).
    */
   permissions?: Record<string, string>;
+  /** The grace days (a whole number, not dated); "" when off. */
+  graceDays?: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -102,6 +104,7 @@ const EMPTY: SheetSettings = {
   dated: {},
   proofThreshold: '',
   permissions: {},
+  graceDays: '',
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -109,6 +112,9 @@ export const CAP_PATTERN = LIMIT_PATTERN;
 
 /** The proof threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const PROOF_THRESHOLD_PATTERN = LIMIT_PATTERN;
+
+/** Grace days: a whole number of days, 0 or more, or blank (off). */
+export const GRACE_DAYS_PATTERN = /^(\d{1,5})?$/;
 
 /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
 export const POLICY_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -252,6 +258,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/period-numbering-from`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the grace days ("" off); rejects (and changes nothing) when refused. */
+  async setGraceDays(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/grace-days`,
           { value },
           { headers: headers(user) },
         ),

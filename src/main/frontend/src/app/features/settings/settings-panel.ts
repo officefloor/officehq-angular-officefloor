@@ -5,6 +5,7 @@ import { Session } from '../../core/session';
 import {
   CAP_PATTERN,
   FLOOR_PATTERN,
+  GRACE_DAYS_PATTERN,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
   DEFAULT_PERMISSIONS,
@@ -63,6 +64,13 @@ import {
         Period numbering from:
         <span data-testid="setting-period-numbering-from-current">{{ settings.current().periodNumberingFrom }}</span>
         @if (!settings.current().periodNumberingFrom) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
+        Grace days:
+        <span data-testid="setting-grace-days-current">{{ settings.current().graceDays ?? '' }}</span>
+        @if (!settings.current().graceDays) {
           <span>(off)</span>
         }
       </p>
@@ -199,6 +207,17 @@ import {
           [value]="periodNumberingFrom()"
           (input)="periodNumberingFrom.set(value($event)); periodNumberingFromTouched.set(true); settingsError.set('')"
         />
+        <label for="setting-grace-days"
+          >Grace days (when today changes, an open period whose to-date plus them is before it is closed; blank: off)</label
+        >
+        <input
+          id="setting-grace-days"
+          inputmode="numeric"
+          data-testid="setting-grace-days"
+          [value]="graceDays()"
+          (input)="graceDays.set(value($event)); graceDaysTouched.set(true); settingsError.set('')"
+          (focus)="graceDaysTouched.set(true)"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most it; blank: none)</label>
         <input
           id="setting-cap"
@@ -309,6 +328,9 @@ export class SettingsPanel {
   protected readonly policyDateTouched = signal(false);
   protected readonly periodNumberingFrom = signal('');
   protected readonly periodNumberingFromTouched = signal(false);
+  protected readonly graceDays = signal('');
+  /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
+  protected readonly graceDaysTouched = signal(false);
   protected readonly cap = signal('');
   /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
   protected readonly capTouched = signal(false);
@@ -383,6 +405,8 @@ export class SettingsPanel {
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const savePeriodNumberingFrom = this.periodNumberingFromTouched();
+    const graceDays = this.graceDays().trim();
+    const saveGraceDays = this.graceDaysTouched();
     const cap = this.cap().trim();
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
@@ -397,6 +421,7 @@ export class SettingsPanel {
         !saveLatePct &&
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
+        !saveGraceDays &&
         !saveCap &&
         !saveProofThreshold));
     const froms = {
@@ -447,6 +472,10 @@ export class SettingsPanel {
     }
     if (savePeriodNumberingFrom && !POLICY_DATE_PATTERN.test(periodNumberingFrom)) {
       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
+    if (saveGraceDays && !GRACE_DAYS_PATTERN.test(graceDays)) {
+      this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
       return;
     }
     if (saveCap && !CAP_PATTERN.test(cap)) {
@@ -502,6 +531,11 @@ export class SettingsPanel {
       if (savePeriodNumberingFrom) {
         await this.settings.setPeriodNumberingFrom(sheet.id, user, periodNumberingFrom);
         this.periodNumberingFromTouched.set(false);
+      }
+      if (saveGraceDays) {
+        await this.settings.setGraceDays(sheet.id, user, graceDays);
+        this.graceDays.set('');
+        this.graceDaysTouched.set(false);
       }
       if (saveCap) {
         await this.settings.setCap(sheet.id, user, cap, froms.cap);

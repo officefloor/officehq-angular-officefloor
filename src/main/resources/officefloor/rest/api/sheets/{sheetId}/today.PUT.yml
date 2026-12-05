@@ -16,6 +16,10 @@ figures:
 apply:
   class: net.officefloor.hq.app.sheet.ApplyToday
   govern: [ transaction ]
+  next: autoclose
+autoclose:
+  class: net.officefloor.hq.app.period.AutoClosePeriods
+  govern: [ transaction ]
   next: rollup
 rollup:
   class: net.officefloor.hq.app.rollup.RecordSheetRollup

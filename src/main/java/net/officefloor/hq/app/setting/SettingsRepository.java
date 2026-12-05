@@ -282,6 +282,18 @@ public class SettingsRepository {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
+    /** The sheet's grace days; null when off. */
+    public Integer graceDays(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT grace_days FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's grace days (null: off). */
+    public void setGraceDays(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
+    }
+
     /** Cents as money with two decimals ("" for none). */
     public static String money(Long cents) {
         if (cents == null) return "";
