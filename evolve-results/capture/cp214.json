@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe6fc09a74e3871fa064ca245fc3695992e8f806",
+  "reset_sha": "",
+  "preagent_sha": "3629b6e60c31a493eeaa2e956abcedcefcf68e21",
+  "prev_sha": "3629b6e60c31a493eeaa2e956abcedcefcf68e21",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2022886,
+    "input_tokens": 62,
+    "output_tokens": 15118,
+    "cache_read_tokens": 1680723,
+    "cache_creation_tokens": 70442,
+    "num_turns": 32,
+    "duration_ms": 560584,
+    "duration_api_ms": 148212,
+    "model": "claude-opus-5-5",
+    "session_id": "d720ec70-63ca-4f59-b6ef-06d8db0a00f9",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a max-open setting, and all 4 tests in `bin/e2e` pass.\n\n**What changed**\n- **Stored data:** a new `max_open` column on the sheet (`V110__max_open.sql`). Blank means no maximum, and the value is not dated.\n- **Saving the setting:** a new `PUT /api/sheets/{sheetId}/settings/max-open` endpoint, set up the same way as the review-SLA setting. It accepts a whole number of 0 or more, or blank, and writes `SETTING_CHANGED \u2026 key=max-open value=<n>` to the audit file. The settings response now includes `maxOpen`, and the past-date (\"as of\") view shows the sheet's current value because the setting is not dated.\n- **Refusing an open:** a new check in `OpenClaim.java` refuses an open when the person already has that many OPEN or PENDING claims. Opening a single claim, the bulk open button and the paste all go through it. Claims refused by the bulk button are counted as refused.\n- **Front end:** a \"Max open claims per person\" field and its current value in the settings panel (`setting-max-open`, `setting-max-open-current`), with a check that it's a whole number before saving.\n\n**The paste had to be handled separately.** On my first run, a refused paste still changed data. The line `Ada,1.00,,` matched Ada's existing draft claim, so the paste changed its amount from 40.00 to 1.00. Opening it was then refused, but the amount change stayed in the database. I fixed it by checking the maximum in `CheckClaimPaste.java`, which validates every line before anything is written. It counts the person's open claims plus the paste's earlier lines for that person, so a refused paste now changes nothing.\n\n**Two judgement calls:**\n- The check also applies when opening sends a claim to REVIEW and when a steward approves a REVIEW claim to OPEN, as the existing period cap does.\n- When counting earlier paste lines against the maximum, I count every line as one more open claim, even one that would go to REVIEW. That can refuse a paste slightly more often than strictly needed.\n\n**Possible existing bug, which I didn't change:** the first run suggests a paste that is refused at the opening step doesn't undo its earlier writes, even though the paste is meant to be all-or-nothing. If so, the other refusals that happen at that step (closed period, missing note, period cap, flagged person) could leave edits behind too. That's outside this change, but worth looking at.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2022886,
+        "num_turns": 32,
+        "duration_ms": 560584,
+        "duration_api_ms": 148212,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
