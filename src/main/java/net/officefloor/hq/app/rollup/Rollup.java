@@ -54,8 +54,8 @@ public class Rollup {
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
-        long dueTotal = 0;
-        long overdueTotal = 0;
+        List<Long> dueFigures = new java.util.ArrayList<>();
+        List<Long> overdueFigures = new java.util.ArrayList<>();
         for (Person p : people.list(sheetId)) {
             long claimed = 0;
             long due = 0;
@@ -76,10 +76,23 @@ public class Rollup {
                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
             byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue));
             claimedTotal += claimed;
-            dueTotal += personDue == null ? 0 : personDue;
-            overdueTotal += overdue;
+            if (personDue != null) dueFigures.add(personDue);
+            overdueFigures.add(overdue);
         }
-        return new Figures(byPerson, claimedTotal, dueTotal, overdueTotal);
+        return new Figures(byPerson, claimedTotal, trimmedSum(dueFigures), trimmedSum(overdueFigures));
+    }
+
+    /**
+     * The sum of the people's figures, leaving out the single highest and the single lowest when there are
+     * three or more figures.
+     */
+    static long trimmedSum(List<Long> figures) {
+        long sum = 0;
+        for (long f : figures) sum += f;
+        if (figures.size() < 3) return sum;
+        long max = figures.stream().mapToLong(Long::longValue).max().getAsLong();
+        long min = figures.stream().mapToLong(Long::longValue).min().getAsLong();
+        return sum - max - min;
     }
 
     /**

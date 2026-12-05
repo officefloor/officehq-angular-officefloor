@@ -9,6 +9,12 @@ import { Settings } from './settings';
 /** The claim statuses counted, in the order the summary and header list them. */
 export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
+/** The sum of people's figures, leaving out the single highest and the single lowest when there are three or more. */
+export function trimmedSum(figures: number[]): number {
+  const sum = figures.reduce((s, f) => s + f, 0);
+  return figures.length < 3 ? sum : sum - Math.max(...figures) - Math.min(...figures);
+}
+
 /** The live figures the screen shows, worked out once so every panel agrees with the list. */
 @Injectable({ providedIn: 'root' })
 export class Figures {
@@ -19,8 +25,13 @@ export class Figures {
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
 
-  /** The sheet's due-total in cents: everyone's due-total (retired people included) added up, skipping the ones that are n/a. */
-  readonly dueTotal = computed(() => this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0));
+  /**
+   * The sheet's due-total in cents: everyone's due-total (retired people included) added up, skipping the ones
+   * that are n/a, and leaving out the single highest and lowest when three or more people have one (see trimmedSum).
+   */
+  readonly dueTotal = computed(() =>
+    trimmedSum(this.people.list().map((p) => this.personDue(p)).filter((d): d is number => d !== null)),
+  );
 
   /**
    * Each person's overdue count and overdue-total in cents, by person id: their counted claims that are
@@ -46,15 +57,18 @@ export class Figures {
     return out;
   });
 
-  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
+  /**
+   * The sheet's overdue count and overdue-total in cents: everyone's added up, the total leaving out the single
+   * highest and lowest person's when three or more people (see trimmedSum).
+   */
   readonly sheetOverdue = computed(() => {
     let count = 0;
-    let total = 0;
+    const totals: number[] = [];
     for (const o of this.overdueByPerson().values()) {
       count += o.count;
-      total += o.total;
+      totals.push(o.total);
     }
-    return { count, total };
+    return { count, total: trimmedSum(totals) };
   });
 
   /** Per status, in the summary's order: how many claims on the sheet have it. */
