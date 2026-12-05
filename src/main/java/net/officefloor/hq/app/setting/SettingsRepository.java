@@ -430,6 +430,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET pot_cents = ? WHERE id = ?", cents, sheetId);
     }
 
+    /** The sheet's alert threshold in cents (not dated); null when off. */
+    public Long alertThreshold(String sheetId) {
+        List<Long> found = jdbc.query("SELECT alert_threshold_cents FROM sheet WHERE id = ?",
+                (rs, i) -> (Long) rs.getObject(1, Long.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's alert threshold in cents (null: off). */
+    public void setAlertThreshold(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET alert_threshold_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
     /** The month (1 to 12, not dated) the sheet's fiscal year starts in; 1 unless set. */
     public int fiscalStartMonth(String sheetId) {
         List<Integer> found = jdbc.query("SELECT fiscal_start_month FROM sheet WHERE id = ?",

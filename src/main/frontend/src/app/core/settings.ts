@@ -59,6 +59,8 @@ export interface SheetSettings {
   parent?: string;
   /** The month (1 to 12, not dated) the sheet's fiscal year starts in; "" (as of a past date) reads as 1. */
   fiscalStartMonth?: string;
+  /** The alert threshold with two decimals (not dated): a due-total crossing above it is alerted; "" when off. */
+  alertThreshold?: string;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -141,6 +143,7 @@ const EMPTY: SheetSettings = {
   pot: '',
   parent: '',
   fiscalStartMonth: '1',
+  alertThreshold: '',
 };
 
 /** The fiscal year start month: a whole month from 1 to 12. */
@@ -148,6 +151,9 @@ export const FISCAL_START_MONTH_PATTERN = /^(0?[1-9]|1[0-2])$/;
 
 /** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const POT_PATTERN = LIMIT_PATTERN;
+
+/** The alert threshold: an amount of 0.00 or more with up to two decimals, or blank (off). */
+export const ALERT_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const CAP_PATTERN = LIMIT_PATTERN;
@@ -423,6 +429,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/pot`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the alert threshold ("" off); rejects (and changes nothing) when refused. */
+  async setAlertThreshold(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/alert-threshold`,
           { value },
           { headers: headers(user) },
         ),

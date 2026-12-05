@@ -6,6 +6,7 @@ import { Session } from '../../core/session';
 import {
   CAP_PATTERN,
   POT_PATTERN,
+  ALERT_THRESHOLD_PATTERN,
   FISCAL_START_MONTH_PATTERN,
   FLOOR_PATTERN,
   GRACE_DAYS_PATTERN,
@@ -104,6 +105,13 @@ import {
       <p>
         Fiscal year starts in month:
         <span data-testid="setting-fiscal-start-month-current">{{ settings.current().fiscalStartMonth || '1' }}</span>
+      </p>
+      <p>
+        Alert threshold:
+        <span data-testid="setting-alert-threshold-current">{{ settings.current().alertThreshold ?? '' }}</span>
+        @if (!settings.current().alertThreshold) {
+          <span>(off)</span>
+        }
       </p>
       <p>
         Pot:
@@ -320,6 +328,15 @@ import {
           [value]="fiscalStartMonth()"
           (input)="fiscalStartMonth.set(value($event)); fiscalStartMonthTouched.set(true); settingsError.set('')"
           (focus)="fiscalStartMonthTouched.set(true)"
+        />
+        <label for="setting-alert-threshold">Alert threshold (a due-total crossing above it is alerted; blank: off)</label>
+        <input
+          id="setting-alert-threshold"
+          inputmode="decimal"
+          data-testid="setting-alert-threshold"
+          [value]="alertThreshold()"
+          (input)="alertThreshold.set(value($event)); alertThresholdTouched.set(true); settingsError.set('')"
+          (focus)="alertThresholdTouched.set(true)"
         />
         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
         <input
@@ -541,6 +558,9 @@ export class SettingsPanel {
   protected readonly fiscalStartMonth = signal('');
   /** The fiscal year start month was typed into, or focused. */
   protected readonly fiscalStartMonthTouched = signal(false);
+  protected readonly alertThreshold = signal('');
+  /** The alert threshold was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly alertThresholdTouched = signal(false);
   protected readonly pot = signal('');
   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
   protected readonly potTouched = signal(false);
@@ -666,6 +686,8 @@ export class SettingsPanel {
     const saveParent = this.parentTouched();
     const pot = this.pot().trim();
     const savePot = this.potTouched();
+    const alertThreshold = this.alertThreshold().trim();
+    const saveAlertThreshold = this.alertThresholdTouched();
     const fiscalStartMonth = this.fiscalStartMonth().trim();
     const saveFiscalStartMonth = this.fiscalStartMonthTouched();
     const cap = this.cap().trim();
@@ -690,6 +712,7 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveParent &&
         !savePot &&
+        !saveAlertThreshold &&
         !saveFiscalStartMonth &&
         !saveCap &&
         !saveProofThreshold &&
@@ -768,6 +791,10 @@ export class SettingsPanel {
     }
     if (savePot && !POT_PATTERN.test(pot)) {
       this.settingsError.set('The pot must be an amount of 0.00 or more, with up to two decimals, or blank.');
+      return;
+    }
+    if (saveAlertThreshold && !ALERT_THRESHOLD_PATTERN.test(alertThreshold)) {
+      this.settingsError.set('The alert threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
     if (saveCap && !CAP_PATTERN.test(cap)) {
@@ -867,6 +894,11 @@ export class SettingsPanel {
         await this.settings.setPot(sheet.id, user, pot);
         this.pot.set('');
         this.potTouched.set(false);
+      }
+      if (saveAlertThreshold) {
+        await this.settings.setAlertThreshold(sheet.id, user, alertThreshold);
+        this.alertThreshold.set('');
+        this.alertThresholdTouched.set(false);
       }
       if (saveCap) {
         await this.settings.setCap(sheet.id, user, cap, froms.cap);

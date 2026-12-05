@@ -20,7 +20,9 @@ import org.springframework.stereotype.Service;
 /**
  * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
- * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
+ * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
+ * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
+ * below it (or n/a, or a new person) to above it.
  */
 @Service
 public class Rollup {
@@ -179,6 +181,16 @@ public class Rollup {
             audit.record(AuditLine.of("TOTALS", sheetId, user, "claimed-total=" + Claim.money(after.claimedTotal()),
                     "due-total=" + Claim.money(after.dueTotal()),
                     "overdue-total=" + Claim.money(after.overdueTotal())));
+        }
+        Long threshold = settings.alertThreshold(sheetId);
+        if (threshold == null) return;
+        for (Map.Entry<Long, Figures.PersonFigures> e : after.people().entrySet()) {
+            Figures.PersonFigures now = e.getValue();
+            if (now.due() == null || now.due() <= threshold) continue;
+            Figures.PersonFigures was = before.people().get(e.getKey());
+            if (was != null && was.due() != null && was.due() > threshold) continue;
+            audit.record(AuditLine.of("ALERT", sheetId, user, "name=" + now.name(),
+                    "due-total=" + Claim.money(now.due())));
         }
     }
 }
