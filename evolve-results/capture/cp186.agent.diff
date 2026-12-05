@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/app/core/periods.ts b/src/main/frontend/src/app/core/periods.ts
+index 4a1677e1e..4854ebb51 100644
+--- a/src/main/frontend/src/app/core/periods.ts
++++ b/src/main/frontend/src/app/core/periods.ts
+@@ -93,6 +93,20 @@ export class Periods {
+     return result.made;
+   }
+ 
++  /** Generates a year's four calendar quarters (yyyy-Q1..yyyy-Q4) as the period form adds them; resolves to how many were made; rejects (and changes nothing) when refused. */
++  async generateQuarters(sheetId: string, user: string, year: string): Promise<number> {
++    const result = await firstValueFrom(
++      this.http.post<{ made: number; periods: Period[] }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/periods/generate-quarters`,
++        { year },
++        { headers: headers(user) },
++      ),
++    );
++    const ids = new Set(result.periods.map((p) => p.id));
++    this.list.update((l) => [...l.filter((p) => !ids.has(p.id)), ...result.periods]);
++    return result.made;
++  }
++
+   /** Closes a period, fixing its due-total; rejects (and changes nothing) when refused. */
+   async close(sheetId: string, user: string, id: string): Promise<void> {
+     const period = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/periods/periods-panel.ts b/src/main/frontend/src/app/features/periods/periods-panel.ts
+index 651fed796..df0c716be 100644
+--- a/src/main/frontend/src/app/features/periods/periods-panel.ts
++++ b/src/main/frontend/src/app/features/periods/periods-panel.ts
+@@ -85,6 +85,17 @@ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
+         />
+         <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+       </form>
++      <form (submit)="generateQuarters($event)">
++        <label for="period-generate-quarters-year">Generate quarters of year</label>
++        <input
++          id="period-generate-quarters-year"
++          inputmode="numeric"
++          data-testid="period-generate-quarters-year"
++          [value]="quarterYear()"
++          (input)="quarterYear.set(value($event)); genError.set('')"
++        />
++        <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
++      </form>
+       @if (genError()) {
+         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+       }
+@@ -143,6 +154,7 @@ export class PeriodsPanel {
+   protected readonly generated = signal<number | null>(null);
+   protected readonly generating = signal(false);
+   protected readonly fyYear = signal('');
++  protected readonly quarterYear = signal('');
+ 
+   /** Each period's live due-total in cents, by period id. */
+   protected readonly dueTotals = inject(Figures).periodDues;
+@@ -252,6 +264,30 @@ export class PeriodsPanel {
+     }
+   }
+ 
++  /** Generates the year's four calendar quarters as the period form adds them; shows how many were made. */
++  protected async generateQuarters(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.generating()) return;
++    this.genError.set('');
++    this.generated.set(null);
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const year = this.quarterYear().trim();
++    if (!/^\d{4}$/.test(year)) {
++      this.genError.set('The year must be a year (yyyy).');
++      return;
++    }
++    this.generating.set(true);
++    try {
++      this.generated.set(await this.periods.generateQuarters(sheet.id, this.session.user() ?? '', year));
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.genError.set(reason || 'The quarters could not be generated.');
++    } finally {
++      this.generating.set(false);
++    }
++  }
++
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/period/GenerateQuarters.java b/src/main/java/net/officefloor/hq/app/period/GenerateQuarters.java
+new file mode 100644
+index 000000000..82c9f086c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GenerateQuarters.java
+@@ -0,0 +1,41 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Adds the year's four calendar quarters as periods named yyyy-Q1 to yyyy-Q4, each as the period form adds
++ * it (no cap), auditing each as PERIOD_ADDED. A quarter whose name is already a period (ignoring case) or
++ * whose days overlap a period on the sheet is left out.
++ */
++public class GenerateQuarters {
++    public List<Period> generate(@Val QuarterYear year, @Val Sheet sheet, PeriodRepository repository,
++            HttpServletRequest http, Audit audit) {
++        repository.lockSheet(sheet.id());
++        List<Period> existing = new ArrayList<>(repository.list(sheet.id()));
++        List<Period> made = new ArrayList<>();
++        String user = AuditLine.user(http);
++        for (int q = 1; q <= 4; q++) {
++            String name = String.format("%04d-Q%d", year.year(), q);
++            LocalDate start = LocalDate.of(year.year(), (q - 1) * 3 + 1, 1);
++            LocalDate end = start.plusMonths(3).minusDays(1);
++            String lower = name.toLowerCase(Locale.ROOT);
++            boolean clash = existing.stream().anyMatch(p -> p.name().toLowerCase(Locale.ROOT).equals(lower)
++                    || p.overlaps(start, end));
++            if (clash) continue;
++            Period period = repository.add(sheet.id(), new ValidPeriod(name, start, end, null));
++            audit.record(AuditLine.of("PERIOD_ADDED", sheet.id(), user,
++                    "period=" + period.name(), "from=" + period.from(), "to=" + period.to()));
++            existing.add(period);
++            made.add(period);
++        }
++        return made;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/GenerateQuartersRequest.java b/src/main/java/net/officefloor/hq/app/period/GenerateQuartersRequest.java
+new file mode 100644
+index 000000000..5cc74d2e7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GenerateQuartersRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** The body of generating a year's calendar quarters: the year (yyyy). */
++public record GenerateQuartersRequest(String year) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/QuarterYear.java b/src/main/java/net/officefloor/hq/app/period/QuarterYear.java
+new file mode 100644
+index 000000000..d0cdfc25b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/QuarterYear.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** The calendar year whose four quarters are to be generated. */
++public record QuarterYear(int year) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidateGenerateQuarters.java b/src/main/java/net/officefloor/hq/app/period/ValidateGenerateQuarters.java
+new file mode 100644
+index 000000000..68c8f901a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ValidateGenerateQuarters.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads a generate-quarters request; refuses a year that is not four digits (yyyy). */
++public class ValidateGenerateQuarters {
++    public void validate(@RequestBody GenerateQuartersRequest request, Out<QuarterYear> body)
++            throws InvalidPeriodException {
++        String t = request == null || request.year() == null ? "" : request.year().trim();
++        if (!t.matches("\\d{4}")) {
++            throw new InvalidPeriodException("The year must be a year (yyyy).");
++        }
++        body.set(new QuarterYear(Integer.parseInt(t)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml
+new file mode 100644
+index 000000000..67fa0d917
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml
+@@ -0,0 +1,18 @@
++# Generate a year's four calendar quarters (yyyy-Q1..yyyy-Q4) as the period form adds them (quarters already named or overlapped are left out).
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.period.ValidateGenerateQuarters
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: generate
++generate:
++  class: net.officefloor.hq.app.period.GenerateQuarters
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithGeneratedPeriods
++  govern: [ transaction ]
