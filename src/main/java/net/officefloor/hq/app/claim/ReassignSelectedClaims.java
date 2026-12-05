@@ -17,7 +17,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Moves each selected claim to the chosen person in list order (people in the order they were added, newest claim
+ * Moves each selected claim to the chosen person in list order (people in list position order, newest claim
  * first within a person), exactly as moving it alone would — auditing CLAIM_REASSIGNED then what it moved (ROLLUP,
  * TOTALS). A selected claim that cannot be moved (not on the sheet, dated in a closed period, a status, user or
  * retirement that does not allow it) is left as it is and counted as refused.

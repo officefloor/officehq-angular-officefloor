@@ -12,7 +12,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Responds with the sheet's people in the order they were added, each watched or not by the signed-in user; at
+ * Responds with the sheet's people in list position order, each watched or not by the signed-in user; at
  * the screen's as-of date, as they stood at the end of it; each with whether their name or an alias is used on
  * another sheet of the sheet's tree.
  */

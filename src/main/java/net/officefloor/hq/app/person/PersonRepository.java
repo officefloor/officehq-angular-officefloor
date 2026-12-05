@@ -88,9 +88,9 @@ public class PersonRepository {
         return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).toList();
     }
 
-    /** The sheet's people in the order they were added. */
+    /** The sheet's people in list order (by position). */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY list_position, id",
                 PersonRepository::map, sheetId);
     }
 
@@ -179,18 +179,43 @@ public class PersonRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact, list_position) VALUES (?, ?, ?, ?, ?,"
+                            + " (SELECT COALESCE(MAX(p.list_position), 0) + 1 FROM person p WHERE p.sheet_id = ?))",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             ps.setObject(4, terms, java.sql.Types.INTEGER);
             ps.setString(5, contact);
+            ps.setString(6, sheetId);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
         jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, NULL, ?)", id, grade);
         return find(sheetId, id);
+    }
+
+    /**
+     * Swaps the person with the one above (up) or below them in the list; gives back their new position counting
+     * from 1, or -1 (nothing changed) when they are already at the top (up) or bottom (down).
+     */
+    public int move(String sheetId, long id, boolean up) {
+        List<long[]> rows = jdbc.query("SELECT id, list_position FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE",
+                (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)}, sheetId);
+        int at = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i)[0] == id) at = i;
+        }
+        int to = up ? at - 1 : at + 1;
+        if (at < 0 || to < 0 || to >= rows.size()) return -1;
+        // Renumber the whole list 1..n with the two swapped, so equal or gapped positions cannot leave them unmoved.
+        java.util.Collections.swap(rows, at, to);
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i)[1] != i + 1) {
+                jdbc.update("UPDATE person SET list_position = ? WHERE id = ?", i + 1, rows.get(i)[0]);
+            }
+        }
+        return to + 1;
     }
 
     /**
@@ -345,7 +370,9 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+        Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
+                Long.class, toSheetId);
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
-                + " statement_date = NULL, version = version + 1 WHERE id = ?", toSheetId, id);
+                + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
     }
 }

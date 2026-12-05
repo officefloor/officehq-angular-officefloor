@@ -227,6 +227,24 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
               (change)="selectPerson(p.id, checked($event))"
             />
             <span data-testid="person-name">{{ p.name }}</span>
+            <button
+              type="button"
+              data-testid="person-move-up"
+              [attr.aria-label]="'Move ' + p.name + ' up'"
+              [attr.aria-busy]="moving()[p.id] ?? false"
+              (click)="move(p, 'up')"
+            >
+              Up
+            </button>
+            <button
+              type="button"
+              data-testid="person-move-down"
+              [attr.aria-label]="'Move ' + p.name + ' down'"
+              [attr.aria-busy]="moving()[p.id] ?? false"
+              (click)="move(p, 'down')"
+            >
+              Down
+            </button>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms }}</span>
             — contact <span data-testid="person-contact">{{ p.contact }}</span>
@@ -475,6 +493,9 @@ export class PeoplePanel {
   /** The date typed for a statement to be taken as of, by person id ("" = now). */
   protected readonly statementAsOf = signal<Record<string, string>>({});
 
+  /** A move up or down is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly moving = signal<Record<string, boolean>>({});
+
   /** The from-date typed for retiring a person, by person id. */
   protected readonly retireDate = signal<Record<string, string>>({});
   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
@@ -701,7 +722,8 @@ export class PeoplePanel {
     const user = this.session.user() ?? '';
     const ticked = this.people.selected();
     const first = this.listed().find((p) => ticked.has(p.id));
-    if (first) this.setRowError(first.id, '');
+    // A bulk grade is the next action on every ticked row: any refusal left on them goes.
+    for (const id of ticked) this.setRowError(id, '');
     this.bulkGrading.set(true);
     try {
       const graded = await this.people.bulkGrade(sheet.id, user, this.bulkGradeChoice(), this.bulkGradeFrom().trim());
@@ -949,6 +971,24 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || 'The statement could not be cancelled.');
     } finally {
       this.stating.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Moves the person one place up or down the list. A refusal shows the error on the row. */
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.moving()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.moving.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.move(sheet.id, user, p.id, direction);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || `The person could not be moved ${direction}.`);
+    } finally {
+      this.moving.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 

@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
- * person whose claimed, due-total or overdue-total changed (people in the order they were added; a new person
+ * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
  */
 @Service

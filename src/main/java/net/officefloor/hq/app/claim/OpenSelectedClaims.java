@@ -18,7 +18,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Opens each selected claim in list order (people in the order they were added, newest claim first within a
+ * Opens each selected claim in list order (people in list position order, newest claim first within a
  * person), exactly as opening it alone would — numbering it and auditing CLAIM_OPENED then what it moved
  * (ROLLUP, TOTALS). A selected claim that cannot be opened (not on the sheet, dated in a closed period, a
  * status that does not allow it, or an empty note with its due above the note threshold) is left as it is and counted as refused.

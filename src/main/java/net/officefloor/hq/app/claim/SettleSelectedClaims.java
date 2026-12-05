@@ -20,7 +20,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Settles each selected claim in list order (people in the order they were added, newest claim first within a
+ * Settles each selected claim in list order (people in list position order, newest claim first within a
  * person), exactly as settling it alone would — fixing its due (or moving it to PENDING above a clerk's limit)
  * and auditing CLAIM_SETTLED / CLAIM_PENDING then what it moved (ROLLUP, TOTALS). A claim that goes to PENDING
  * counts as settled. A bulk settle that settles at least one claim is a batch, numbered 1, 2, ... on the sheet in

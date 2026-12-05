@@ -80,7 +80,7 @@ export function gradeIn(grades: readonly GradeFrom[], date: string): Grade | und
   return best?.grade;
 }
 
-/** The people on the active sheet, in the order they were added. */
+/** The people on the active sheet, in list order (by position; new people go to the end). */
 @Injectable({ providedIn: 'root' })
 export class People {
   private readonly http = inject(HttpClient);
@@ -291,6 +291,21 @@ export class People {
       return next;
     });
     this.list.set(await this.fetch(sheetId, user));
+  }
+
+  /**
+   * Moves the person one place up or down the list, swapping them with their neighbour; rejects (and changes
+   * nothing) when refused (the top person moving up, the bottom one down). Shows the people in their new order.
+   */
+  async move(sheetId: string, user: string, id: string, direction: 'up' | 'down'): Promise<void> {
+    const people = await firstValueFrom(
+      this.http.post<Person[]>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/move`,
+        { direction },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.set(people);
   }
 
   /** Gives the person an alias; rejects (and changes nothing) when refused. */

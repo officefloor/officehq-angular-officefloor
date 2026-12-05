@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Gives each selected person, in list order (the order they were added), the grade from the from-date exactly as
+ * Gives each selected person, in list order (by position), the grade from the from-date exactly as
  * saving the person form with it would: the grade is recorded from its from-date (blank: the sheet's today) —
  * except that the grade in force on the sheet's today with a blank from-date records nothing — the person's
  * version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS) are audited. Ids not of a person on the
