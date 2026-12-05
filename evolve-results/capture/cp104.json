@@ -1,0 +1,102 @@
+{
+  "checkpoint": 104,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp104_reassign-renumbers",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    37,
+    38,
+    43,
+    47,
+    52,
+    53,
+    54,
+    56,
+    59,
+    74,
+    81,
+    90,
+    93,
+    95,
+    99,
+    100,
+    102
+  ],
+  "replaced_tests": [
+    "cp100_batch-all-or-nothing.spec.ts::batch all or nothing scenario 1",
+    "cp100_batch-all-or-nothing.spec.ts::batch all or nothing scenario 3",
+    "cp102_aliases.spec.ts::aliases scenario 3",
+    "cp37_reassign-claim.spec.ts::reassign claim",
+    "cp38_terms-per-grade.spec.ts::terms per grade scenario 2",
+    "cp43_cap.spec.ts::cap scenario 2",
+    "cp47_person-period-figures.spec.ts::person period figures scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp53_permission-matrix.spec.ts::permission matrix",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 3",
+    "cp54_viewer-role.spec.ts::viewer role scenario 3",
+    "cp56_late-per-boundary.spec.ts::late per boundary scenario 3",
+    "cp59_period-templates.spec.ts::period templates scenario 2",
+    "cp74_as-of-view.spec.ts::as of view scenario 3",
+    "cp81_remind.spec.ts::remind scenario 1",
+    "cp90_void-reasons.spec.ts::void reasons scenario 3",
+    "cp93_bulk-reassign.spec.ts::bulk reassign",
+    "cp95_rate-preview.spec.ts::rate preview scenario 1",
+    "cp99_person-contact.spec.ts::person contact scenario 1"
+  ],
+  "request": {
+    "spec": "A claim that is moved to another person now receives the next number in the sequence it would be\nnumbered in (the sheet's, or its period's when per-period numbering is on), and its old number is\nnever used again; a draft, having no number, gets none. CLAIM_REASSIGNED carries the new number.\nMoving claims together follows the same rule, in list order.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim that is moved to another person now receives the next number in the sequence it would be\nnumbered in (the sheet's, or its period's when per-period numbering is on), and its old number is\nnever used again; a draft, having no number, gets none. CLAIM_REASSIGNED carries the new number.\nMoving claims together follows the same rule, in list order.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "63e29a49a6ac9ad85c777fb42e4f6658f9ed2fdd",
+  "reset_sha": "",
+  "preagent_sha": "e65200aa75ed83cf519f689958d07119d7875a39",
+  "prev_sha": "e65200aa75ed83cf519f689958d07119d7875a39",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3914496,
+    "input_tokens": 24,
+    "output_tokens": 3733,
+    "cache_read_tokens": 338548,
+    "cache_creation_tokens": 31123,
+    "num_turns": 13,
+    "duration_ms": 273366,
+    "duration_api_ms": 39305,
+    "model": "claude-opus-5-5",
+    "session_id": "f125bcbb-cae5-41c8-b226-255ecbd4e52d",
+    "stop_reason": "success",
+    "result_text": "A claim moved to another person now gets a new number, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it numbers:** the moved claim takes the next number in the sequence it would be numbered in. That's the sheet's sequence, or its period's (or `X-n` when it falls in no period) when per-period numbering is on. Numbers only ever count up, so the old number is never used again. A draft has no number and still gets none. The `CLAIM_REASSIGNED` audit line now carries the new `number=`, because it is written from the claim after the move.\n\n**Changes, all on the server (no front-end or stored-data changes were needed):**\n- `ReassignClaim.java`: after the claim is moved, if it already had a number it is renumbered. This reuses the existing numbering rule from `OpenClaim` rather than a second copy of it. I also updated the class comment, which used to say a moved claim keeps its number.\n- `OpenClaim.java`: that numbering rule is no longer private, so `ReassignClaim` can call it.\n- `ReassignSelectedClaims.java`: moving several claims at once goes through the same code, so each claim is renumbered in list order.\n\nOne thing to know: a moved claim gets a new number even when it stays in the same sequence. For example, `P2-1` moved to someone else becomes `P2-2`. The test expects this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3914496,
+        "num_turns": 13,
+        "duration_ms": 273366,
+        "duration_api_ms": 39305,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp104.agent.jsonl",
+  "agent_diff_file": "cp104.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

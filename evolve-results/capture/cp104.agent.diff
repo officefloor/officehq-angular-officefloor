@@ -1,0 +1,84 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 9698cb519..8ee896be5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -40,7 +40,7 @@ public class OpenClaim {
+      * is on or after that date, the claim takes the next number within the period its due-by falls in
+      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
+      */
+-    private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
++    static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
+             SettingsRepository settings, PeriodRepository periods) {
+         String sheetId = claim.sheetId();
+         LocalDate from = settings.periodNumberingFrom(sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+index abda8fbcc..2409b5093 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+@@ -2,22 +2,27 @@ package net.officefloor.hq.app.claim;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
+ import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * A user whose role the permission matrix allows to reassign (a steward by default) moves a DRAFT, OPEN or PENDING claim to another person on the sheet: it keeps its number and date,
++ * A user whose role the permission matrix allows to reassign (a steward by default) moves a DRAFT, OPEN or PENDING claim to another person on the sheet: it keeps its date and, unless a draft (which has no number), takes the next number of the sequence it
++ * would be numbered in (as {@link OpenClaim} numbers), its old number never used again;
+  * loses any figure a statement bound it to, and is listed as the new person's newest claim. Refused, changing
+  * nothing, for a user whose role may not reassign, a SETTLED or VOID claim, the claim's own person, or a date after
+  * the new person retired. The claim as it now is goes on.
+  */
+ public class ReassignClaim {
+     public Claim apply(@Val Claim claim, @Val ReassignRequest body, ClaimRepository repository,
+-            PersonRepository people, SettingsRepository settings, HttpServletRequest request)
++            PersonRepository people, SettingsRepository settings, SheetRepository sheets, PeriodRepository periods,
++            HttpServletRequest request)
+             throws InvalidClaimStatusException, InvalidClaimException, ClaimAfterRetirementException {
+-        return move(claim, body.personId(), AuditLine.user(request), repository, people, settings, false);
++        return move(claim, body.personId(), AuditLine.user(request), repository, people, settings, sheets, periods,
++                false);
+     }
+ 
+     /**
+@@ -25,7 +30,8 @@ public class ReassignClaim {
+      * person (as the newest) rather than refuse it.
+      */
+     static Claim move(Claim claim, String personId, String user, ClaimRepository repository,
+-            PersonRepository people, SettingsRepository settings, boolean sameAllowed)
++            PersonRepository people, SettingsRepository settings, SheetRepository sheets, PeriodRepository periods,
++            boolean sameAllowed)
+             throws InvalidClaimStatusException, InvalidClaimException, ClaimAfterRetirementException {
+         if (!settings.allowed(claim.sheetId(), user, "reassign")) {
+             throw new InvalidClaimStatusException("Your role may not move a claim to another person.");
+@@ -49,6 +55,10 @@ public class ReassignClaim {
+         if (!repository.reassign(claim, to.id())) {
+             throw new InvalidClaimStatusException("The claim changed meanwhile; it was not moved.");
+         }
+-        return claim.withPerson(to.id());
++        Claim moved = claim.withPerson(to.id());
++        if (claim.number() == null) {
++            return moved;
++        }
++        return moved.withNumber(OpenClaim.number(moved, repository, sheets, settings, periods));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
+index bd2bdf8cd..502d47718 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
+@@ -55,7 +55,8 @@ public class ReassignSelectedClaims {
+                 try {
+                     ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
+                     Figures before = rollup.figures(sheet);
+-                    Claim moved = ReassignClaim.move(c, body.personId(), user, claims, people, settings, true);
++                    Claim moved = ReassignClaim.move(c, body.personId(), user, claims, people, settings, sheets,
++                            periods, true);
+                     Person from = people.find(sheet, c.personId());
+                     Person to = people.find(sheet, moved.personId());
+                     ClaimAudit.record(audit, "CLAIM_REASSIGNED", moved, user, people,
