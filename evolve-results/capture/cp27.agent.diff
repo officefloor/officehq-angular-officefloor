@@ -1,0 +1,413 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index c34de38e6..ff63c9139 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -23,6 +23,8 @@ export interface Person {
+   retiredFrom: string;
+   /** On hold: their OPEN claims count in no live total (SETTLED ones still do). */
+   held: boolean;
++  /** The ids of the people on the sheet the person has named as their patrons. */
++  patrons: string[];
+ }
+ 
+ export interface PersonFields {
+@@ -109,6 +111,18 @@ export class People {
+     this.replace(person);
+   }
+ 
++  /** Names another person on the sheet as the person's patron; rejects (and changes nothing) when refused. */
++  async addPatron(sheetId: string, user: string, id: string, patronId: string): Promise<void> {
++    const person = await firstValueFrom(
++      this.http.post<Person>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/patrons`,
++        { patronId },
++        { headers: headers(user) },
++      ),
++    );
++    this.replace(person);
++  }
++
+   /** Shows a person as the store now has them, adding them to the list when not yet on it. */
+   show(person: Person): void {
+     this.list.update((l) => (l.some((p) => p.id === person.id) ? l.map((p) => (p.id === person.id ? person : p)) : [...l, person]));
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 9e7928da7..bfdfe500f 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -123,6 +123,33 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
+             >
+               {{ p.held ? 'Release' : 'Hold' }}
+             </button>
++            — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
++            — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
++            <label [for]="'patron-select-' + p.id">Add patron</label>
++            <select
++              [id]="'patron-select-' + p.id"
++              data-testid="person-patron-select"
++              (change)="setPatronChoice(p.id, value($event))"
++            >
++              <option value="" [selected]="!patronChoice()[p.id]">Choose a person</option>
++              @for (o of people.list(); track o.id) {
++                @if (o.id !== p.id) {
++                  <option [value]="o.id" [selected]="patronChoice()[p.id] === o.id">{{ o.name }}</option>
++                }
++              }
++            </select>
++            <button
++              type="button"
++              data-testid="person-patron-add"
++              [attr.aria-label]="'Add patron for ' + p.name"
++              [attr.aria-busy]="patroning()[p.id] ?? false"
++              (click)="addPatron(p)"
++            >
++              Add patron
++            </button>
++            @if (patronError()[p.id]; as message) {
++              <p role="alert" data-testid="person-patron-error">{{ message }}</p>
++            }
+             @if (rowError()[p.id]; as message) {
+               <p role="alert" data-testid="person-error">{{ message }}</p>
+             }
+@@ -162,6 +189,13 @@ export class PeoplePanel {
+   /** A hold or release is waiting for its answer, by person id; another press meanwhile is ignored. */
+   protected readonly holding = signal<Record<string, boolean>>({});
+ 
++  /** The patron chosen in a person's row, by person id. */
++  protected readonly patronChoice = signal<Record<string, string>>({});
++  /** A patron is waiting to be added, by person id; another press meanwhile is ignored. */
++  protected readonly patroning = signal<Record<string, boolean>>({});
++  /** The refusal of a patron shown on a person's row, by person id. */
++  protected readonly patronError = signal<Record<string, string>>({});
++
+   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
+   protected readonly listed = computed(() =>
+     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
+@@ -230,6 +264,68 @@ export class PeoplePanel {
+     return total;
+   }
+ 
++  /** The names of the person's patrons, sorted, comma and space separated. */
++  protected patronNames(p: Person): string {
++    const byId = new Map(this.people.list().map((o) => [o.id, o.name]));
++    return (p.patrons ?? [])
++      .map((id) => byId.get(id))
++      .filter((n): n is string => n !== undefined)
++      .sort((a, b) => a.localeCompare(b))
++      .join(', ');
++  }
++
++  /** The person's backing in cents: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
++  protected backing(p: Person): number {
++    const ids = new Set(p.patrons ?? []);
++    return this.people
++      .list()
++      .filter((o) => ids.has(o.id))
++      .reduce((s, o) => s + (this.personDue(o) ?? 0), 0);
++  }
++
++  protected setPatronChoice(id: string, patronId: string): void {
++    this.patronChoice.update((m) => ({ ...m, [id]: patronId }));
++    this.setPatronError(id, '');
++  }
++
++  /** Names the chosen person as the person's patron. A refusal shows the error on the row. */
++  protected async addPatron(p: Person): Promise<void> {
++    if (this.patroning()[p.id]) return;
++    this.setPatronError(p.id, '');
++    this.setRowError(p.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const patronId = this.patronChoice()[p.id] ?? '';
++    if (!patronId) {
++      this.setPatronError(p.id, 'Choose a person to add as a patron.');
++      return;
++    }
++    const user = this.session.user() ?? '';
++    this.patroning.update((m) => ({ ...m, [p.id]: true }));
++    try {
++      await this.people.addPatron(sheet.id, user, p.id, patronId);
++      this.patronChoice.update((m) => {
++        const next = { ...m };
++        delete next[p.id];
++        return next;
++      });
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setPatronError(p.id, reason || 'The patron could not be added.');
++    } finally {
++      this.patroning.update((m) => ({ ...m, [p.id]: false }));
++    }
++  }
++
++  private setPatronError(id: string, message: string): void {
++    this.patronError.update((m) => {
++      const next = { ...m };
++      if (message) next[id] = message;
++      else delete next[id];
++      return next;
++    });
++  }
++
+   /**
+    * Takes the person's statement; the row then shows the person and their claims as the store now
+    * has them. A refusal shows the error on the row.
+@@ -304,6 +400,7 @@ export class PeoplePanel {
+   }
+ 
+   private setRowError(id: string, message: string): void {
++    if (!message) this.setPatronError(id, '');
+     this.rowError.update((m) => {
+       const next = { ...m };
+       if (message) next[id] = message;
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPatron.java b/src/main/java/net/officefloor/hq/app/person/AddPatron.java
+new file mode 100644
+index 000000000..7cc8b9651
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AddPatron.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Names the patron for the person: refused when the patron is not on the sheet, is the person
++ * themselves, or is already one of their patrons.
++ */
++public class AddPatron {
++    public PatronAdded apply(@Val ValidPatron request, @Val Person person, PersonRepository repository)
++            throws InvalidPersonException {
++        Person patron = repository.find(person.sheetId(), request.patronId());
++        if (patron == null) {
++            throw new InvalidPersonException("The patron is not on this sheet.");
++        }
++        if (patron.id() == person.id()) {
++            throw new InvalidPersonException("A person cannot be their own patron.");
++        }
++        repository.lock(person.id());
++        if (!repository.addPatron(person.id(), patron.id())) {
++            throw new InvalidPersonException(patron.name() + " is already a patron of " + person.name() + ".");
++        }
++        return new PatronAdded(repository.find(person.sheetId(), person.id()), patron);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PatronAdded.java b/src/main/java/net/officefloor/hq/app/person/PatronAdded.java
+new file mode 100644
+index 000000000..bfb0b5ec9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PatronAdded.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A patron just named: the person as now stored, and the patron. */
++public record PatronAdded(Person person, Person patron) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PatronRequest.java b/src/main/java/net/officefloor/hq/app/person/PatronRequest.java
+new file mode 100644
+index 000000000..973b8a87d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PatronRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of naming a patron: the id of the person on the sheet who becomes one. */
++public record PatronRequest(String patronId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 191d290d3..9aececef2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -1,25 +1,27 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.time.LocalDate;
++import java.util.List;
+ 
+ /**
+  * A person on a sheet: a name and a grade (A, B or C), at a version bumped on every edit, with how many
+  * statements they have had, the last one's due-total in cents (null when n/a or none) and its date (null when none),
+  * the date they are retired from (null when not retired; set means retired at once, whatever the date), and
+- * whether they are on hold (their OPEN claims then count in no live total; SETTLED ones still do).
++ * whether they are on hold (their OPEN claims then count in no live total; SETTLED ones still do), and the ids of
++ * the people they have named as their patrons.
+  */
+ public record Person(long id, String sheetId, String name, String grade, long version,
+-        int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, boolean held) {
++        int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, boolean held, List<Long> patronIds) {
+ 
+     /** A person who has had no statement and is not retired. */
+     public Person(long id, String sheetId, String name, String grade, long version) {
+-        this(id, sheetId, name, grade, version, 0, null, null, null, false);
++        this(id, sheetId, name, grade, version, 0, null, null, null, false, List.of());
+     }
+ 
+     /** The same person with another name, grade and version. */
+     public Person edited(String nextName, String nextGrade, long nextVersion) {
+         return new Person(id, sheetId, nextName, nextGrade, nextVersion, statementCount, statedTotalCents, statementDate,
+-                retiredFrom, held);
++                retiredFrom, held, patronIds);
+     }
+ 
+     /** Whether the person is retired: a retirement date is set, whatever it is. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 989463e68..f24904320 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -14,7 +14,9 @@ import org.springframework.stereotype.Repository;
+ public class PersonRepository {
+ 
+     private static final String COLUMNS =
+-            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held";
++            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held,"
++                    + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
++                    + " WHERE pp.person_id = person.id) AS patron_ids";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -28,7 +30,12 @@ public class PersonRepository {
+         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
+                 rs.getString("grade"), rs.getLong("version"), rs.getInt("statement_count"),
+                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
+-                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"));
++                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"), ids(rs.getString("patron_ids")));
++    }
++
++    private static List<Long> ids(String joined) {
++        if (joined == null || joined.isBlank()) return List.of();
++        return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).sorted().toList();
+     }
+ 
+     /** The sheet's people in the order they were added. */
+@@ -109,4 +116,14 @@ public class PersonRepository {
+     public void setHeld(long id, boolean held) {
+         jdbc.update("UPDATE person SET held = ? WHERE id = ?", held, id);
+     }
++
++    /** Names the patron for the person; false (nothing changed) when already one of their patrons. */
++    public boolean addPatron(long personId, long patronId) {
++        Integer count = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?",
++                Integer.class, personId, patronId);
++        if (count != null && count > 0) return false;
++        jdbc.update("INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", personId, patronId);
++        return true;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 8b301eab3..2c5f5c3c1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -5,14 +5,17 @@ import net.officefloor.hq.app.claim.Claim;
+ /**
+  * A person as the screen shows it, with the version an edit must send back, their statement count, the
+  * last statement's due-total ("" when none, "n/a" when it had none), its date ("" when none), whether
+- * they are retired and the date they are retired from ("" when not), and whether they are on hold.
++ * they are retired and the date they are retired from ("" when not), whether they are on hold, and the ids of
++ * their patrons.
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+-        String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held) {
++        String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
++        java.util.List<String> patrons) {
+     public static PersonResponse from(Person p) {
+         return new PersonResponse(String.valueOf(p.id()), p.name(), p.grade(), p.version(), p.statementCount(),
+                 p.statementCount() == 0 ? "" : p.statedTotalCents() == null ? "n/a" : Claim.money(p.statedTotalCents()),
+                 p.statementDate() == null ? "" : p.statementDate().toString(),
+-                p.retired(), p.retiredFrom() == null ? "" : p.retiredFrom().toString(), p.held());
++                p.retired(), p.retiredFrom() == null ? "" : p.retiredFrom().toString(), p.held(),
++                p.patronIds().stream().map(String::valueOf).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPatronAdded.java b/src/main/java/net/officefloor/hq/app/person/RecordPatronAdded.java
+new file mode 100644
+index 000000000..a57d640f0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPatronAdded.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the patron named (PATRON_ADDED name= patron=); the person goes on. */
++public class RecordPatronAdded {
++    public Person record(@Parameter PatronAdded added, HttpServletRequest request, Audit audit) {
++        Person person = added.person();
++        audit.record(AuditLine.of("PATRON_ADDED", person.sheetId(), AuditLine.user(request),
++                "name=" + person.name(), "patron=" + added.patron().name()));
++        return person;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidPatron.java b/src/main/java/net/officefloor/hq/app/person/ValidPatron.java
+new file mode 100644
+index 000000000..44958b589
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidPatron.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A patron request once read: the id of the person named. */
++public record ValidPatron(long patronId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+new file mode 100644
+index 000000000..ca0709e1e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the patron from the body; refuses one not given as a person id. */
++public class ValidatePatron {
++    public void validate(@RequestBody(required = false) PatronRequest request, Out<ValidPatron> body)
++            throws InvalidPersonException {
++        String raw = request == null || request.patronId() == null ? "" : request.patronId().trim();
++        try {
++            body.set(new ValidPatron(Long.parseLong(raw)));
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("Choose a person on the sheet as the patron.");
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V22__person_patron.sql b/src/main/resources/db/migration/V22__person_patron.sql
+new file mode 100644
+index 000000000..a3338d813
+--- /dev/null
++++ b/src/main/resources/db/migration/V22__person_patron.sql
+@@ -0,0 +1,6 @@
++-- A person's patrons: other people on the same sheet they have named, each at most once.
++CREATE TABLE person_patron (
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    patron_id BIGINT NOT NULL REFERENCES person (id),
++    PRIMARY KEY (person_id, patron_id)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+new file mode 100644
+index 000000000..12ca98541
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+@@ -0,0 +1,20 @@
++# Name another person on the sheet as the person's patron. Validate first so a bad body is a 400 before anything is written;
++# refused (400) for the person themselves, someone not on the sheet, or a patron already named.
++validate:
++  class: net.officefloor.hq.app.person.ValidatePatron
++  next: load
++load:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.AddPatron
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.RecordPatronAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPerson
++  govern: [ transaction ]
