@@ -10,6 +10,7 @@ import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
 import { Settings } from '../../core/settings';
 import { Pools } from '../../core/pools';
 import { PoolCuts } from '../../core/pool-cuts';
+import { VoidReasons } from '../../core/void-reasons';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans } from '../plans/person-plans';
 import { GeneratePlansBox } from '../plans/generate-plans-box';
@@ -264,6 +265,38 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       </p>
       @if (bulkRedateError()) {
         <p role="alert" data-testid="bulk-redate-error">{{ bulkRedateError() }}</p>
+      }
+      <p>
+        @if (voidReasons.list().length) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select
+            id="bulk-void-reason"
+            data-testid="bulk-void-reason"
+            (change)="bulkVoidReason.set(choice($event)); bulkVoidError.set('')"
+          >
+            <option value="" [selected]="!bulkVoidReason()">Choose a reason</option>
+            @for (r of voidReasons.list(); track r) {
+              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
+            }
+          </select>
+        }
+        <button
+          type="button"
+          data-testid="bulk-void"
+          [attr.aria-busy]="bulkVoiding()"
+          (click)="bulkVoid()"
+        >
+          Void selected claims
+        </button>
+        @if (bulkVoidResult(); as r) {
+          <span role="status">
+            voided <strong data-testid="bulk-voided">{{ r.voided }}</strong>,
+            refused <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
+      @if (bulkVoidError()) {
+        <p role="alert" data-testid="bulk-void-error">{{ bulkVoidError() }}</p>
       }
       <p>
         <label for="bulk-grade">Grade selected people</label>
@@ -659,6 +692,7 @@ export class PeoplePanel {
   protected readonly claims = inject(Claims);
   private readonly pools = inject(Pools);
   protected readonly poolCuts = inject(PoolCuts);
+  protected readonly voidReasons = inject(VoidReasons);
   protected readonly money = money;
   private readonly rates = inject(Rates);
   protected readonly figures = inject(Figures);
@@ -766,6 +800,13 @@ export class PeoplePanel {
   /** A bulk re-date is waiting for its answer; another press meanwhile is ignored. */
   protected readonly bulkRedating = signal(false);
   protected readonly bulkRedateError = signal('');
+  /** The void reason a bulk void uses; "" before one is chosen. */
+  protected readonly bulkVoidReason = signal('');
+  /** How many the last bulk void voided and refused; null while one runs or before the first. */
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  /** A bulk void is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkVoiding = signal(false);
+  protected readonly bulkVoidError = signal('');
   /** The person (by id) a bulk reassign moves the ticked claims to; "" before one is chosen. */
   protected readonly bulkReassignTo = signal('');
   /** How many the last bulk reassign moved and refused; null while one runs or before the first. */
@@ -962,6 +1003,25 @@ export class PeoplePanel {
       this.bulkRedateError.set(reason || 'The selected claims could not be re-dated.');
     } finally {
       this.bulkRedating.set(false);
+    }
+  }
+
+  /** Voids the ticked claims together and shows how many were voided and refused. */
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoiding()) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.bulkVoiding.set(true);
+    try {
+      const reason = this.voidReasons.list().includes(this.bulkVoidReason()) ? this.bulkVoidReason() : '';
+      this.bulkVoidResult.set(await this.claims.bulkVoid(sheet.id, this.session.user() ?? '', reason));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.bulkVoidError.set(reason || 'The selected claims could not be voided.');
+    } finally {
+      this.bulkVoiding.set(false);
     }
   }
 

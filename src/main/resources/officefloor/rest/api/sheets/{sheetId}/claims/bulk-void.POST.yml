@@ -1,0 +1,12 @@
+# Void the selected claims together, in list order, with the chosen reason (needed while the sheet has void
+# reasons); each that cannot be voided is left as it is (refused).
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkVoid
+  next: void
+void:
+  class: net.officefloor.hq.app.claim.VoidSelectedClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkVoid
+  govern: [ transaction ]

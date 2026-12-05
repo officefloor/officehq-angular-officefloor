@@ -472,6 +472,25 @@ export class Claims {
     return result;
   }
 
+  /**
+   * Voids the ticked claims together with the reason (blank when none), in list order, by the rules of voiding
+   * one; each that cannot be voided is left as it is. Shows the claims as they now are, unticks them all and gives
+   * back how many were voided and refused.
+   */
+  async bulkVoid(sheetId: string, user: string, reason: string): Promise<{ voided: number; refused: number }> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ voided: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-void`,
+        { ids, reason },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    await this.reload(sheetId, user);
+    return result;
+  }
+
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
   async add(sheetId: string, user: string, personId: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(
