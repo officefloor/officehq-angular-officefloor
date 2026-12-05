@@ -16,7 +16,8 @@ public class RecordPersonEdited {
         boolean termsSame = java.util.Objects.equals(person.terms(), before.terms())
                 && java.util.Objects.equals(person.baseTerms(), before.baseTerms())
                 && java.util.Objects.equals(person.datedTerms(), before.datedTerms());
-        String terms = termsSame ? null
+        boolean recorded = Boolean.TRUE.equals(request.getAttribute(ApplyPerson.TERMS_RECORDED));
+        String terms = termsSame && !recorded ? null
                 : "terms=" + (person.terms() == null ? "" : person.terms());
         String contact = java.util.Objects.equals(person.contact(), before.contact()) ? null
                 : "contact=" + (person.contact() == null ? "" : person.contact());

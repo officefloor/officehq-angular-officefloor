@@ -14,7 +14,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
  * signed-in user as the one who opened it; the claim as it now is goes on. Refused too when its note is empty
- * and its due is above the sheet's note threshold in force on its date.
+ * and its due is above the sheet's note threshold in force on its date, and for a user who is not a steward while the
+ * claim's person is flagged.
  */
 public class OpenClaim {
     public Claim apply(@Val Claim claim, ClaimRepository repository, SheetRepository sheets,
@@ -32,6 +33,7 @@ public class OpenClaim {
     static Claim openOrReview(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods, PersonRepository people, RateRepository rates)
             throws InvalidClaimStatusException {
+        checkFlag(claim, user, sheets, settings, people);
         if (claim.status().canBecome(ClaimStatus.REVIEW)) {
             Long threshold = settings.reviewThreshold(claim.sheetId(), claim.date());
             Long due = threshold == null ? null : SettlingDue.of(claim, repository, people, rates, settings, sheets);
@@ -80,6 +82,19 @@ public class OpenClaim {
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
         return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
+    }
+
+    /**
+     * Refuses opening the claim for a user who is not a steward while its person is flagged: the sheet's today on
+     * or before the flag's until-date.
+     */
+    static void checkFlag(Claim claim, String user, SheetRepository sheets, SettingsRepository settings,
+            PersonRepository people) throws InvalidClaimStatusException {
+        net.officefloor.hq.app.person.PersonFlag flag = people.flag(claim.personId());
+        if (flag == null || !flag.inForceOn(sheets.today(claim.sheetId()))) return;
+        if (!"steward".equals(settings.role(claim.sheetId(), user))) {
+            throw new InvalidClaimStatusException("The person is flagged (" + flag.reason() + "): only a steward can open their claim.");
+        }
     }
 
     /**

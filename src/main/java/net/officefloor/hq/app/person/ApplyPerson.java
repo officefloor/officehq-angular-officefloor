@@ -14,8 +14,11 @@ import net.officefloor.plugin.variable.Val;
  * form loaded; the person as it now is goes to the next step.
  */
 public class ApplyPerson {
+    /** Request attribute set when the edit recorded terms (whether or not they differ from those stored). */
+    static final String TERMS_RECORDED = ApplyPerson.class.getName() + ".termsRecorded";
+
     public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
-            SheetRepository sheets) throws InvalidPersonException, PersonConflictException {
+            SheetRepository sheets, jakarta.servlet.http.HttpServletRequest http) throws InvalidPersonException, PersonConflictException {
         long expected = request.version() == null ? person.version() : request.version();
         if (expected != person.version()) {
             throw conflict();
@@ -42,8 +45,10 @@ public class ApplyPerson {
         LocalDate termsFrom = request.termsFromDate();
         if (termsFrom != null) {
             repository.setTerms(person.id(), request.termsDays(), termsFrom);
+            http.setAttribute(TERMS_RECORDED, Boolean.TRUE);
         } else if (!java.util.Objects.equals(request.termsDays(), person.terms())) {
             repository.setTerms(person.id(), request.termsDays());
+            http.setAttribute(TERMS_RECORDED, Boolean.TRUE);
         }
         if (contactGiven && !java.util.Objects.equals(request.contactValue(), person.contact())) {
             repository.setContact(person.id(), request.contactValue());

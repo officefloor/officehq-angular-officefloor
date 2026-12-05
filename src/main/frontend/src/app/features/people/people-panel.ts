@@ -514,6 +514,32 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Hold
             </button>
+            — flag <span data-testid="person-flag-shown">{{ p.flag ?? '' }}</span>
+            <label [for]="'flag-reason-' + p.id">Flag reason</label>
+            <input
+              type="text"
+              [id]="'flag-reason-' + p.id"
+              data-testid="person-flag-reason"
+              [value]="flagReason()[p.id] ?? ''"
+              (input)="setHoldDate(flagReason, p.id, value($event))"
+            />
+            <label [for]="'flag-until-' + p.id">until</label>
+            <input
+              type="date"
+              [id]="'flag-until-' + p.id"
+              data-testid="person-flag-until"
+              [value]="flagUntil()[p.id] ?? ''"
+              (input)="setHoldDate(flagUntil, p.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-flag"
+              [attr.aria-label]="'Flag ' + p.name"
+              [attr.aria-busy]="flagging()[p.id] ?? false"
+              (click)="flag(p)"
+            >
+              Flag
+            </button>
             — watched <span data-testid="person-watched">{{ p.watched ? 'yes' : 'no' }}</span>
             <button
               type="button"
@@ -689,6 +715,12 @@ export class PeoplePanel {
   protected readonly holdFrom = signal<Record<string, string>>({});
   /** The to-date typed for a hold, by person id ("" = open-ended). */
   protected readonly holdTo = signal<Record<string, string>>({});
+  /** The reason typed for a flag, by person id. */
+  protected readonly flagReason = signal<Record<string, string>>({});
+  /** The until-date typed for a flag, by person id ("" = the sheet's today). */
+  protected readonly flagUntil = signal<Record<string, string>>({});
+  /** A flag is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly flagging = signal<Record<string, boolean>>({});
   /** A hold is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly holding = signal<Record<string, boolean>>({});
 
@@ -1426,6 +1458,31 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || 'The person could not be put on hold: the dates must be yyyy-mm-dd, to not before from.');
     } finally {
       this.holding.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Flags the person with the reason and until-date typed (a steward only). A refusal shows the error on the row. */
+  protected async flag(p: Person): Promise<void> {
+    if (this.flagging()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.flagging.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.flag(sheet.id, user, p.id, (this.flagReason()[p.id] ?? '').trim(), (this.flagUntil()[p.id] ?? '').trim());
+      const clear = (m: Record<string, string>) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      };
+      this.flagReason.update(clear);
+      this.flagUntil.update(clear);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || p.name + ' could not be flagged: only a steward can, with a reason.');
+    } finally {
+      this.flagging.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 

@@ -11,6 +11,8 @@ public class RespondWithPerson {
             PersonRepository people, net.officefloor.hq.app.sheet.SheetRepository sheets,
             ObjectResponse<PersonResponse> response) {
         boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
-        response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing));
+        String flag = people.flagsInForce(person.sheetId()).get(person.id());
+        response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing)
+                .withFlag(flag));
     }
 }

@@ -56,6 +56,8 @@ export interface Person {
   snapshots?: string[];
   /** The person's statement lines still standing ("<statement date> <due-total>", "n/a" when none), oldest first. */
   statementLines?: string[];
+  /** The reason of the person's flag in force on the sheet's today; "" when none is. */
+  flag?: string;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -288,6 +290,21 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/hold`,
         { from, to },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /**
+   * A steward flags the person with a reason until a date ("" = the sheet's today); rejects (and changes nothing)
+   * when refused: a blank reason, a bad date, or a user who is not a steward.
+   */
+  async flag(sheetId: string, user: string, id: string, reason: string, until: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/flag`,
+        { reason, until },
         { headers: headers(user) },
       ),
     );

@@ -373,6 +373,28 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ?", id);
     }
 
+    /** Sets the person's flag, replacing any they had. */
+    public void setFlag(long id, PersonFlag flag) {
+        jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ?", flag.reason(),
+                java.sql.Date.valueOf(flag.until()), id);
+    }
+
+    /** The person's flag, or null when they have none. */
+    public PersonFlag flag(long id) {
+        List<PersonFlag> found = jdbc.query("SELECT flag_reason, flag_until FROM person WHERE id = ? AND flag_reason IS NOT NULL",
+                (rs, i) -> new PersonFlag(rs.getString("flag_reason"), rs.getDate("flag_until").toLocalDate()), id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The reasons of the sheet's flags in force on the sheet's today, by person id. */
+    public java.util.Map<Long, String> flagsInForce(String sheetId) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT p.id, p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id"
+                + " WHERE p.sheet_id = ? AND p.flag_reason IS NOT NULL AND s.today <= p.flag_until",
+                rs -> { out.put(rs.getLong("id"), rs.getString("flag_reason")); }, sheetId);
+        return out;
+    }
+
     /** Adds a hold to the person. */
     public void addHold(long id, Hold hold) {
         jdbc.update("INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)", id,
