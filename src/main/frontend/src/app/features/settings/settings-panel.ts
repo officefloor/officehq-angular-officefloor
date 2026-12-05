@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { GRADES } from '../../core/people';
+import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import {
   CAP_PATTERN,
@@ -90,6 +91,13 @@ import {
         <span data-testid="setting-grace-days-current">{{ settings.current().graceDays ?? '' }}</span>
         @if (!settings.current().graceDays) {
           <span>(off)</span>
+        }
+      </p>
+      <p>
+        Parent sheet:
+        <span data-testid="setting-parent-current">{{ settings.current().parent ?? '' }}</span>
+        @if (!settings.current().parent) {
+          <span>(none)</span>
         }
       </p>
       <p>
@@ -291,6 +299,14 @@ import {
           (input)="graceDays.set(value($event)); graceDaysTouched.set(true); settingsError.set('')"
           (focus)="graceDaysTouched.set(true)"
         />
+        <label for="setting-parent">Parent sheet (a grade with no rate of its own takes the parent's; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parent()"
+          (input)="parent.set(value($event)); parentTouched.set(true); settingsError.set('')"
+          (focus)="parentTouched.set(true)"
+        />
         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
         <input
           id="setting-pot"
@@ -474,6 +490,7 @@ import {
 export class SettingsPanel {
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
+  private readonly rates = inject(Rates);
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
@@ -504,6 +521,9 @@ export class SettingsPanel {
   protected readonly graceDays = signal('');
   /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly graceDaysTouched = signal(false);
+  protected readonly parent = signal('');
+  /** The parent sheet was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly parentTouched = signal(false);
   protected readonly pot = signal('');
   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
   protected readonly potTouched = signal(false);
@@ -625,6 +645,8 @@ export class SettingsPanel {
     const saveEntryDate = this.entryDateTouched();
     const graceDays = this.graceDays().trim();
     const saveGraceDays = this.graceDaysTouched();
+    const parent = this.parent().trim();
+    const saveParent = this.parentTouched();
     const pot = this.pot().trim();
     const savePot = this.potTouched();
     const cap = this.cap().trim();
@@ -647,6 +669,7 @@ export class SettingsPanel {
         !savePeriodNumberingFrom &&
         !saveEntryDate &&
         !saveGraceDays &&
+        !saveParent &&
         !savePot &&
         !saveCap &&
         !saveProofThreshold &&
@@ -804,6 +827,12 @@ export class SettingsPanel {
         await this.settings.setGraceDays(sheet.id, user, graceDays);
         this.graceDays.set('');
         this.graceDaysTouched.set(false);
+      }
+      if (saveParent) {
+        await this.settings.setParent(sheet.id, user, parent);
+        this.rates.inherited.set(await this.rates.fetchInherited(sheet.id, user));
+        this.parent.set('');
+        this.parentTouched.set(false);
       }
       if (savePot) {
         await this.settings.setPot(sheet.id, user, pot);

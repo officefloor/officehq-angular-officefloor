@@ -48,7 +48,7 @@ public class Rollup {
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
         if (todays.isEmpty()) return Figures.empty();
         LocalDate today = todays.get(0);
-        List<Rate> rateList = rates.list(sheetId);
+        List<Rate> rateList = rates.effective(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         Long cap = settings.cap(sheetId);
         List<Claim> claimList = claims.list(sheetId);
@@ -114,7 +114,7 @@ public class Rollup {
      * with its late charge on the sheet's today on top.
      */
     public Map<Long, Long> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
-        List<Rate> rateList = rates.list(sheetId);
+        List<Rate> rateList = rates.effective(sheetId);
         List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
         LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);

@@ -41,4 +41,41 @@ public class RateRepository {
                 sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from), to == null ? null : Date.valueOf(to));
         return new Rate(sheetId, grade, basisPoints, from, to);
     }
+
+    /** How many levels of parent sheets a grade with no rate of its own falls back to. */
+    public static final int PARENT_LEVELS = 3;
+
+    /**
+     * The sheet's own rates, carrying its parent's, its parent's parent's and so on up to three levels up: a grade
+     * with no rate in force on a date on the sheet takes the nearest of those that has one (see Rate.inForce).
+     */
+    public RateChain effective(String sheetId) {
+        return withParents(sheetId, list(sheetId));
+    }
+
+    /** These rates of the sheet, carrying the rates of its parent sheets as they stand now. */
+    public RateChain withParents(String sheetId, java.util.Collection<Rate> own) {
+        return new RateChain(own, inherited(sheetId));
+    }
+
+    /** The rates of the sheet's parent, its parent's parent and so on, nearest first, up to three levels up. */
+    public List<List<Rate>> inherited(String sheetId) {
+        return inherited(sheetId, this::list);
+    }
+
+    /** The parent sheets' rates as read by `rates` (by sheet id), nearest first, up to three levels up. */
+    public List<List<Rate>> inherited(String sheetId, java.util.function.Function<String, List<Rate>> rates) {
+        List<List<Rate>> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
+        String at = parent(sheetId);
+        while (at != null && out.size() < PARENT_LEVELS && seen.add(at)) {
+            out.add(rates.apply(at));
+            at = parent(at);
+        }
+        return out;
+    }
+
+    private String parent(String sheetId) {
+        return jdbc.query("SELECT parent_id FROM sheet WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, sheetId);
+    }
 }

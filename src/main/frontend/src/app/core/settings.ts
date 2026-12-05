@@ -55,6 +55,8 @@ export interface SheetSettings {
   gradeProofThreshold?: Record<string, string>;
   /** The pot with two decimals (not dated): each member of a balanced pool cuts their share of it; "" for none. */
   pot?: string;
+  /** The parent sheet's id (not dated): a grade with no rate of its own on a date takes the parent's; "" for none. */
+  parent?: string;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -135,6 +137,7 @@ const EMPTY: SheetSettings = {
   delegations: [],
   entryDate: '',
   pot: '',
+  parent: '',
 };
 
 /** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -362,6 +365,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/grace-days`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the parent sheet ("" none); rejects (and changes nothing) when refused. */
+  async setParent(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/parent`,
           { value },
           { headers: headers(user) },
         ),

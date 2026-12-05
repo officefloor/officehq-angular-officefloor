@@ -1,0 +1,4 @@
+# The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up).
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithInheritedRates
+  govern: [ readonly-transaction ]

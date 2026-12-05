@@ -27,9 +27,21 @@ public record Rate(String sheetId, String grade, long basisPoints, LocalDate fro
 
     /**
      * The grade's rate in force on a date: the one with the latest from-date on or before it, unless that
-     * one ended before the date; none when none applies.
+     * one ended before the date; none when none applies. When the rates are a RateChain and none of the sheet's
+     * own applies, the nearest parent sheet's rate for the grade and date is used.
      */
     public static Optional<Rate> inForce(Collection<Rate> rates, String grade, LocalDate date) {
+        Optional<Rate> own = ownInForce(rates, grade, date);
+        if (own.isPresent() || !(rates instanceof RateChain chain)) return own;
+        for (Collection<Rate> level : chain.inherited()) {
+            Optional<Rate> up = ownInForce(level, grade, date);
+            if (up.isPresent()) return up;
+        }
+        return Optional.empty();
+    }
+
+    /** The grade's rate in force on a date among these rates only, never falling back to a parent sheet's. */
+    private static Optional<Rate> ownInForce(Collection<Rate> rates, String grade, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
             if (!r.grade().equals(grade) || !r.startedBy(date)) continue;

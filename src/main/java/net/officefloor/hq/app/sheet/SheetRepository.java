@@ -47,4 +47,20 @@ public class SheetRepository {
     public void archive(String id) {
         jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ?", id);
     }
+
+    /** Whether a sheet with this id has been loaded. */
+    public boolean exists(String id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, id);
+        return n != null && n > 0;
+    }
+
+    /** The sheet's parent sheet id; null when it has none (or was never loaded). */
+    public String parent(String id) {
+        return jdbc.query("SELECT parent_id FROM sheet WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, id);
+    }
+
+    /** Sets the sheet's parent sheet (null: none). */
+    public void setParent(String id, String parentId) {
+        jdbc.update("UPDATE sheet SET parent_id = ? WHERE id = ?", parentId, id);
+    }
 }

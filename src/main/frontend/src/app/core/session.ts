@@ -64,6 +64,7 @@ export class Session {
     this.claims.today.set('');
     this.claims.selected.set(new Set());
     this.rates.list.set([]);
+    this.rates.inherited.set([]);
     this.periods.list.set([]);
     this.holidays.list.set([]);
     this.voidReasons.list.set([]);
@@ -78,7 +79,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -89,6 +90,7 @@ export class Session {
       this.voidReasons.fetch(sheet.id, this.user() ?? ''),
       this.templates.fetch(sheet.id, this.user() ?? ''),
       this.pools.fetch(sheet.id, this.user() ?? ''),
+      this.rates.fetchInherited(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
@@ -99,6 +101,7 @@ export class Session {
     this.claims.storedTags.set(tags);
     this.claims.selected.set(new Set());
     this.rates.list.set(rates);
+    this.rates.inherited.set(inherited);
     this.periods.list.set(periods);
     this.holidays.list.set(holidays);
     this.voidReasons.list.set(voidReasons);

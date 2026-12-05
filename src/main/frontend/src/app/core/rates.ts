@@ -47,6 +47,9 @@ export class Rates {
 
   readonly list = signal<Rate[]>([]);
 
+  /** The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up). */
+  readonly inherited = signal<Rate[][]>([]);
+
   /** The rates, by grade then from-date (the one from the beginning of time first). */
   readonly sorted = computed(() =>
     [...this.list()].sort((a, b) => a.grade.localeCompare(b.grade) || a.from.localeCompare(b.from)),
@@ -54,15 +57,15 @@ export class Rates {
 
   /**
    * A grade's rate in force on a date (yyyy-mm-dd): the one with the latest from-date on or before
-   * it, unless that one's to-date is before the date; undefined when none applies.
+   * it, unless that one's to-date is before the date; when none of the sheet's own applies, the
+   * nearest parent sheet's rate for the grade and date; undefined when none applies.
    */
   inForce(grade: Grade, date: string): Rate | undefined {
-    let best: Rate | undefined;
-    for (const r of this.list()) {
-      if (r.grade !== grade || r.from > date) continue;
-      if (!best || r.from > best.from) best = r;
+    for (const level of [this.list(), ...this.inherited()]) {
+      const r = inForceAmong(level, grade, date);
+      if (r) return r;
     }
-    return best && best.to && best.to < date ? undefined : best;
+    return undefined;
   }
 
   /**
@@ -73,6 +76,15 @@ export class Rates {
   due(amountCents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const r = this.inForce(grade, date);
     return r === undefined ? null : dueCents(amountCents, basisPoints(r.pct), halfUp);
+  }
+
+  /** Reads the rates of a sheet's parent sheets from the store, parent first (without showing them). */
+  fetchInherited(sheetId: string, user: string): Promise<Rate[][]> {
+    return firstValueFrom(
+      this.http.get<Rate[][]>(`/api/sheets/${encodeURIComponent(sheetId)}/inherited-rates`, {
+        headers: headers(user),
+      }),
+    );
   }
 
   /** Reads a sheet's rates from the store (without showing them). */
@@ -95,6 +107,16 @@ export class Rates {
     );
     this.list.update((l) => [...l.filter((r) => r.grade !== rate.grade || r.from !== rate.from), rate]);
   }
+}
+
+/** A grade's rate in force on a date among these rates only (see Rates.inForce). */
+function inForceAmong(rates: Rate[], grade: Grade, date: string): Rate | undefined {
+  let best: Rate | undefined;
+  for (const r of rates) {
+    if (r.grade !== grade || r.from > date) continue;
+    if (!best || r.from > best.from) best = r;
+  }
+  return best && best.to && best.to < date ? undefined : best;
 }
 
 function headers(user: string): HttpHeaders {

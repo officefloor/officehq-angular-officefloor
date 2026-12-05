@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 import { AuditViewer } from '../audit/audit-viewer';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
@@ -52,6 +53,9 @@ import { SummaryPanel } from '../summary/summary-panel';
           Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
         </p>
+        <p>
+          Parent sheet <strong data-testid="sheet-parent">{{ settings.current().parent ?? '' }}</strong>
+        </p>
         <form (submit)="setAsOf($event)">
           <p>
             As of <strong data-testid="sheet-asof">{{ session.asOfShown() }}</strong>
@@ -101,6 +105,7 @@ import { SummaryPanel } from '../summary/summary-panel';
 })
 export class Home {
   protected readonly session = inject(Session);
+  protected readonly settings = inject(Settings);
   protected readonly name = signal('');
   protected readonly sheetId = signal('');
   protected readonly error = signal('');

@@ -38,7 +38,7 @@ public class TakeStatement {
         if (asOf.date() != null) {
             return asOf(person, asOf.date(), today, people, claims, history);
         }
-        List<Rate> rates = rateStore.list(person.sheetId());
+        List<Rate> rates = rateStore.effective(person.sheetId());
         LocalDate policy = settings.policyDate(person.sheetId(), today);
         long total = 0;
         boolean kept = false;

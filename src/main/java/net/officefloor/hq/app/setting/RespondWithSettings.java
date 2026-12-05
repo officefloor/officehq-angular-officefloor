@@ -13,10 +13,10 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class RespondWithSettings {
     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
-            SettingsRepository repository, SheetHistory history, ObjectResponse<SettingsResponse> response) {
+            SettingsRepository repository, SheetHistory history, net.officefloor.hq.app.sheet.SheetRepository sheets, ObjectResponse<SettingsResponse> response) {
         String sheet = sheetId.trim();
         LocalDate asOf = AsOfView.of(request);
-        response.send(asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
-                : SettingsResponse.of(sheet, repository));
+        response.send((asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+                : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }
