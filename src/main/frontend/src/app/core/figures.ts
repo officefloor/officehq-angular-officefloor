@@ -107,28 +107,34 @@ export class Figures {
   }
 
   /**
-   * Each person's live due-total for each period in cents, by person id then period id: the figures of
-   * their counted claims whose date falls in it — a settled claim's frozen due, else the figure bound at
-   * their last statement, else its live due at their grade's rate in force on its date (a claim with no
-   * figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
+   * Each person's live due-total for each period in cents, by person id then period id: their claims dated in
+   * it that count by the status each had at the end of the period's last day (see Claims.countsAtEnd), each
+   * adding its due as shown now — a settled claim's frozen due, else the figure bound at their last statement,
+   * else its live due at their grade's rate in force on its date (a claim with no figure adds nothing) — with
+   * an overdue claim's late charge on the sheet's today on top.
    */
   readonly personPeriodDues = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
-    const counted = this.claims.countedByPerson();
+    const byPerson = new Map<string, Person>(this.people.list().map((p) => [p.id, p]));
     const out = new Map<string, Map<string, number>>();
-    for (const person of this.people.list()) {
-      const dues = new Map<string, number>();
-      for (const c of counted.get(person.id) ?? []) {
-        const period: Period | undefined = this.periods.containing(c.date);
-        if (!period) continue;
-        const grade = gradeOn(person, c.date);
-        const halfUp = this.claims.roundsHalfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp));
-        const due = dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
-        dues.set(period.id, (dues.get(period.id) ?? 0) + due);
-      }
-      out.set(person.id, dues);
+    for (const person of this.people.list()) out.set(person.id, new Map());
+    for (const c of this.claims.list()) {
+      const person = byPerson.get(c.personId);
+      const period: Period | undefined = this.periods.containing(c.date);
+      if (!person || !period || !this.claims.countsAtEnd(c, period.to)) continue;
+      const halfUp = this.claims.roundsHalfUp(c, policy);
+      const due = c.settledDue
+        ? cents(c.settledDue)
+        : (dueWithCharge(
+            c,
+            figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+            today,
+            this.settings.latePctBp(c.date),
+            halfUp,
+          ) ?? 0);
+      const dues = out.get(person.id)!;
+      dues.set(period.id, (dues.get(period.id) ?? 0) + due);
     }
     return out;
   });
@@ -144,10 +150,8 @@ export class Figures {
 
   /**
    * Each period's live due-total in cents, by period id: the sum of the people's live due-totals for it
-   * (see personPeriodDues) — the figures of the counted claims (OPEN and
-   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
-   * person's last statement, else its live due at its person's grade's rate in force on its date
-   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
+   * (see personPeriodDues): the dues as shown now of the claims dated in it that count by the status each
+   * had at the end of the period's last day.
    */
   readonly periodDues = computed(() => {
     const out = new Map<string, number>();

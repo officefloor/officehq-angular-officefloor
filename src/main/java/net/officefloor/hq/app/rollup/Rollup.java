@@ -8,6 +8,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
@@ -82,9 +83,8 @@ public class Rollup {
     }
 
     /**
-     * The due-total in cents of the counted claims (OPEN, PENDING and SETTLED; not unstated OPEN or PENDING ones dated within a hold of their person) dated from..to (inclusive): each claim's
-     * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
-     * on its date (a claim with no figure adds nothing) — with its late charge on the sheet's today on top.
+     * The due-total in cents for the dates from..to (inclusive): the sum of everyone's (see
+     * {@link #periodDueByPerson}).
      */
     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
         return periodDueByPerson(sheetId, from, to).values().stream().mapToLong(Long::longValue).sum();
@@ -92,7 +92,12 @@ public class Rollup {
 
     /**
      * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
-     * added (0 with nothing that counts): the figures of their counted claims dated in it, as for {@link #periodDue}.
+     * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
+     * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
+     * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open at the end and
+     * dated within one of their holds). Each adds its due as shown now — its settled due, else its stated figure,
+     * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
+     * with its late charge on the sheet's today on top.
      */
     public Map<Long, Long> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
@@ -104,17 +109,32 @@ public class Rollup {
         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
         Map<Long, Long> out = new LinkedHashMap<>();
         for (Long id : byId.keySet()) out.put(id, 0L);
+        Map<Long, ClaimStatus> atEnd = statusesAt(sheetId, to);
         List<Claim> claimList = claims.list(sheetId);
         for (Claim c : claimList) {
-            if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
+            if (c.date().isBefore(from) || c.date().isAfter(to)) continue;
+            ClaimStatus endStatus = atEnd.get(c.id());
+            if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
             Person p = byId.get(c.personId());
-            if (p == null || !p.countsLive(c, today)) continue;
+            if (p == null || c.deferredOn(today)
+                    || (endStatus.isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
-            Long figure = c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
+            Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
+                    : c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
+        return out;
+    }
+
+    /** Each claim's status at the end of a day, by claim id, as its status log records it (none when not yet added). */
+    private Map<Long, ClaimStatus> statusesAt(String sheetId, LocalDate end) {
+        Map<Long, ClaimStatus> out = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status FROM claim_log WHERE sheet_id = ? AND on_date <= ? ORDER BY id",
+                rs -> {
+                    out.put(rs.getLong("claim_id"), ClaimStatus.valueOf(rs.getString("status")));
+                }, sheetId, java.sql.Date.valueOf(end));
         return out;
     }
 

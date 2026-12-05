@@ -51,6 +51,19 @@ export function counts(c: Claim): boolean {
 }
 
 /**
+ * The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it (each line dated the
+ * sheet's today when the change was made); undefined when the claim had not been added by then.
+ */
+export function statusAt(c: Claim, end: string): ClaimStatus | undefined {
+  let status: ClaimStatus | undefined;
+  for (const line of c.log ?? []) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/.exec(line);
+    if (m && m[2] <= end) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
+/**
  * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
  * bound at its person's last statement (not while PENDING: then it is live); else its live due (null when
  * no rate applies).
@@ -175,6 +188,20 @@ export class Claims {
       (holds.get(personId) ?? []).some((h) => h.from <= date && (!h.to || date <= h.to));
     return this.list().filter((c) => counts(c) && !deferred(c, today) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
   });
+
+  /**
+   * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
+   * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
+   * sheet's today, or unstated, open then and dated within one of its person's holds.
+   */
+  countsAtEnd(c: Claim, end: string): boolean {
+    const status = statusAt(c, end);
+    if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
+    if (deferred(c, this.today())) return false;
+    const holds = this.people.list().find((p) => p.id === c.personId)?.holds ?? [];
+    const held = holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
+    return !(status !== 'SETTLED' && !c.stated && held);
+  }
 
   /** Each person's claimed (counted claims only), in cents, by person id. */
   readonly claimedByPerson = computed(() => {
