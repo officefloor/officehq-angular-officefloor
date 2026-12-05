@@ -5,18 +5,22 @@ import java.time.LocalDate;
 import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
- * signed-in user as the one who opened it; the claim as it now is goes on.
+ * signed-in user as the one who opened it; the claim as it now is goes on. Refused too when its note is empty
+ * and its due is above the sheet's note threshold in force on its date.
  */
 public class OpenClaim {
     public Claim apply(@Val Claim claim, ClaimRepository repository, SheetRepository sheets,
-            SettingsRepository settings, PeriodRepository periods, HttpServletRequest request)
-            throws InvalidClaimStatusException {
+            SettingsRepository settings, PeriodRepository periods, PersonRepository people, RateRepository rates,
+            HttpServletRequest request) throws InvalidClaimStatusException {
+        NoteCheck.check(claim, repository, people, rates, settings, sheets);
         return open(claim, repository, AuditLine.user(request), sheets, settings, periods);
     }
 

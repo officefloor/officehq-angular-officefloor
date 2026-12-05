@@ -9,6 +9,7 @@ import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rollup.Figures;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.setting.SettingsRepository;
@@ -19,13 +20,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * Opens each selected claim in list order (people in the order they were added, newest claim first within a
  * person), exactly as opening it alone would — numbering it and auditing CLAIM_OPENED then what it moved
- * (ROLLUP, TOTALS). A selected claim that cannot be opened (not on the sheet, dated in a closed period, or a
- * status that does not allow it) is left as it is and counted as refused.
+ * (ROLLUP, TOTALS). A selected claim that cannot be opened (not on the sheet, dated in a closed period, a
+ * status that does not allow it, or an empty note with its due above the note threshold) is left as it is and counted as refused.
  */
 public class OpenSelectedClaims {
     public BulkOpenResponse open(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
             ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup,
-            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings, ClaimLog log) {
+            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings, ClaimLog log,
+            RateRepository rates) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         Set<Long> selected = new HashSet<>();
@@ -50,6 +52,7 @@ public class OpenSelectedClaims {
                 try {
                     ClosedPeriodGuard.check(sheet, c.date(), periods);
                     Figures before = rollup.figures(sheet);
+                    NoteCheck.check(c, claims, people, rates, settings, sheets);
                     Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
                     log.record(now, user);
                     ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);

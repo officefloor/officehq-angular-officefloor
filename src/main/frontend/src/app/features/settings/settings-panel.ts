@@ -13,6 +13,7 @@ import {
   PERMISSION_PATTERN,
   POLICY_DATE_PATTERN,
   PROOF_THRESHOLD_PATTERN,
+  NOTE_THRESHOLD_PATTERN,
   ROLES,
   Settings,
   TERMS_PATTERN,
@@ -85,6 +86,13 @@ import {
         Proof threshold:
         <span data-testid="setting-proof-threshold-current">{{ settings.current().proofThreshold ?? '' }}</span>
         @if (!settings.current().proofThreshold) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
+        Note threshold:
+        <span data-testid="setting-note-threshold-current">{{ settings.current().noteThreshold ?? '' }}</span>
+        @if (!settings.current().noteThreshold) {
           <span>(none)</span>
         }
       </p>
@@ -254,6 +262,25 @@ import {
           [value]="proofThresholdFrom()"
           (input)="proofThresholdFrom.set(value($event)); proofThresholdTouched.set(true); settingsError.set('')"
         />
+        <label for="setting-note-threshold"
+          >Note threshold (a claim whose due is above it cannot be opened with an empty note; blank: none)</label
+        >
+        <input
+          id="setting-note-threshold"
+          inputmode="decimal"
+          data-testid="setting-note-threshold"
+          [value]="noteThreshold()"
+          (input)="noteThreshold.set(value($event)); noteThresholdTouched.set(true); settingsError.set('')"
+          (focus)="noteThresholdTouched.set(true)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          type="date"
+          data-testid="setting-note-threshold-from"
+          [value]="noteThresholdFrom()"
+          (input)="noteThresholdFrom.set(value($event)); noteThresholdTouched.set(true); settingsError.set('')"
+        />
         @for (a of actions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated: clerk, steward; blank: the standing rule)</label>
           <input
@@ -376,6 +403,10 @@ export class SettingsPanel {
   /** The proof threshold was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly proofThresholdTouched = signal(false);
   protected readonly proofThresholdFrom = signal('');
+  protected readonly noteThreshold = signal('');
+  /** The note threshold was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly noteThresholdTouched = signal(false);
+  protected readonly noteThresholdFrom = signal('');
   /** The from-date typed for each dated setting (blank: the sheet's today); typing one saves its setting. */
   protected readonly limitFrom = signal('');
   protected readonly floorFrom = signal('');
@@ -453,6 +484,8 @@ export class SettingsPanel {
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
     const saveProofThreshold = this.proofThresholdTouched();
+    const noteThreshold = this.noteThreshold().trim();
+    const saveNoteThreshold = this.noteThresholdTouched();
     const perms = Object.entries(this.perms()).map(([a, v]) => [a, v.trim()] as const);
     const saveLimit =
       this.limitTouched() ||
@@ -465,7 +498,8 @@ export class SettingsPanel {
         !savePeriodNumberingFrom &&
         !saveGraceDays &&
         !saveCap &&
-        !saveProofThreshold));
+        !saveProofThreshold &&
+        !saveNoteThreshold));
     const froms = {
       limit: this.limitFrom().trim(),
       floor: this.floorFrom().trim(),
@@ -473,6 +507,7 @@ export class SettingsPanel {
       latePct: this.latePctFrom().trim(),
       cap: this.capFrom().trim(),
       proofThreshold: this.proofThresholdFrom().trim(),
+      noteThreshold: this.noteThresholdFrom().trim(),
     };
     const gradeFroms = this.gradeTermsFrom();
     const fromsSaved = [
@@ -482,6 +517,7 @@ export class SettingsPanel {
       saveLatePct ? froms.latePct : '',
       saveCap ? froms.cap : '',
       saveProofThreshold ? froms.proofThreshold : '',
+      saveNoteThreshold ? froms.noteThreshold : '',
       ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
     ];
     if (fromsSaved.some((f) => !POLICY_DATE_PATTERN.test(f) || (f !== '' && Number.isNaN(Date.parse(f))))) {
@@ -526,6 +562,10 @@ export class SettingsPanel {
     }
     if (saveProofThreshold && !PROOF_THRESHOLD_PATTERN.test(proofThreshold)) {
       this.settingsError.set('The proof threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
+      return;
+    }
+    if (saveNoteThreshold && !NOTE_THRESHOLD_PATTERN.test(noteThreshold)) {
+      this.settingsError.set('The note threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
     if (perms.some(([, v]) => !PERMISSION_PATTERN.test(v))) {
@@ -588,6 +628,11 @@ export class SettingsPanel {
         await this.settings.setProofThreshold(sheet.id, user, proofThreshold, froms.proofThreshold);
         this.proofThresholdFrom.set('');
         this.proofThresholdTouched.set(false);
+      }
+      if (saveNoteThreshold) {
+        await this.settings.setNoteThreshold(sheet.id, user, noteThreshold, froms.noteThreshold);
+        this.noteThresholdFrom.set('');
+        this.noteThresholdTouched.set(false);
       }
       for (const [a, v] of perms) {
         await this.settings.setPermission(sheet.id, user, a, v);

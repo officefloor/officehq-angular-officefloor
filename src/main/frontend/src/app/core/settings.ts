@@ -27,12 +27,14 @@ export interface SheetSettings {
   /** The cap with two decimals: a person's due-total is at most it; "" for none. */
   cap: string;
   /**
-   * Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap), oldest
+   * Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold, note-threshold), oldest
    * from-date first. The figures above are the ones in force on the sheet's today.
    */
   dated?: Record<string, DatedValue[]>;
   /** The proof threshold with two decimals: a claim whose due is above it needs a proof to be settled; "" for none. */
   proofThreshold?: string;
+  /** The note threshold with two decimals: a claim whose due is above it cannot be opened with an empty note; "" for none. */
+  noteThreshold?: string;
   /**
    * The permission matrix as set: by action, the roles that may take it, comma separated. An action left out is
    * blank and keeps the standing rule (see DEFAULT_PERMISSIONS).
@@ -76,7 +78,7 @@ export interface DatedValue {
 }
 
 /** The keys of the settings that carry a figure, each recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
 
 /** The roles a user name can have. */
 export const ROLES = ['clerk', 'steward', 'viewer'] as const;
@@ -114,6 +116,7 @@ const EMPTY: SheetSettings = {
   cap: '',
   dated: {},
   proofThreshold: '',
+  noteThreshold: '',
   permissions: {},
   graceDays: '',
   delegations: [],
@@ -124,6 +127,9 @@ export const CAP_PATTERN = LIMIT_PATTERN;
 
 /** The proof threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const PROOF_THRESHOLD_PATTERN = LIMIT_PATTERN;
+
+/** The note threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
+export const NOTE_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** Grace days: a whole number of days, 0 or more, or blank (off). */
 export const GRACE_DAYS_PATTERN = /^(\d{1,5})?$/;
@@ -317,6 +323,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/proof-threshold`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the note threshold ("" none); rejects (and changes nothing) when refused. */
+  async setNoteThreshold(sheetId: string, user: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/note-threshold`,
           { value, from },
           { headers: headers(user) },
         ),
