@@ -12,8 +12,10 @@ public class RecordPersonEdited {
             HttpServletRequest request, Audit audit) {
         String terms = java.util.Objects.equals(person.terms(), before.terms()) ? null
                 : "terms=" + (person.terms() == null ? "" : person.terms());
+        String contact = java.util.Objects.equals(person.contact(), before.contact()) ? null
+                : "contact=" + (person.contact() == null ? "" : person.contact());
         audit.record(AuditLine.of("PERSON_EDITED", person.sheetId(), AuditLine.user(request),
-                "name=" + person.name(), "grade=" + person.grade(), terms));
+                "name=" + person.name(), "grade=" + person.grade(), terms, contact));
         return person;
     }
 }

@@ -19,6 +19,10 @@ public class ApplyPerson {
             throw conflict();
         }
         DuplicatePersonNameCheck.check(repository, person.sheetId(), request.name(), person.id());
+        boolean contactGiven = request.contact() != null;
+        if (contactGiven) {
+            DuplicatePersonNameCheck.checkContact(repository, person.sheetId(), request.contactValue(), person.id());
+        }
         if (!repository.update(person.id(), expected, request.name())) {
             throw conflict();
         }
@@ -29,6 +33,9 @@ public class ApplyPerson {
         }
         if (!java.util.Objects.equals(request.termsDays(), person.terms())) {
             repository.setTerms(person.id(), request.termsDays());
+        }
+        if (contactGiven && !java.util.Objects.equals(request.contactValue(), person.contact())) {
+            repository.setContact(person.id(), request.contactValue());
         }
         return repository.find(person.sheetId(), person.id());
     }

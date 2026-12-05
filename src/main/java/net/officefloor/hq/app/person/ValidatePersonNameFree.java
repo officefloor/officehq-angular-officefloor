@@ -8,5 +8,6 @@ public class ValidatePersonNameFree {
     public void validate(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
             throws InvalidPersonException {
         DuplicatePersonNameCheck.check(repository, sheet.id(), request.name(), null);
+        DuplicatePersonNameCheck.checkContact(repository, sheet.id(), request.contactValue(), null);
     }
 }

@@ -83,6 +83,15 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
           (input)="terms.set(value($event)); error.set('')"
         />
         <span id="person-terms-hint">Blank: none of their own</span>
+        <label for="person-contact">Contact</label>
+        <input
+          id="person-contact"
+          data-testid="person-form-contact"
+          aria-describedby="person-contact-hint"
+          [value]="contact()"
+          (input)="contact.set(value($event)); error.set('')"
+        />
+        <span id="person-contact-hint">Blank: none; must not be another person's on this sheet</span>
         <button type="submit" data-testid="person-form-submit" [attr.aria-busy]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -217,6 +226,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms }}</span>
+            — contact <span data-testid="person-contact">{{ p.contact }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -389,6 +399,8 @@ export class PeoplePanel {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days; blank means none of their own. */
   protected readonly terms = signal('');
+  /** The person's contact; blank means none. */
+  protected readonly contact = signal('');
   protected readonly today = computed(() => this.session.sheet()?.today ?? '');
   protected readonly editing = signal<string | null>(null);
   /** The version of the person the editor loaded; a save over a newer one is refused. */
@@ -859,6 +871,7 @@ export class PeoplePanel {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
+    this.contact.set(p.contact ?? '');
     this.error.set('');
   }
 
@@ -868,6 +881,7 @@ export class PeoplePanel {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set('');
   }
 
@@ -882,8 +896,8 @@ export class PeoplePanel {
       return;
     }
     const fields = this.editing()
-      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() }
-      : { name: this.name(), grade: this.grade(), terms: this.terms().trim() };
+      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() }
+      : { name: this.name(), grade: this.grade(), terms: this.terms().trim(), contact: this.contact().trim() };
     const user = this.session.user() ?? '';
     const id = this.editing();
     this.busy.set(true);
@@ -914,6 +928,7 @@ export class PeoplePanel {
         this.name.set(current.name);
         this.grade.set(this.gradeToday(current));
         this.terms.set(current.terms ?? '');
+        this.contact.set(current.contact ?? '');
       }
     } catch {
       // the error below still tells the user the save was refused

@@ -11,4 +11,12 @@ final class DuplicatePersonNameCheck {
             throw new InvalidPersonException("The name \"" + name.trim() + "\" is already in use on this sheet.");
         }
     }
+
+    /** Refuses a contact (when given) already used by another person on the sheet. */
+    static void checkContact(PersonRepository repository, String sheetId, String contact, Long exceptId)
+            throws InvalidPersonException {
+        if (contact != null && repository.contactInUse(sheetId, contact, exceptId)) {
+            throw new InvalidPersonException("The contact \"" + contact + "\" is already in use on this sheet.");
+        }
+    }
 }

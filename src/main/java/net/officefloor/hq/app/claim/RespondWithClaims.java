@@ -24,7 +24,7 @@ public class RespondWithClaims {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Map<Long, List<String>> said = comments.linesBySheet(sheet, asOf);
             response.send(then.claims().stream()
-                    .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null, null,
+                    .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null, then.voidReason(c.id()),
                             said.getOrDefault(c.id(), List.of())))
                     .toList());
             return;

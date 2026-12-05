@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, name, grade, version, terms, statement_count, stated_total_cents, statement_date, retired_from,"
+            "id, sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
                     + " WHERE pp.person_id = person.id) AS patron_ids,"
                     + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
@@ -39,7 +39,7 @@ public class PersonRepository {
                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
-                rs.getObject("terms", Integer.class));
+                rs.getObject("terms", Integer.class), rs.getString("contact"));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -112,15 +112,21 @@ public class PersonRepository {
 
     /** Adds a person to the sheet. */
     public Person insert(String sheetId, String name, String grade, Integer terms) {
+        return insert(sheetId, name, grade, terms, null);
+    }
+
+    /** Adds a person to the sheet with a contact (null: none). */
+    public Person insert(String sheetId, String name, String grade, Integer terms, String contact) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             ps.setObject(4, terms, java.sql.Types.INTEGER);
+            ps.setString(5, contact);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -135,6 +141,22 @@ public class PersonRepository {
     public boolean update(long id, long version, String name) {
         return jdbc.update("UPDATE person SET name = ?, version = version + 1"
                 + " WHERE id = ? AND version = ?", name, id, version) == 1;
+    }
+
+    /**
+     * Whether another person on the sheet already has this contact; {@code exceptId} (when given) is the
+     * person being edited, who does not count.
+     */
+    public boolean contactInUse(String sheetId, String contact, Long exceptId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
+                Integer.class, sheetId, contact, exceptId == null ? -1L : exceptId);
+        return count != null && count > 0;
+    }
+
+    /** Sets the person's contact (null: none). */
+    public void setContact(long id, String contact) {
+        jdbc.update("UPDATE person SET contact = ? WHERE id = ?", contact, id);
     }
 
     /** Sets the person's own terms in days (null: none). */
