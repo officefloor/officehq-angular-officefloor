@@ -9,40 +9,47 @@ import java.time.LocalDate;
  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
  * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date), and
- * the date it is deferred until (null when it was never deferred), and how many proofs it has.
+ * the date it is deferred until (null when it was never deferred), and how many proofs it has, and
+ * the number of the claim it was split from (null when it was not split from one).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
-        String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs) {
+        String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
+        String splitFrom) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The same claim opened by another user (null for none). */
     public Claim withOpenedBy(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The same claim moved to another person, no longer bound to any statement figure. */
     public Claim withPerson(long next) {
-        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The same claim with another proofs count. */
     public Claim withProofs(int next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom);
+    }
+
+    /** The same claim with another amount, no longer bound to any statement figure. */
+    public Claim withAmountUnbound(long next) {
+        return new Claim(id, sheetId, personId, next, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
@@ -82,7 +89,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /** The same claim deferred until another date. */
     public Claim withDeferredUntil(LocalDate next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom);
     }
 
     /** Whether the claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before today. */

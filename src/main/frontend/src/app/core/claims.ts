@@ -33,6 +33,8 @@ export interface Claim {
   deferredUntil: string;
   /** How many proofs the claim has: one above the proof threshold needs one to be settled or approved. */
   proofs: number;
+  /** The number of the claim it was split from; "" when it was not split from one. */
+  splitFrom: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -365,6 +367,21 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/reassign`,
         { personId },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
+   * Splits an amount off an OPEN claim into a new OPEN claim; rejects (and changes nothing) when refused. Re-reads
+   * the claims so the original's new amount and the new claim (newest first) show.
+   */
+  async split(sheetId: string, user: string, id: string, amount: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/split`,
+        { amount },
         { headers: headers(user) },
       ),
     );

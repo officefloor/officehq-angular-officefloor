@@ -9,11 +9,12 @@ import java.util.List;
  * figure bound then ("" when none, "n/a" when it had none), and the number a correction corrects ("" for
  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
- * and how many proofs it has.
+ * and how many proofs it has, and the number of the claim it was split from ("" when none).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
-        String corrects, String dueBy, List<String> log, String deferredUntil, int proofs) {
+        String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
+        String splitFrom) {
     public static ClaimResponse from(Claim c) {
         return from(c, List.of());
     }
@@ -28,6 +29,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
                 !c.stated() ? "" : c.statedDueCents() == null ? "n/a" : Claim.money(c.statedDueCents()),
                 c.corrects() == null ? "" : c.corrects(), c.dueBy().toString(), log,
-                c.deferredUntil() == null ? "" : c.deferredUntil().toString(), c.proofs());
+                c.deferredUntil() == null ? "" : c.deferredUntil().toString(), c.proofs(),
+                c.splitFrom() == null ? "" : c.splitFrom());
     }
 }

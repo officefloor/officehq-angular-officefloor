@@ -76,6 +76,7 @@ import { Settings } from '../../core/settings';
           @if (c.deferredUntil) {<span> until </span>}<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+          @if (c.splitFrom) {<span> split from #</span>}<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           <button type="button" data-testid="claim-proof" (click)="addProof(c)"
             [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
@@ -99,6 +100,16 @@ import { Settings } from '../../core/settings';
           />
           <button type="button" data-testid="claim-defer" (click)="defer(c)"
             [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+          <label [for]="'claim-split-amount-' + c.id">Split off</label>
+          <input
+            [id]="'claim-split-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-split-amount"
+            [value]="splitAmount()[c.id] ?? ''"
+            (input)="setSplitAmount(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-split" (click)="split(c)"
+            [attr.aria-label]="'Split an amount off claim of ' + c.amount + ' on ' + c.date">Split</button>
           <label [for]="'claim-reject-reason-' + c.id">Reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -175,6 +186,8 @@ export class PersonClaims {
   protected readonly rowError = signal<Record<string, string>>({});
   /** The date typed to defer a claim until, by claim id. */
   protected readonly deferDate = signal<Record<string, string>>({});
+  /** The amount typed to split off a claim, by claim id. */
+  protected readonly splitAmount = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
 
@@ -253,6 +266,34 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'A proof could not be added to the claim.');
+    }
+  }
+
+  protected setSplitAmount(id: string, amount: string): void {
+    this.splitAmount.update((m) => ({ ...m, [id]: amount }));
+    this.setRowError(id, '');
+  }
+
+  /** Splits the amount typed for it off a claim; a refusal shows the error on its row. */
+  protected async split(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const amount = (this.splitAmount()[c.id] ?? '').trim();
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) {
+      this.setRowError(c.id, 'The amount to split off must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.store.split(sheet.id, this.session.user() ?? '', c.id, amount);
+      this.splitAmount.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be split.');
     }
   }
 

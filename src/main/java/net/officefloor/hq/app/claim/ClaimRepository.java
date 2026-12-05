@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from";
 
     private final JdbcTemplate jdbc;
 
@@ -30,7 +30,8 @@ public class ClaimRepository {
                 rs.getObject("settled_due_cents", Long.class),
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
-                rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"));
+                rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
+                rs.getString("split_from"));
     }
 
     /** The sheet's claims, newest first. */
@@ -65,7 +66,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */
@@ -142,6 +143,21 @@ public class ClaimRepository {
     public List<Claim> listForPerson(String sheetId, long personId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC",
                 ClaimRepository::map, sheetId, personId);
+    }
+
+    /**
+     * Takes {@code partCents} off an OPEN claim (still at the amount it was), unbinding it from any statement
+     * figure; false (and nothing changed) when it changed meanwhile.
+     */
+    public boolean splitOff(Claim claim, long partCents) {
+        return jdbc.update("UPDATE claim SET amount_cents = amount_cents - ?, stated = FALSE, stated_due_cents = NULL"
+                + " WHERE id = ? AND status = ? AND amount_cents = ?",
+                partCents, claim.id(), ClaimStatus.OPEN.name(), claim.amountCents()) == 1;
+    }
+
+    /** Records the number of the claim a claim was split from. */
+    public void setSplitFrom(long id, String number) {
+        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ?", number, id);
     }
 
     /** Binds a claim to the figure it has at a statement (null: none), or unbinds it (stated false). */
