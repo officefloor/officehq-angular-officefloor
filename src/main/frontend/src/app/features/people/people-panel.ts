@@ -180,6 +180,10 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            @let aged = figures.agedByPerson().get(p.id);
+            — aged 0–30 <span data-testid="person-aged-0-30">{{ money(aged?.upTo30 ?? 0) }}</span>
+            — 31–60 <span data-testid="person-aged-31-60">{{ money(aged?.upTo60 ?? 0) }}</span>
+            — 61+ <span data-testid="person-aged-61">{{ money(aged?.over60 ?? 0) }}</span>
             @for (period of periods.sorted(); track period.id) {
               — {{ period.name }}
               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{

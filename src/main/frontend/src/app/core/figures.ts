@@ -58,6 +58,35 @@ export class Figures {
   });
 
   /**
+   * Each person's due in cents split by age, by person id: their counted OPEN and PENDING claims' figures (late
+   * charge on top; a claim with no figure adds nothing) by the claim's age on the sheet's today — the days from its
+   * date: 0 to 30 days (a claim dated after today included), 31 to 60, and 61 or more. Not capped.
+   */
+  readonly agedByPerson = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const todayMs = Date.parse(today + 'T00:00:00Z');
+    const out = new Map<string, { upTo30: number; upTo60: number; over60: number }>();
+    for (const p of this.people.list()) {
+      const aged = { upTo30: 0, upTo60: 0, over60: 0 };
+      for (const c of counted.get(p.id) ?? []) {
+        if (!isOpen(c)) continue;
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const due =
+          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+        const age = today ? Math.round((todayMs - Date.parse(c.date + 'T00:00:00Z')) / 86_400_000) : 0;
+        if (age <= 30) aged.upTo30 += due;
+        else if (age <= 60) aged.upTo60 += due;
+        else aged.over60 += due;
+      }
+      out.set(p.id, aged);
+    }
+    return out;
+  });
+
+  /**
    * The sheet's overdue count and overdue-total in cents: everyone's added up, the total leaving out the single
    * highest and lowest person's when three or more people (see trimmedSum).
    */
