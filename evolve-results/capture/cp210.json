@@ -1,0 +1,64 @@
+{
+  "checkpoint": 210,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp210_score-bands",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "116a758c478f844662702b2af1d2061700acabbf",
+  "reset_sha": "",
+  "preagent_sha": "0803538c60710eaf50be7fcc8806115f0ae78e98",
+  "prev_sha": "0803538c60710eaf50be7fcc8806115f0ae78e98",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9131628000000003,
+    "input_tokens": 50,
+    "output_tokens": 10786,
+    "cache_read_tokens": 1201414,
+    "cache_creation_tokens": 57120,
+    "num_turns": 25,
+    "duration_ms": 657122,
+    "duration_api_ms": 96954,
+    "model": "claude-opus-5-5",
+    "session_id": "48c16f3f-9f19-4a09-8c9c-614b8dcbb45e",
+    "stop_reason": "success",
+    "result_text": "I added the two score thresholds and the per-person band. All 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Settings:** the settings form has new `score-mid` and `score-high` inputs, and each shows its current value (`setting-score-mid-current`, `setting-score-high-current`). Each takes a whole number, which can be negative, or blank. Anything else is refused with `settings-error` and nothing is saved. Each save writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=score-mid value=\u2026` (or `key=score-high`) to the audit file.\n- **Band:** each person row now has a `person-band` next to the existing score. It shows HIGH when the score is at or above the high threshold, MID when at or above the mid one, and LOW otherwise. It is empty while either threshold is blank.\n\n**Where it lives**\n- **Stored data:** migration `V107__score_thresholds.sql` adds two nullable whole-number columns, `score_mid` and `score_high`, to the sheet table. They aren't dated.\n- **Server:** two new endpoints, `PUT /api/sheets/{id}/settings/score-mid` and `score-high`, built the same way as the review-SLA setting (validate, load sheet, save, audit, respond). The thresholds are added to the settings response.\n- **Front end:** the settings service, settings panel and people panel.\n\n**Two things I changed beyond the request**\n- **As-of view:** the first test run failed because the as-of date view returned these undated settings as blank, so the band disappeared. Like the other undated settings (proof kinds, default grade), the thresholds now show the sheet's own values in that view.\n- **Cloning:** a cloned sheet now copies both thresholds along with its other undated settings.\n\nOne thing to check: a threshold's value is not checked against the other one, so the mid threshold can be set above the high one. If that happens, a score that is at or above high shows HIGH, one below high but at or above mid shows MID, and the rest show LOW.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9131628000000003,
+        "num_turns": 25,
+        "duration_ms": 657122,
+        "duration_api_ms": 96954,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp210.agent.jsonl",
+  "agent_diff_file": "cp210.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
