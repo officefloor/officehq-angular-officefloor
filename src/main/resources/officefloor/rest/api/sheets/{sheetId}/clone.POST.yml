@@ -1,0 +1,21 @@
+# A steward clones the sheet to another id that was never used (SHEET_CLONE_MADE to= here; SHEET_CLONED from= on
+# the clone, then its rollup lines for every person and its totals). Refused (403, nothing written) for anyone
+# else or an id already used. Validate first so a bad body is refused before anything is loaded.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClone
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: clone
+clone:
+  class: net.officefloor.hq.app.sheet.CloneSheet
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.sheet.RecordSheetCloned
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheetCloned
+  govern: [ transaction ]

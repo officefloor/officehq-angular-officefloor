@@ -53,6 +53,17 @@ import { SummaryPanel } from '../summary/summary-panel';
           Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
         </p>
+        <form (submit)="cloneSheet($event)">
+          <label for="sheet-clone-to">Clone this sheet to (an unused sheet id)</label>
+          <input
+            id="sheet-clone-to"
+            data-testid="sheet-clone-to"
+            [value]="cloneTo()"
+            (input)="cloneTo.set(value($event)); error.set('')"
+          />
+          <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+          <p>Last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong></p>
+        </form>
         <p>
           Parent sheet <strong data-testid="sheet-parent">{{ settings.current().parent ?? '' }}</strong>
         </p>
@@ -114,6 +125,9 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal('');
+  protected readonly cloneTo = signal('');
+  /** The id of the last clone this screen made ("" while a clone is being made). */
+  protected readonly clonedTo = signal('');
 
   /** The server's own refusal text, when it sent one. */
   private reason(err: unknown): string {
@@ -179,6 +193,25 @@ export class Home {
       await this.session.setAsOf(date);
     } catch (err) {
       this.asOfError.set(this.reason(err) || (err instanceof Error ? err.message : 'The sheet could not be shown as of that date.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async cloneSheet(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    this.clonedTo.set('');
+    if (!this.cloneTo().trim()) {
+      this.error.set('Enter the id of the sheet to clone to.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      this.clonedTo.set(await this.session.cloneSheet(this.cloneTo()));
+    } catch (err) {
+      this.error.set(this.reason(err) || 'The sheet could not be cloned.');
     } finally {
       this.busy.set(false);
     }

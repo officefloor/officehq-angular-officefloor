@@ -141,6 +141,24 @@ export class Session {
   }
 
   /**
+   * Clones the active sheet to another id, which must never have been used; gives back the clone's id. Rejects
+   * (and changes nothing) for anyone but a steward, or an id already used.
+   */
+  async cloneSheet(toSheetId: string): Promise<string> {
+    const current = this.sheet();
+    if (!current) return '';
+    const headers = new HttpHeaders({ 'X-User': this.user() ?? '' });
+    const made = await firstValueFrom(
+      this.http.post<{ fromSheetId: string; toSheetId: string }>(
+        `/api/sheets/${encodeURIComponent(current.id)}/clone`,
+        { toSheetId: toSheetId.trim() },
+        { headers },
+      ),
+    );
+    return made.toSheetId;
+  }
+
+  /**
    * Shows the active sheet as of a date (yyyy-mm-dd; "" clears it, showing the sheet as it is now): re-reads
    * it as it stood at the end of that date. Rejects (and changes nothing) when the date is not a date.
    */
