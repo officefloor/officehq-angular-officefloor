@@ -1,0 +1,167 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index fa7425376..0e865696e 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -25,7 +25,7 @@ export interface Claim {
+   statedDue: string;
+   /** For a correction (a negative amount), the number of the SETTLED claim it corrects; "" otherwise. */
+   corrects: string;
+-  /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms of its person's grade then). */
++  /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms in force on the day it was created). */
+   dueBy: string;
+   /** Its status log, oldest first: `<STATUS> by <user> on <date> due=<due>`, one line per status it has had. */
+   log: string[];
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index b83551ec2..54cfc86b9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -57,7 +57,7 @@ public class AddPastedClaims {
+         ValidClaim valid = line.claim();
+         Person person = line.person();
+         LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
+-        int terms = person.termsOn(settings, date);
++        int terms = person.termsForNewClaim(settings);
+         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+                 valid.corrects(), dueBy, terms);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index ceb0d105b..d9f98d667 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -7,15 +7,15 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Adds the claim to the person (a blank date is the sheet's entry date, else its today), due by its date plus the terms of the
+- * person's grade in force on that date (the sheet's terms when the grade has none), fixed for good, with its reference and tags; the stored
++ * Adds the claim to the person (a blank date is the sheet's entry date, else its today), due by its date plus the terms in
++ * force on the day it is created (the sheet's today): the person's own, else their grade's that day, else the sheet's, fixed for good, with its reference and tags; the stored
+  * claim goes to the next step.
+  */
+ public class BuildClaim {
+     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
+             SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+-        int terms = person.termsOn(settings, date);
++        int terms = person.termsForNewClaim(settings);
+         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Claim claim = repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
+                 request.corrects(), dueBy, terms);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+index 5e1d8dd28..8dfc886ec 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+@@ -97,7 +97,7 @@ public class CheckClaimPaste {
+             try {
+                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
+                 ClosedPeriodGuard.check(sheet.id(), draft != null ? draft.dueBy()
+-                        : holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
++                        : holidays.dueBy(sheet.id(), date, person.termsForNewClaim(settings)), periods);
+             } catch (ClaimInClosedPeriodException e) {
+                 throw new ClaimInClosedPeriodException(at + e.getMessage());
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+index f3cd67de9..887bc022a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+@@ -15,6 +15,6 @@ public class CheckNewClaimPeriod {
+     public void check(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, PeriodRepository periods,
+             SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+-        ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
++        ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsForNewClaim(settings)), periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 3a90f5e38..615a3ad13 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -8,7 +8,7 @@ import java.time.LocalDate;
+  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
+  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
+  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
+- * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date, in
++ * its due-by, fixed when it was created (its date plus the terms in force on the day it was created — the sheet's today then — in
+  * business days) and fixed again with those terms whenever a holiday is added on or before it (unless SETTLED or VOID), and
+  * the date it is deferred until (null when it was never deferred), and how many proofs it has, and
+  * the number of the claim it was split from (null when it was not split from one), and whether it was added
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PlannedClaim.java b/src/main/java/net/officefloor/hq/app/claim/PlannedClaim.java
+index c3e40342d..b554a5e60 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PlannedClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PlannedClaim.java
+@@ -21,7 +21,7 @@ public final class PlannedClaim {
+     public static Claim add(String sheetId, Person person, long amountCents, LocalDate date, String user,
+             ClaimRepository repository, SettingsRepository settings, HolidayRepository holidays,
+             PeriodRepository periods, ClaimLog log, PersonRepository people, Audit audit) {
+-        int terms = person.termsOn(settings, date);
++        int terms = person.termsForNewClaim(settings);
+         LocalDate dueBy = holidays.dueBy(sheetId, date, terms);
+         try {
+             ClosedPeriodGuard.check(sheetId, dueBy, periods);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index df7aa0deb..8a19edd00 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -43,7 +43,7 @@ public class SplitClaim {
+         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
+         Person person = people.find(claim.sheetId(), claim.personId());
+         LocalDate date = claim.date();
+-        int terms = person.termsOn(settings, date);
++        int terms = person.termsForNewClaim(settings);
+         LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, terms);
+         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
+                 claim.lateEntry(), terms);
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index e6bd2c80e..000a61513 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -59,7 +59,17 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     }
+ 
+     /**
+-     * The terms in days for a claim of theirs dated {@code date}: their own terms, else those of their grade
++     * The terms in days for a claim of theirs created now: those in force on the sheet's today (the day the claim
++     * is created), whatever the claim's date — their own terms, else those of the grade they have that day, else
++     * the sheet's that day.
++     */
++    public int termsForNewClaim(net.officefloor.hq.app.setting.SettingsRepository settings) {
++        LocalDate today = settings.sheetToday(sheetId);
++        return termsOn(settings, today != null ? today : LocalDate.now());
++    }
++
++    /**
++     * The terms in days in force on {@code date}: their own terms, else those of their grade
+      * in force then, else the sheet's then.
+      */
+     public int termsOn(net.officefloor.hq.app.setting.SettingsRepository settings, LocalDate date) {
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+index 72ad5af53..f740c36cc 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+@@ -20,8 +20,8 @@ public class CheckQuickAddPeriod {
+             PeriodRepository periods, SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+         Person found = people.findByName(sheet.id(), name.name());
+-        int terms = found != null ? found.termsOn(settings, date)
+-                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, date);
++        int terms = found != null ? found.termsForNewClaim(settings)
++                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, sheet.todayDate());
+         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Period closed = periods.closedContaining(sheet.id(), dueBy);
+         if (closed != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 9da119fa3..04b4fe726 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -124,6 +124,11 @@ public class SettingsRepository {
+         return java.util.Arrays.asList(roles.split(",")).contains(role(sheetId, user));
+     }
+ 
++    /** The sheet's today; null when the sheet does not exist yet. */
++    public java.time.LocalDate sheetToday(String sheetId) {
++        return today(sheetId);
++    }
++
+     /** The sheet's today; null when the sheet does not exist yet. */
+     private java.time.LocalDate today(String sheetId) {
+         List<java.time.LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
