@@ -34,7 +34,7 @@ export interface Claim {
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A change of a claim's status, as the server's route names it. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 
 /** Whether a claim is open: OPEN, or PENDING (settled above the clerk limit, awaiting a steward). */
 export function isOpen(c: Claim): boolean {

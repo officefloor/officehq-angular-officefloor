@@ -80,6 +80,8 @@ import { Settings } from '../../core/settings';
             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
           <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+          <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
+            [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
           <label [for]="'claim-reject-reason-' + c.id">Reason</label>
@@ -180,7 +182,7 @@ export class PersonClaims {
   }
 
   /**
-   * Opens, settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
+   * Opens, settles, re-settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
    * allow shows the error on its row.
    */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
