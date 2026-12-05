@@ -1,0 +1,774 @@
+diff --git a/src/main/frontend/src/app/core/pools.ts b/src/main/frontend/src/app/core/pools.ts
+new file mode 100644
+index 000000000..74e0be3e8
+--- /dev/null
++++ b/src/main/frontend/src/app/core/pools.ts
+@@ -0,0 +1,55 @@
++import { HttpClient, HttpHeaders } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** A pool member: a person on the sheet and their share percent (two decimals). */
++export interface PoolMember {
++  personId: string;
++  name: string;
++  share: string;
++}
++
++/** A pool: its name and its members, in the order added. */
++export interface Pool {
++  name: string;
++  members: PoolMember[];
++}
++
++/** The sheet's pools, in the order added. */
++@Injectable({ providedIn: 'root' })
++export class Pools {
++  private readonly http = inject(HttpClient);
++
++  readonly list = signal<Pool[]>([]);
++
++  /** Reads a sheet's pools from the store (without showing them). */
++  fetch(sheetId: string, user: string): Promise<Pool[]> {
++    return firstValueFrom(
++      this.http.get<Pool[]>(`/api/sheets/${encodeURIComponent(sheetId)}/pools`, { headers: headers(user) }),
++    );
++  }
++
++  /** Adds a pool; rejects (and changes nothing) when refused. */
++  async add(sheetId: string, user: string, name: string): Promise<void> {
++    const added = await firstValueFrom(
++      this.http.post<Pool>(`/api/sheets/${encodeURIComponent(sheetId)}/pools`, { name }, { headers: headers(user) }),
++    );
++    this.list.update((l) => [...l.filter((p) => p.name !== added.name), added]);
++  }
++
++  /** Adds a person to a pool with a share; rejects (and changes nothing) when refused. */
++  async addMember(sheetId: string, user: string, pool: string, personId: string, share: string): Promise<void> {
++    const pools = await firstValueFrom(
++      this.http.post<Pool[]>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/pool-members`,
++        { pool, personId, share },
++        { headers: headers(user) },
++      ),
++    );
++    this.list.set(pools);
++  }
++}
++
++function headers(user: string): HttpHeaders {
++  return new HttpHeaders({ 'X-User': user });
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c2604e1db..29f35b6b7 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -6,6 +6,7 @@ import { Claims } from './claims';
+ import { People } from './people';
+ import { Holidays } from './holidays';
+ import { VoidReasons } from './void-reasons';
++import { Pools } from './pools';
+ import { Templates } from './templates';
+ import { Periods } from './periods';
+ import { Rates } from './rates';
+@@ -29,6 +30,7 @@ export class Session {
+   private readonly periods = inject(Periods);
+   private readonly holidays = inject(Holidays);
+   private readonly voidReasons = inject(VoidReasons);
++  private readonly pools = inject(Pools);
+   private readonly templates = inject(Templates);
+   private readonly settings = inject(Settings);
+   private readonly asOf = inject(AsOf);
+@@ -65,6 +67,7 @@ export class Session {
+     this.periods.list.set([]);
+     this.holidays.list.set([]);
+     this.voidReasons.list.set([]);
++    this.pools.list.set([]);
+     this.templates.list.set([]);
+     this.settings.reset();
+   }
+@@ -75,7 +78,7 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
+     );
+-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates] = await Promise.all([
++    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools] = await Promise.all([
+       this.people.fetch(sheet.id, this.user() ?? ''),
+       this.claims.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetch(sheet.id, this.user() ?? ''),
+@@ -85,6 +88,7 @@ export class Session {
+       this.claims.fetchTags(sheet.id, this.user() ?? ''),
+       this.voidReasons.fetch(sheet.id, this.user() ?? ''),
+       this.templates.fetch(sheet.id, this.user() ?? ''),
++      this.pools.fetch(sheet.id, this.user() ?? ''),
+     ]);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+@@ -99,6 +103,7 @@ export class Session {
+     this.holidays.list.set(holidays);
+     this.voidReasons.list.set(voidReasons);
+     this.templates.list.set(templates);
++    this.pools.list.set(pools);
+     this.settings.current.set(settings);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 1f6f5d738..67c0fb344 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -601,6 +601,15 @@ export class PersonClaims {
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+     const user = this.session.user() ?? '';
++    // a viewer (with no steward delegation) is refused at once, as the store would refuse the lock
++    const current = this.settings.current();
++    if (
++      current.roles.some((r) => r.user === user && r.role === 'viewer') &&
++      !(current.delegations ?? []).some((d) => d.user === user)
++    ) {
++      this.setRowError(c.id, 'A viewer cannot change anything on this sheet.');
++      return;
++    }
+     let locked: Claim;
+     try {
+       locked = await this.store.lock(sheet.id, user, c.id);
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 0c4449486..0bab00f9c 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -6,6 +6,7 @@ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
+ import { HolidaysPanel } from '../holidays/holidays-panel';
+ import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
++import { PoolsPanel } from '../pools/pools-panel';
+ import { TemplatesPanel } from '../templates/templates-panel';
+ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+@@ -15,7 +16,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
++  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -77,6 +78,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+         <app-templates-panel />
+         <app-summary-panel />
+         <app-people-panel />
++        <app-pools-panel />
+         <app-audit-viewer />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/pools/pools-panel.ts b/src/main/frontend/src/app/features/pools/pools-panel.ts
+new file mode 100644
+index 000000000..13d697d98
+--- /dev/null
++++ b/src/main/frontend/src/app/features/pools/pools-panel.ts
+@@ -0,0 +1,175 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, computed, inject, signal } from '@angular/core';
++import { People } from '../../core/people';
++import { Pool, Pools } from '../../core/pools';
++import { Session } from '../../core/session';
++
++/** A share percent with at most two decimals, as hundredths; null when it is not one. */
++function cents(share: string): number | null {
++  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(share.trim());
++  if (!m) return null;
++  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
++}
++
++function percent(c: number): string {
++  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
++}
++
++// The sheet's pools: a form that adds one, and each pool's members with their shares, total and whether balanced.
++@Component({
++  selector: 'app-pools-panel',
++  template: `
++    <section aria-labelledby="pools-heading">
++      <h2 id="pools-heading">Pools</h2>
++      <form (submit)="submit($event)">
++        <label for="pool-form-name">Pool name</label>
++        <input
++          id="pool-form-name"
++          data-testid="pool-form-name"
++          [value]="name()"
++          (input)="name.set(value($event)); error.set('')"
++        />
++        <button type="submit" data-testid="pool-form-submit">Add pool</button>
++        @if (error()) {
++          <p role="alert" data-testid="pool-form-error">{{ error() }}</p>
++        }
++      </form>
++      <ul>
++        @for (p of rows(); track p.pool.name) {
++          <li [attr.data-testid]="'pool-row-' + p.pool.name">
++            <strong>{{ p.pool.name }}</strong>
++            — total share <span data-testid="pool-total-share">{{ p.total }}</span>
++            — balanced <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
++            <ul>
++              @for (m of p.pool.members; track m.personId) {
++                <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + m.personId">
++                  <span data-testid="pool-member-name">{{ m.name }}</span>
++                  share <span data-testid="pool-share">{{ m.share }}</span>
++                </li>
++              }
++            </ul>
++            <label [for]="'pool-member-select-' + $index">Member</label>
++            <select
++              [id]="'pool-member-select-' + $index"
++              data-testid="pool-member-select"
++              (change)="setChoice(p.pool.name, 'person', value($event))"
++            >
++              <option value="" [selected]="!choice(p.pool.name).person">Choose a person</option>
++              @for (o of people.list(); track o.id) {
++                <option [value]="o.id" [selected]="choice(p.pool.name).person === o.id">{{ o.name }}</option>
++              }
++            </select>
++            <label [for]="'pool-member-share-' + $index">Share %</label>
++            <input
++              [id]="'pool-member-share-' + $index"
++              data-testid="pool-member-share"
++              inputmode="decimal"
++              [value]="choice(p.pool.name).share"
++              (input)="setChoice(p.pool.name, 'share', value($event))"
++            />
++            <button type="button" data-testid="pool-member-add" (click)="addMember(p.pool.name)">Add member</button>
++            @if (rowErrors()[p.pool.name]; as err) {
++              <p role="alert" data-testid="pool-error">{{ err }}</p>
++            }
++          </li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class PoolsPanel {
++  protected readonly pools = inject(Pools);
++  protected readonly people = inject(People);
++  private readonly session = inject(Session);
++  protected readonly name = signal('');
++  protected readonly error = signal('');
++  protected readonly rowErrors = signal<Record<string, string>>({});
++  private readonly choices = signal<Record<string, { person: string; share: string }>>({});
++  protected readonly busy = signal(false);
++
++  /** Each pool with its total share (a retired member's share counts as 0.00) and whether it totals 100.00. */
++  protected readonly rows = computed(() => {
++    const retired = new Set(this.people.list().filter((p) => p.retired).map((p) => p.id));
++    return this.pools.list().map((pool: Pool) => {
++      const total = pool.members.reduce((s, m) => s + (retired.has(m.personId) ? 0 : (cents(m.share) ?? 0)), 0);
++      return { pool, total: percent(total), balanced: total === 10000 };
++    });
++  });
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected choice(pool: string): { person: string; share: string } {
++    return this.choices()[pool] ?? { person: '', share: '' };
++  }
++
++  protected setChoice(pool: string, field: 'person' | 'share', v: string): void {
++    this.choices.update((c) => ({ ...c, [pool]: { ...this.choice(pool), [field]: v } }));
++    this.setRowError(pool, '');
++  }
++
++  private setRowError(pool: string, msg: string): void {
++    this.rowErrors.update((e) => ({ ...e, [pool]: msg }));
++  }
++
++  private reason(err: unknown): string {
++    return err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const name = this.name().trim();
++    if (!name) {
++      this.error.set('A pool name cannot be blank.');
++      return;
++    }
++    if (this.pools.list().some((p) => p.name === name)) {
++      this.error.set(`"${name}" is already a pool on the sheet.`);
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.pools.add(sheet.id, this.session.user() ?? '', name);
++      this.name.set('');
++    } catch (err) {
++      this.error.set(this.reason(err) || 'The pool could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
++  protected async addMember(pool: string): Promise<void> {
++    if (this.busy()) return;
++    this.setRowError(pool, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const { person, share } = this.choice(pool);
++    if (!person) {
++      this.setRowError(pool, 'Choose a person.');
++      return;
++    }
++    const c = cents(share);
++    if (c === null || c <= 0 || c > 10000) {
++      this.setRowError(pool, 'A share is more than 0.00 and at most 100.00, with at most two decimals.');
++      return;
++    }
++    if (this.pools.list().find((p) => p.name === pool)?.members.some((m) => m.personId === person)) {
++      this.setRowError(pool, 'That person is already in the pool.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.pools.addMember(sheet.id, this.session.user() ?? '', pool, person, share.trim());
++      this.choices.update((ch) => ({ ...ch, [pool]: { person: '', share: '' } }));
++    } catch (err) {
++      this.setRowError(pool, this.reason(err) || 'The member could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/HandleInvalidPool.java b/src/main/java/net/officefloor/hq/app/pool/HandleInvalidPool.java
+new file mode 100644
+index 000000000..649603ddb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/HandleInvalidPool.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.pool;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A refused pool or pool member is a 400. */
++public class HandleInvalidPool {
++    public void handle(@Parameter InvalidPoolException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/InvalidPoolException.java b/src/main/java/net/officefloor/hq/app/pool/InvalidPoolException.java
+new file mode 100644
+index 000000000..a68171448
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/InvalidPoolException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.pool;
++
++/** A pool, or a pool member, that is refused: nothing is written. */
++public class InvalidPoolException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public InvalidPoolException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java b/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java
+new file mode 100644
+index 000000000..c48003464
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.pool;
++
++/** A person to add to a pool, with their share percent (two decimals). */
++public record PoolMemberRequest(String pool, String personId, String share) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+new file mode 100644
+index 000000000..65b2ce078
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -0,0 +1,68 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each sheet's pools and their members, in the order they were added. */
++@Repository
++public class PoolRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public PoolRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's pools with their members, in the order added (none for a sheet never used). */
++    public List<PoolResponse> list(String sheetId) {
++        Map<Long, String> names = new LinkedHashMap<>();
++        Map<Long, List<PoolResponse.Member>> members = new LinkedHashMap<>();
++        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id", rs -> {
++            names.put(rs.getLong("id"), rs.getString("name"));
++            members.put(rs.getLong("id"), new ArrayList<>());
++        }, sheetId);
++        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share_cents FROM pool_member m"
++                + " JOIN pool o ON o.id = m.pool_id JOIN person p ON p.id = m.person_id"
++                + " WHERE o.sheet_id = ? ORDER BY m.id", rs -> {
++                    List<PoolResponse.Member> list = members.get(rs.getLong("pool_id"));
++                    if (list != null) list.add(new PoolResponse.Member(String.valueOf(rs.getLong("person_id")),
++                            rs.getString("name"), PoolResponse.percent(rs.getInt("share_cents"))));
++                }, sheetId);
++        List<PoolResponse> out = new ArrayList<>();
++        names.forEach((id, name) -> out.add(new PoolResponse(name, members.get(id))));
++        return out;
++    }
++
++    /** Adds the pool; false (writing nothing) when the sheet already has one by that name. */
++    public boolean add(String sheetId, String name) {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
++                Integer.class, sheetId, name);
++        if (found != null && found > 0) return false;
++        jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
++        return true;
++    }
++
++    /** Adds the member and answers the person's name; refuses an unknown pool or person, or one already in it. */
++    public String addMember(String sheetId, ValidPoolMember member) throws InvalidPoolException {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        List<Long> pool = jdbc.queryForList("SELECT id FROM pool WHERE sheet_id = ? AND name = ?", Long.class,
++                sheetId, member.pool());
++        if (pool.isEmpty()) throw new InvalidPoolException("There is no pool \"" + member.pool() + "\" on the sheet.");
++        List<String> person = jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ? AND id = ?",
++                String.class, sheetId, member.personId());
++        if (person.isEmpty()) throw new InvalidPoolException("Choose a person on the sheet.");
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE pool_id = ? AND person_id = ?",
++                Integer.class, pool.get(0), member.personId());
++        if (found != null && found > 0) {
++            throw new InvalidPoolException(person.get(0) + " is already in the pool \"" + member.pool() + "\".");
++        }
++        jdbc.update("INSERT INTO pool_member (pool_id, person_id, share_cents) VALUES (?, ?, ?)", pool.get(0),
++                member.personId(), member.shareCents());
++        return person.get(0);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRequest.java b/src/main/java/net/officefloor/hq/app/pool/PoolRequest.java
+new file mode 100644
+index 000000000..99ed1908d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.pool;
++
++/** A pool to add to the sheet. */
++public record PoolRequest(String name) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+new file mode 100644
+index 000000000..0701999f4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.List;
++
++/** A pool and its members, in the order they were added. */
++public record PoolResponse(String name, List<Member> members) {
++
++    /** A member: the person, and their share percent written with two decimals. */
++    public record Member(String personId, String name, String share) {
++    }
++
++    public static String percent(int cents) {
++        return (cents / 100) + "." + String.format("%02d", cents % 100);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RecordPoolAdded.java b/src/main/java/net/officefloor/hq/app/pool/RecordPoolAdded.java
+new file mode 100644
+index 000000000..d52c7efb6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/RecordPoolAdded.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.pool;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the pool just added (POOL_ADDED). */
++public class RecordPoolAdded {
++    public ValidPool record(@Parameter ValidPool pool, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("POOL_ADDED", sheet.id(), AuditLine.user(request), "name=" + pool.name()));
++        return pool;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolCreated.java b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolCreated.java
+new file mode 100644
+index 000000000..add851126
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolCreated.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.List;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Responds 201 with the pool just added (no members yet). */
++public class RespondWithPoolCreated {
++    public void respond(@Parameter ValidPool pool, ObjectResponse<ResponseEntity<PoolResponse>> response) {
++        response.send(new ResponseEntity<>(new PoolResponse(pool.name(), List.of()), HttpStatus.CREATED));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java b/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java
+new file mode 100644
+index 000000000..795719270
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the sheet's pools and their members, in the order added (none for a sheet never used). */
++public class RespondWithPools {
++    public void respond(@PathVariable("sheetId") String sheetId, PoolRepository repository,
++            ObjectResponse<List<PoolResponse>> response) {
++        response.send(repository.list(sheetId.trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/SavePool.java b/src/main/java/net/officefloor/hq/app/pool/SavePool.java
+new file mode 100644
+index 000000000..fb9ee9496
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/SavePool.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.pool;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Adds the pool; refuses (writing nothing) a name the sheet already has. The pool name goes on. */
++public class SavePool {
++    public ValidPool save(@Val ValidPool request, @Val Sheet sheet, PoolRepository repository)
++            throws InvalidPoolException {
++        if (!repository.add(sheet.id(), request.name())) {
++            throw new InvalidPoolException("\"" + request.name() + "\" is already a pool on the sheet.");
++        }
++        return request;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/SavePoolMember.java b/src/main/java/net/officefloor/hq/app/pool/SavePoolMember.java
+new file mode 100644
+index 000000000..01be6cc8c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/SavePoolMember.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.pool;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Adds the member to the pool and audits it (POOL_MEMBER_ADDED); refuses (writing nothing) a person already in it. */
++public class SavePoolMember {
++    public void save(@Val ValidPoolMember member, @Val Sheet sheet, PoolRepository repository,
++            HttpServletRequest request, Audit audit) throws InvalidPoolException {
++        String name = repository.addMember(sheet.id(), member);
++        audit.record(AuditLine.of("POOL_MEMBER_ADDED", sheet.id(), AuditLine.user(request), "pool=" + member.pool(),
++                "name=" + name, "share=" + PoolResponse.percent(member.shareCents())));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidPool.java b/src/main/java/net/officefloor/hq/app/pool/ValidPool.java
+new file mode 100644
+index 000000000..6cb1e81e5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidPool.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.pool;
++
++/** A pool name that has been read and checked: trimmed, not blank. */
++public record ValidPool(String name) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidPoolMember.java b/src/main/java/net/officefloor/hq/app/pool/ValidPoolMember.java
+new file mode 100644
+index 000000000..e794b2e69
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidPoolMember.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.pool;
++
++/** A pool member that has been read and checked: the share in hundredths of a percent, 1..10000. */
++public record ValidPoolMember(String pool, long personId, int shareCents) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java b/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java
+new file mode 100644
+index 000000000..c926de3eb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.pool;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the pool name, trimmed; refuses a blank one. */
++public class ValidatePool {
++    public void validate(@RequestBody(required = false) PoolRequest request, Out<ValidPool> body)
++            throws InvalidPoolException {
++        String t = request == null || request.name() == null ? "" : request.name().trim();
++        if (t.isEmpty()) throw new InvalidPoolException("A pool name cannot be blank.");
++        if (t.length() > 200) throw new InvalidPoolException("A pool name is at most 200 characters.");
++        body.set(new ValidPool(t));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+new file mode 100644
+index 000000000..f1283c4f6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads a pool member; refuses a missing pool or person, or a share that is not more than 0.00 and at most 100.00 with two decimals. */
++public class ValidatePoolMember {
++    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
++
++    public void validate(@RequestBody(required = false) PoolMemberRequest request, Out<ValidPoolMember> body)
++            throws InvalidPoolException {
++        String pool = request == null || request.pool() == null ? "" : request.pool().trim();
++        if (pool.isEmpty()) throw new InvalidPoolException("Choose a pool.");
++        long personId;
++        try {
++            personId = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPoolException("Choose a person.");
++        }
++        String share = request.share() == null ? "" : request.share().trim();
++        if (!SHARE.matcher(share).matches()) {
++            throw new InvalidPoolException("A share is a percent with at most two decimals.");
++        }
++        String[] parts = share.split("\\.");
++        String frac = parts.length > 1 ? (parts[1] + "0").substring(0, 2) : "00";
++        int cents = Integer.parseInt(parts[0]) * 100 + Integer.parseInt(frac);
++        if (cents <= 0 || cents > 10000) {
++            throw new InvalidPoolException("A share is more than 0.00 and at most 100.00.");
++        }
++        body.set(new ValidPoolMember(pool, personId, cents));
++    }
++}
+diff --git a/src/main/resources/db/migration/V63__pool.sql b/src/main/resources/db/migration/V63__pool.sql
+new file mode 100644
+index 000000000..8d01372e7
+--- /dev/null
++++ b/src/main/resources/db/migration/V63__pool.sql
+@@ -0,0 +1,15 @@
++-- The sheet's pools: each name at most once per sheet, listed in the order added. A pool's members are people on
++-- the sheet, each at most once per pool, with a share in hundredths of a percent (1..10000).
++CREATE TABLE pool (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name     VARCHAR(200) NOT NULL,
++    UNIQUE (sheet_id, name)
++);
++CREATE TABLE pool_member (
++    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
++    pool_id     BIGINT NOT NULL REFERENCES pool (id),
++    person_id   BIGINT NOT NULL REFERENCES person (id),
++    share_cents INT    NOT NULL,
++    UNIQUE (pool_id, person_id)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.pool.InvalidPoolException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.pool.InvalidPoolException.yml
+new file mode 100644
+index 000000000..27c0ba8e6
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.pool.InvalidPoolException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.pool.HandleInvalidPool
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml
+new file mode 100644
+index 000000000..b7f9dba47
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml
+@@ -0,0 +1,18 @@
++# Add a member to a pool, then answer the sheet's pools. A bad share, or a person already in the pool, is a 400.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.pool.ValidatePoolMember
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.pool.SavePoolMember
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.pool.RespondWithPools
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.GET.yml
+new file mode 100644
+index 000000000..e7cd56da0
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.GET.yml
+@@ -0,0 +1,4 @@
++# The sheet's pools and their members, in the order added (none for a sheet never used).
++respond:
++  class: net.officefloor.hq.app.pool.RespondWithPools
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml
+new file mode 100644
+index 000000000..a3409e317
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml
+@@ -0,0 +1,22 @@
++# Add a pool. Validate first so a blank name is a 400 before anything is written; a repeated one is a 400 too.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.pool.ValidatePool
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.pool.SavePool
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.pool.RecordPoolAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.pool.RespondWithPoolCreated
++  govern: [ transaction ]
