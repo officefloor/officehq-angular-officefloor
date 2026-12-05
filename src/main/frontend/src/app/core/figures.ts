@@ -246,6 +246,28 @@ export class Figures {
     return [...totals].map(([tag, due]) => ({ tag, due }));
   });
 
+  /**
+   * For every calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: its due-total in cents — the dues
+   * (as in personSum, before the cap, not trimmed) of the counted claims dated in it.
+   */
+  readonly monthDues = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const totals = new Map<string, number>([...new Set(this.claims.list().map((c) => c.date.slice(0, 7)))].sort().map((m) => [m, 0]));
+    for (const p of this.people.list()) {
+      for (const c of counted.get(p.id) ?? []) {
+        const month = c.date.slice(0, 7);
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const due =
+          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
+        totals.set(month, (totals.get(month) ?? 0) + due);
+      }
+    }
+    return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([month, due]) => ({ month, due }));
+  });
+
   /** The sheet's settled-total and open-total in cents: everyone's added up (not trimmed). */
   readonly sheetSplit = computed(() => {
     let settled = 0;

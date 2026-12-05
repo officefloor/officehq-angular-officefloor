@@ -35,6 +35,13 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
           }
         </ul>
       }
+      @if (figures.monthDues().length) {
+        <ul aria-label="Due total by month" data-testid="month-due-totals">
+          @for (m of figures.monthDues(); track m.month) {
+            <li>Month {{ m.month }}: due total <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ money(m.due) }}</strong></li>
+          }
+        </ul>
+      }
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input
