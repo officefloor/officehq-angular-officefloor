@@ -16,7 +16,10 @@ public class PersonRepository {
     private static final String COLUMNS =
             "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held,"
                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
-                    + " WHERE pp.person_id = person.id) AS patron_ids";
+                    + " WHERE pp.person_id = person.id) AS patron_ids,"
+                    + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
+                    + " FROM person_grade pg WHERE pg.person_id = person.id) AS grade_history,"
+                    + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
 
@@ -27,10 +30,28 @@ public class PersonRepository {
     private static Person map(ResultSet rs, int i) throws SQLException {
         java.sql.Date stated = rs.getDate("statement_date");
         java.sql.Date retired = rs.getDate("retired_from");
+        java.sql.Date today = rs.getDate("sheet_today");
+        List<GradeFrom> grades = grades(rs.getString("grade_history"), rs.getString("grade"));
+        String inForce = today == null ? null : GradeFrom.inForce(grades, today.toLocalDate());
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
-                rs.getString("grade"), rs.getLong("version"), rs.getInt("statement_count"),
+                inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
-                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"), ids(rs.getString("patron_ids")));
+                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"), ids(rs.getString("patron_ids")), grades);
+    }
+
+    /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
+    private static List<GradeFrom> grades(String joined, String first) {
+        if (joined == null || joined.isBlank()) return List.of(new GradeFrom(first, null));
+        return java.util.Arrays.stream(joined.split(","))
+                .map(String::trim)
+                .map(pair -> {
+                    int at = pair.lastIndexOf(':');
+                    String from = pair.substring(0, at);
+                    return new GradeFrom(pair.substring(at + 1), from.isEmpty() ? null : java.time.LocalDate.parse(from));
+                })
+                .sorted(java.util.Comparator.comparing(GradeFrom::from,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .toList();
     }
 
     private static List<Long> ids(String joined) {
@@ -84,16 +105,25 @@ public class PersonRepository {
             ps.setString(3, grade);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L);
+        long id = keys.getKey().longValue();
+        jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, NULL, ?)", id, grade);
+        return new Person(id, sheetId, name, grade, 0L);
     }
 
     /**
-     * Changes a person's name and grade and bumps their version, only when they are still at
-     * {@code version}; false (nothing changed) when someone has saved them since.
+     * Changes a person's name and bumps their version, only when they are still at {@code version};
+     * false (nothing changed) when someone has saved them since.
      */
-    public boolean update(long id, long version, String name, String grade) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
-                + " WHERE id = ? AND version = ?", name, grade, id, version) == 1;
+    public boolean update(long id, long version, String name) {
+        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+                + " WHERE id = ? AND version = ?", name, id, version) == 1;
+    }
+
+    /** Records the person's grade from a from-date, replacing one already recorded from that date. */
+    public void setGrade(long id, String grade, java.time.LocalDate from) {
+        jdbc.update("DELETE FROM person_grade WHERE person_id = ? AND from_date = ?", id, java.sql.Date.valueOf(from));
+        jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, ?, ?)",
+                id, java.sql.Date.valueOf(from), grade);
     }
 
     /** Locks the person's row until the transaction ends, so two statements for them run one after the other. */

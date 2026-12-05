@@ -4,7 +4,10 @@ import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Reads the person from the body; refuses an empty name or a grade other than A, B or C. */
+/**
+ * Reads the person from the body; refuses an empty name, a grade other than A, B or C, or a grade
+ * from-date that is not a date (yyyy-mm-dd).
+ */
 public class ValidatePerson {
     static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -18,6 +21,14 @@ public class ValidatePerson {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("The grade must be A, B or C.");
         }
-        body.set(new PersonRequest(name, grade, request.version()));
+        String from = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        if (!from.isEmpty()) {
+            try {
+                from = java.time.LocalDate.parse(from).toString();
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidPersonException("The grade's from-date must be a date (yyyy-mm-dd).");
+            }
+        }
+        body.set(new PersonRequest(name, grade, request.version(), from));
     }
 }

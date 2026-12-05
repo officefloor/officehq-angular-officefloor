@@ -36,16 +36,16 @@ public class TakeStatement {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }
-            Long live = Rate.inForce(rates, person.grade(), c.date())
+            Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
             Long figure = c.figure(live);
-            if (c.keepsFigure()) kept = true;
+            if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
             Long due = c.dueWithCharge(figure, terms, today, latePct);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);
         }
-        Long dueTotal = !kept && Rate.inForce(rates, person.grade(), today).isEmpty() ? null : total;
+        Long dueTotal = !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total;
         people.recordStatement(person.id(), dueTotal, today);
         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, counted);
     }

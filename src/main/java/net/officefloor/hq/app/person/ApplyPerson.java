@@ -1,24 +1,33 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Stores the person's new name and grade, refusing a name another person on the sheet already uses,
- * and refusing the edit when the person has been saved since the version the form loaded; the
- * person as it now is goes to the next step.
+ * Stores the person's new name, and records the form's grade from its from-date (blank: the sheet's
+ * today), keeping the grades already recorded — except that a grade left as the row showed it (the one
+ * in force on the sheet's today) with a blank from-date records nothing. Refuses a name another person
+ * on the sheet already uses, and refuses the edit when the person has been saved since the version the
+ * form loaded; the person as it now is goes to the next step.
  */
 public class ApplyPerson {
-    public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository)
-            throws InvalidPersonException, PersonConflictException {
+    public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
+            SheetRepository sheets) throws InvalidPersonException, PersonConflictException {
         long expected = request.version() == null ? person.version() : request.version();
         if (expected != person.version()) {
             throw conflict();
         }
         DuplicatePersonNameCheck.check(repository, person.sheetId(), request.name(), person.id());
-        if (!repository.update(person.id(), expected, request.name(), request.grade())) {
+        if (!repository.update(person.id(), expected, request.name())) {
             throw conflict();
         }
-        return person.edited(request.name(), request.grade(), expected + 1);
+        LocalDate today = sheets.today(person.sheetId());
+        boolean blankFrom = request.gradeFrom() == null || request.gradeFrom().isEmpty();
+        if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
+            repository.setGrade(person.id(), request.grade(), blankFrom ? today : LocalDate.parse(request.gradeFrom()));
+        }
+        return repository.find(person.sheetId(), person.id());
     }
 
     private static PersonConflictException conflict() {

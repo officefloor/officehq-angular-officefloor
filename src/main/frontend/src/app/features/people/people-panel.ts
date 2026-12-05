@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from '../../core/claims';
-import { GRADES, Grade, People, Person } from '../../core/people';
+import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
@@ -40,6 +40,18 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        @if (editing()) {
+          <label for="person-grade-from">Grade from</label>
+          <input
+            id="person-grade-from"
+            type="date"
+            data-testid="person-form-grade-from"
+            aria-describedby="person-grade-from-hint"
+            [value]="gradeFrom()"
+            (input)="gradeFrom.set(value($event)); error.set('')"
+          />
+          <span id="person-grade-from-hint">Blank: the sheet's today ({{ today() }})</span>
+        }
         <button type="submit" data-testid="person-form-submit" [attr.aria-busy]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -65,7 +77,7 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
-            — grade <span data-testid="person-grade">{{ p.grade }}</span>
+            — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -153,7 +165,7 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="person-error">{{ message }}</p>
             }
-            <app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" />
+            <app-person-claims [personId]="p.id" [personName]="p.name" [grades]="p.grades" />
           </li>
         }
       </ul>
@@ -170,6 +182,9 @@ export class PeoplePanel {
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
+  /** The date an edited grade is in force from; blank means the sheet's today. */
+  protected readonly gradeFrom = signal('');
+  protected readonly today = computed(() => this.session.sheet()?.today ?? '');
   protected readonly editing = signal<string | null>(null);
   /** The version of the person the editor loaded; a save over a newer one is refused. */
   private readonly version = signal(0);
@@ -222,7 +237,7 @@ export class PeoplePanel {
       for (const c of counted.get(p.id) ?? []) {
         if (!overdue(c, terms, today)) continue;
         count++;
-        const fig = figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date));
         total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
       }
       out.set(p.id, { count, total });
@@ -246,8 +261,8 @@ export class PeoplePanel {
    * claim's frozen due, else the figure bound at their last statement, else its live due at their
    * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
    * no figure adds nothing). 0 with nothing
-   * that counts. null (n/a) when their grade has no rate on the sheet's today, unless a settled or
-   * stated claim keeps a figure.
+   * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
+   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
    */
   protected personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
@@ -257,11 +272,20 @@ export class PeoplePanel {
     let frozen = false;
     for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
       if (keepsFigure(c)) frozen = true;
-      const fig = figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date));
+      const grade = gradeOn(p, c.date);
+      const live = this.rates.due(cents(c.amount), grade, c.date);
+      // a live figure at a grade other than today's keeps the person's due-total from being n/a
+      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
+      const fig = figure(c, () => live);
       total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
     }
-    if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
+    if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
+  }
+
+  /** The grade the row shows: the one in force on the sheet's today. */
+  protected gradeToday(p: Person): Grade {
+    return gradeOn(p, this.today());
   }
 
   /** The names of the person's patrons, sorted, comma and space separated. */
@@ -429,7 +453,8 @@ export class PeoplePanel {
     this.editing.set(p.id);
     this.version.set(p.version);
     this.name.set(p.name);
-    this.grade.set(p.grade);
+    this.grade.set(this.gradeToday(p));
+    this.gradeFrom.set('');
     this.error.set('');
   }
 
@@ -437,6 +462,7 @@ export class PeoplePanel {
     this.editing.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set('');
   }
 
@@ -450,7 +476,9 @@ export class PeoplePanel {
       this.error.set('A name is required.');
       return;
     }
-    const fields = { name: this.name(), grade: this.grade() };
+    const fields = this.editing()
+      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim() }
+      : { name: this.name(), grade: this.grade() };
     const user = this.session.user() ?? '';
     const id = this.editing();
     this.busy.set(true);
@@ -477,7 +505,7 @@ export class PeoplePanel {
       if (current && this.editing() === id) {
         this.version.set(current.version);
         this.name.set(current.name);
-        this.grade.set(current.grade);
+        this.grade.set(this.gradeToday(current));
       }
     } catch {
       // the error below still tells the user the save was refused

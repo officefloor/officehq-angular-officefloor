@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, cents, dueWithCharge, figure, money } from '../../core/claims';
-import { People } from '../../core/people';
+import { People, gradeOn } from '../../core/people';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -88,7 +88,7 @@ export class PeriodsPanel {
    * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
    */
   protected readonly dueTotals = computed(() => {
-    const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+    const byId = new Map(this.people.list().map((p) => [p.id, p]));
     const today = this.session.sheet()?.today ?? '';
     const terms = this.settings.termsDays();
     const latePct = this.settings.latePctBp();
@@ -97,7 +97,8 @@ export class PeriodsPanel {
       for (const c of list) {
         const period: Period | undefined = this.periods.containing(c.date);
         if (!period) continue;
-        const grade = grades.get(c.personId);
+        const person = byId.get(c.personId);
+        const grade = person ? gradeOn(person, c.date) : undefined;
         const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
         const due = dueWithCharge(c, fig, terms, today, latePct) ?? 0;
         out.set(period.id, (out.get(period.id) ?? 0) + due);

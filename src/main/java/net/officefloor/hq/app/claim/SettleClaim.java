@@ -28,7 +28,7 @@ public class SettleClaim {
             throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");
         }
         Person person = people.find(claim.sheetId(), claim.personId());
-        Long live = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.grade(), claim.date())
+        Long live = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.gradeOn(claim.date()), claim.date())
                 .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId())))
                 .orElse(null);
         Long due = claim.dueWithCharge(claim.stated() ? claim.statedDueCents() : live,

@@ -62,13 +62,13 @@ public class Rollup {
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !p.countsLive(c)) continue;
                 claimed += c.amountCents();
-                Long live = Rate.inForce(rateList, p.grade(), c.date())
+                Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                         .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
                 Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
-                if (c.keepsFigure()) kept = true;
+                if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
             }
-            Long personDue = !kept && Rate.inForce(rateList, p.grade(), today).isEmpty() ? null : due;
+            Long personDue = !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due;
             byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue));
             claimedTotal += claimed;
             dueTotal += personDue == null ? 0 : personDue;
@@ -96,7 +96,7 @@ public class Rollup {
             if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
             Person p = byId.get(c.personId());
             if (p != null && !p.countsLive(c)) continue;
-            Long live = p == null ? null : Rate.inForce(rateList, p.grade(), c.date())
+            Long live = p == null ? null : Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
             Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
             total += figure == null ? 0 : figure;

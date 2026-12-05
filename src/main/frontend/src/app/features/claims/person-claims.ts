@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, dueWithCharge, figure, money, overdue } from '../../core/claims';
-import { Grade } from '../../core/people';
+import { GradeFrom, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -87,7 +87,8 @@ import { Settings } from '../../core/settings';
 export class PersonClaims {
   readonly personId = input.required<string>();
   readonly personName = input.required<string>();
-  readonly grade = input.required<Grade>();
+  /** The person's dated grades: a claim uses the one in force on its date. */
+  readonly grades = input.required<GradeFrom[]>();
 
   private readonly store = inject(Claims);
   private readonly session = inject(Session);
@@ -114,7 +115,8 @@ export class PersonClaims {
    */
   protected due(c: Claim): string {
     if (c.settledDue) return c.settledDue;
-    const fig = figure(c, () => this.rates.due(cents(c.amount), this.grade(), c.date));
+    const grade = gradeIn(this.grades(), c.date);
+    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
     const today = this.session.sheet()?.today ?? '';
     const d = dueWithCharge(c, fig, this.settings.termsDays(), today, this.settings.latePctBp());
     return d === null ? 'n/a' : money(d);

@@ -5,10 +5,19 @@ import { firstValueFrom } from 'rxjs';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** One of a person's grades, in force from its from-date (yyyy-mm-dd; "" from the beginning of time). */
+export interface GradeFrom {
+  grade: Grade;
+  from: string;
+}
+
 export interface Person {
   id: string;
   name: string;
+  /** The grade in force on the sheet's today when the store answered; see gradeOn for any date. */
   grade: Grade;
+  /** Every grade recorded for the person, each with the date it is in force from. */
+  grades: GradeFrom[];
   /** Bumped on every save; an edit sends back the version it loaded. */
   version: number;
   /** How many statements the person has had. */
@@ -30,6 +39,23 @@ export interface Person {
 export interface PersonFields {
   name: string;
   grade: Grade;
+  /** On an edit: the date the grade is in force from (yyyy-mm-dd; "" = the sheet's today). */
+  gradeFrom?: string;
+}
+
+/** The person's grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it. */
+export function gradeOn(p: Person, date: string): Grade {
+  return gradeIn(p.grades ?? [], date) ?? p.grade;
+}
+
+/** The grade in force on a date (yyyy-mm-dd) among dated grades; undefined when none is. */
+export function gradeIn(grades: readonly GradeFrom[], date: string): Grade | undefined {
+  let best: GradeFrom | undefined;
+  for (const g of grades) {
+    if (g.from > date) continue;
+    if (!best || g.from > best.from) best = g;
+  }
+  return best?.grade;
 }
 
 /** The people on the active sheet, in the order they were added. */
@@ -62,7 +88,7 @@ export class People {
   }
 
   /**
-   * Saves a person's name and grade over the version the editor loaded; rejects (and changes
+   * Saves a person's name and grade (from its from-date) over the version the editor loaded; rejects (and changes
    * nothing) when refused — with a 409 when someone else has saved the person since.
    */
   async edit(sheetId: string, user: string, id: string, f: PersonFields, version: number): Promise<void> {
