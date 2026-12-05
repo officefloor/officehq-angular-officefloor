@@ -1,0 +1,416 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index f654e8125..6c1a2fa8b 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -53,6 +53,8 @@ export interface SheetSettings {
+    * left out has none, so the sheet's applies (proof-threshold-<grade> is dated).
+    */
+   gradeProofThreshold?: Record<string, string>;
++  /** The pot with two decimals (not dated): each member of a balanced pool cuts their share of it; "" for none. */
++  pot?: string;
+ }
+ 
+ /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
+@@ -132,8 +134,12 @@ const EMPTY: SheetSettings = {
+   gradeProofThreshold: {},
+   delegations: [],
+   entryDate: '',
++  pot: '',
+ };
+ 
++/** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
++export const POT_PATTERN = LIMIT_PATTERN;
++
+ /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
+ export const CAP_PATTERN = LIMIT_PATTERN;
+ 
+@@ -363,6 +369,27 @@ export class Settings {
+     );
+   }
+ 
++  /** Sets the pot ("" none); rejects (and changes nothing) when refused. */
++  async setPot(sheetId: string, user: string, value: string): Promise<void> {
++    this.current.set(
++      await firstValueFrom(
++        this.http.put<SheetSettings>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/settings/pot`,
++          { value },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
++  /** The pot in cents; null when there is none. */
++  readonly potCents = computed(() => {
++    const pot = this.current().pot;
++    if (!pot) return null;
++    const [whole, frac = ''] = pot.split('.');
++    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
++  });
++
+   /** The cap in cents; null when there is none. */
+   readonly capCents = computed(() => {
+     const cap = this.current().cap;
+diff --git a/src/main/frontend/src/app/features/pools/pools-panel.ts b/src/main/frontend/src/app/features/pools/pools-panel.ts
+index 13d697d98..2a811e7a5 100644
+--- a/src/main/frontend/src/app/features/pools/pools-panel.ts
++++ b/src/main/frontend/src/app/features/pools/pools-panel.ts
+@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
+ import { People } from '../../core/people';
+ import { Pool, Pools } from '../../core/pools';
+ import { Session } from '../../core/session';
++import { Settings } from '../../core/settings';
+ 
+ /** A share percent with at most two decimals, as hundredths; null when it is not one. */
+ function cents(share: string): number | null {
+@@ -11,6 +12,42 @@ function cents(share: string): number | null {
+   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+ }
+ 
++/** Cents as money with two decimals. */
++function money(c: bigint): string {
++  const neg = c < 0n;
++  const a = neg ? -c : c;
++  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
++}
++
++/** The pot (cents) times a share (hundredths of a percent) divided by 100, in cents rounded half to even. */
++function cutOf(pot: bigint, share: number): bigint {
++  const n = pot * BigInt(share);
++  let q = n / 10000n;
++  const r2 = (n % 10000n) * 2n;
++  if (r2 > 10000n || (r2 === 10000n && q % 2n === 1n)) q += 1n;
++  return q;
++}
++
++/**
++ * Each member's cut of the pot, by person id, as money: their share of it rounded half to even (a retired
++ * member's is 0.00), with the remainder going to the member with the largest share (the earliest added on a
++ * tie) so the cuts total exactly the pot.
++ */
++function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, string> {
++  const out: Record<string, bigint> = {};
++  let total = 0n;
++  let top: { id: string; share: number } | null = null;
++  for (const m of pool.members) {
++    const share = retired.has(m.personId) ? 0 : (cents(m.share) ?? 0);
++    const cut = share === 0 ? 0n : cutOf(pot, share);
++    out[m.personId] = cut;
++    total += cut;
++    if (!retired.has(m.personId) && (top === null || share > top.share)) top = { id: m.personId, share };
++  }
++  if (top) out[top.id] += pot - total;
++  return Object.fromEntries(Object.entries(out).map(([id, c]) => [id, money(c)]));
++}
++
+ function percent(c: number): string {
+   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+ }
+@@ -45,6 +82,7 @@ function percent(c: number): string {
+                 <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + m.personId">
+                   <span data-testid="pool-member-name">{{ m.name }}</span>
+                   share <span data-testid="pool-share">{{ m.share }}</span>
++                  cut <span data-testid="pool-cut">{{ p.cuts[m.personId] ?? '' }}</span>
+                 </li>
+               }
+             </ul>
+@@ -81,18 +119,25 @@ export class PoolsPanel {
+   protected readonly pools = inject(Pools);
+   protected readonly people = inject(People);
+   private readonly session = inject(Session);
++  private readonly settings = inject(Settings);
+   protected readonly name = signal('');
+   protected readonly error = signal('');
+   protected readonly rowErrors = signal<Record<string, string>>({});
+   private readonly choices = signal<Record<string, { person: string; share: string }>>({});
+   protected readonly busy = signal(false);
+ 
+-  /** Each pool with its total share (a retired member's share counts as 0.00) and whether it totals 100.00. */
++  /**
++   * Each pool with its total share (a retired member's share counts as 0.00), whether it totals 100.00, and each
++   * member's cut of the pot (none when the pool is unbalanced or there is no pot).
++   */
+   protected readonly rows = computed(() => {
+     const retired = new Set(this.people.list().filter((p) => p.retired).map((p) => p.id));
++    const pot = this.settings.potCents();
+     return this.pools.list().map((pool: Pool) => {
+       const total = pool.members.reduce((s, m) => s + (retired.has(m.personId) ? 0 : (cents(m.share) ?? 0)), 0);
+-      return { pool, total: percent(total), balanced: total === 10000 };
++      const balanced = total === 10000;
++      const cut: Record<string, string> = balanced && pot !== null ? cuts(pool, BigInt(pot), retired) : {};
++      return { pool, total: percent(total), balanced, cuts: cut };
+     });
+   });
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index f7e8544e5..d1fe2f7e5 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -4,6 +4,7 @@ import { GRADES } from '../../core/people';
+ import { Session } from '../../core/session';
+ import {
+   CAP_PATTERN,
++  POT_PATTERN,
+   FLOOR_PATTERN,
+   GRACE_DAYS_PATTERN,
+   LATE_PCT_PATTERN,
+@@ -91,6 +92,13 @@ import {
+           <span>(off)</span>
+         }
+       </p>
++      <p>
++        Pot:
++        <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
++        @if (!settings.current().pot) {
++          <span>(none)</span>
++        }
++      </p>
+       <p>
+         Cap:
+         <span data-testid="setting-cap-current">{{ settings.current().cap }}</span>
+@@ -283,6 +291,15 @@ import {
+           (input)="graceDays.set(value($event)); graceDaysTouched.set(true); settingsError.set('')"
+           (focus)="graceDaysTouched.set(true)"
+         />
++        <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
++        <input
++          id="setting-pot"
++          inputmode="decimal"
++          data-testid="setting-pot"
++          [value]="pot()"
++          (input)="pot.set(value($event)); potTouched.set(true); settingsError.set('')"
++          (focus)="potTouched.set(true)"
++        />
+         <label for="setting-cap">Cap (a person's due-total is at most it; blank: none)</label>
+         <input
+           id="setting-cap"
+@@ -487,6 +504,9 @@ export class SettingsPanel {
+   protected readonly graceDays = signal('');
+   /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
+   protected readonly graceDaysTouched = signal(false);
++  protected readonly pot = signal('');
++  /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
++  protected readonly potTouched = signal(false);
+   protected readonly cap = signal('');
+   /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
+   protected readonly capTouched = signal(false);
+@@ -605,6 +625,8 @@ export class SettingsPanel {
+     const saveEntryDate = this.entryDateTouched();
+     const graceDays = this.graceDays().trim();
+     const saveGraceDays = this.graceDaysTouched();
++    const pot = this.pot().trim();
++    const savePot = this.potTouched();
+     const cap = this.cap().trim();
+     const saveCap = this.capTouched();
+     const proofThreshold = this.proofThreshold().trim();
+@@ -625,6 +647,7 @@ export class SettingsPanel {
+         !savePeriodNumberingFrom &&
+         !saveEntryDate &&
+         !saveGraceDays &&
++        !savePot &&
+         !saveCap &&
+         !saveProofThreshold &&
+         !saveNoteThreshold));
+@@ -696,6 +719,10 @@ export class SettingsPanel {
+       this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
+       return;
+     }
++    if (savePot && !POT_PATTERN.test(pot)) {
++      this.settingsError.set('The pot must be an amount of 0.00 or more, with up to two decimals, or blank.');
++      return;
++    }
+     if (saveCap && !CAP_PATTERN.test(cap)) {
+       this.settingsError.set('The cap must be an amount of 0.00 or more, with up to two decimals, or blank.');
+       return;
+@@ -778,6 +805,11 @@ export class SettingsPanel {
+         this.graceDays.set('');
+         this.graceDaysTouched.set(false);
+       }
++      if (savePot) {
++        await this.settings.setPot(sheet.id, user, pot);
++        this.pot.set('');
++        this.potTouched.set(false);
++      }
+       if (saveCap) {
+         await this.settings.setCap(sheet.id, user, cap, froms.cap);
+         this.capFrom.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/setting/Pot.java b/src/main/java/net/officefloor/hq/app/setting/Pot.java
+new file mode 100644
+index 000000000..a580cbd9c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/Pot.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** The pot once read and checked, in cents: each member of a balanced pool cuts their share of it; null: none. */
++public record Pot(Long cents) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordPotChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordPotChanged.java
+new file mode 100644
+index 000000000..571729e48
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordPotChanged.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the pot just saved (SETTING_CHANGED key=pot value=<pot>, blank for none). */
++public class RecordPotChanged {
++    public void record(@Val Pot pot, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
++                "key=pot", "value=" + SettingsRepository.money(pot.cents())));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SavePot.java b/src/main/java/net/officefloor/hq/app/setting/SavePot.java
+new file mode 100644
+index 000000000..3463bf131
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SavePot.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's pot (blank: none). */
++public class SavePot {
++    public void save(@Val Pot pot, @Val Sheet sheet, SettingsRepository repository) {
++        repository.setPot(sheet.id(), pot.cents());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 6eee19061..5db918daf 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -418,6 +418,18 @@ public class SettingsRepository {
+         jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
+     }
+ 
++    /** The sheet's pot in cents (not dated); null when there is none. */
++    public Long pot(String sheetId) {
++        List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",
++                (rs, i) -> (Long) rs.getObject(1, Long.class), sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Sets the sheet's pot in cents (null: none). */
++    public void setPot(String sheetId, Long cents) {
++        jdbc.update("UPDATE sheet SET pot_cents = ? WHERE id = ?", cents, sheetId);
++    }
++
+     /** Cents as money with two decimals ("" for none). */
+     public static String money(Long cents) {
+         if (cents == null) return "";
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index c0ce912de..b1a2219a1 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -15,14 +15,15 @@ import java.util.List;
+  * in force on the sheet's today (two decimals; "" for none), and the entry date (yyyy-mm-dd; "" when off), and the
+  * grace days each grade has in force on the sheet's today, by grade (a grade with none is left out; grace-<grade> is
+  * dated too), and the proof threshold each grade has of its own in force on the sheet's today, by grade (two
+- * decimals; a grade with none is left out; proof-threshold-<grade> is dated too).
++ * decimals; a grade with none is left out; proof-threshold-<grade> is dated too), and the pot (two decimals, not
++ * dated; "" for none).
+  */
+ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
+         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, List<DatedValue>> dated, String proofThreshold,
+         java.util.Map<String, String> permissions, String graceDays,
+         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
+-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold) {
++        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot) {
+ 
+     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
+     public record DatedValue(String from, String value) {
+@@ -39,7 +40,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 repository.graceDays(sheetId) == null ? "" : String.valueOf(repository.graceDays(sheetId)),
+                 repository.delegations(sheetId), SettingsRepository.money(repository.noteThreshold(sheetId)),
+                 policyDateText(repository.entryDate(sheetId)), gradeGrace(sheetId, repository),
+-                gradeProofThreshold(sheetId, repository));
++                gradeProofThreshold(sheetId, repository), SettingsRepository.money(repository.pot(sheetId)));
+     }
+ 
+     /**
+@@ -70,7 +71,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
+                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
+                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
+-                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold);
++                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "");
+     }
+ 
+     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidatePot.java b/src/main/java/net/officefloor/hq/app/setting/ValidatePot.java
+new file mode 100644
+index 000000000..431868aba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidatePot.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the pot; refuses one that is not money of 0.00 or more with up to two decimals (blank: no pot). */
++public class ValidatePot {
++    private static final Pattern MONEY = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
++
++    public void validate(@RequestBody SettingRequest request, Out<Pot> body) throws InvalidSettingException {
++        String value = request == null || request.value() == null ? "" : request.value().trim();
++        if (value.isEmpty()) {
++            body.set(new Pot(null));
++            return;
++        }
++        if (!MONEY.matcher(value).matches()) {
++            throw new InvalidSettingException(
++                    "The pot must be an amount of 0.00 or more, with up to two decimals, or blank.");
++        }
++        String[] parts = value.split("\\.");
++        String frac = parts.length > 1 ? (parts[1] + "00").substring(0, 2) : "00";
++        body.set(new Pot(Long.parseLong(parts[0]) * 100 + Long.parseLong(frac)));
++    }
++}
+diff --git a/src/main/resources/db/migration/V64__pot.sql b/src/main/resources/db/migration/V64__pot.sql
+new file mode 100644
+index 000000000..3d93d4b2b
+--- /dev/null
++++ b/src/main/resources/db/migration/V64__pot.sql
+@@ -0,0 +1,2 @@
++-- The sheet's pot in cents (NULL: none, not dated): each member of a balanced pool shows their cut of it.
++ALTER TABLE sheet ADD COLUMN pot_cents BIGINT;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/pot.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/pot.PUT.yml
+new file mode 100644
+index 000000000..7bbe9d38b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/pot.PUT.yml
+@@ -0,0 +1,22 @@
++# Set the sheet's pot (blank: none). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.setting.ValidatePot
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SavePot
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordPotChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
++  govern: [ transaction ]
