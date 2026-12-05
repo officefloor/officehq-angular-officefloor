@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -23,14 +24,17 @@ import org.springframework.web.bind.annotation.PathVariable;
  * person), exactly as settling it alone would — fixing its due (or moving it to PENDING above a clerk's limit)
  * and auditing CLAIM_SETTLED / CLAIM_PENDING then what it moved (ROLLUP, TOTALS). A claim that goes to PENDING
  * counts as settled. A bulk settle that settles at least one claim is a batch, numbered 1, 2, ... on the sheet in
- * the order the batches happen; each claim it settles records that number. A selected claim that cannot be settled (not on the sheet, dated in a closed period, or a
- * status / user that does not allow it) is left as it is and counted as refused.
+ * the order the batches happen; each claim it settles records that number. All or nothing: when any selected claim cannot be
+ * settled (not on the sheet, dated in a closed period, or a status / user that does not allow it — going to
+ * PENDING is not a refusal), none is settled, every one counts as refused and nothing is written. Otherwise,
+ * after the claims' own lines, BATCH_SETTLED batch=&lt;n&gt; count=&lt;claims&gt; total=&lt;frozen dues of those SETTLED&gt;
+ * is audited.
  */
 public class SettleSelectedClaims {
     public BulkSettleResponse settle(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
             ClaimRepository claims, PersonRepository people, PeriodRepository periods, RateRepository rates,
             Rollup rollup, Audit audit, HttpServletRequest request, SheetRepository sheets,
-            SettingsRepository settings, ClaimLog log, WatchRepository watches) {
+            SettingsRepository settings, ClaimLog log, WatchRepository watches) throws InvalidClaimStatusException {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         Set<Long> selected = new HashSet<>();
@@ -45,41 +49,54 @@ public class SettleSelectedClaims {
         if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
             return new BulkSettleResponse(0, refused + selected.size()); // a viewer, or an archived sheet, changes nothing: every selected claim refused
         }
+        int allRefused = refused + selected.size();
+        if (refused > 0) {
+            return new BulkSettleResponse(0, allRefused); // an id that is not a claim: all or nothing, so none settled
+        }
+        // First check every selected claim, in list order, writing nothing: one refusal refuses them all.
         List<Claim> all = claims.list(sheet);
-        int settled = 0;
-        int found = 0;
-        Integer batch = null;
+        List<Claim> toSettle = new ArrayList<>();
         for (Person p : people.list(sheet)) {
             for (Claim listed : all) {
                 if (listed.personId() != p.id() || !selected.contains(listed.id())) continue;
-                found++;
                 Claim c = claims.find(sheet, listed.id());
                 if (c == null) {
-                    refused++;
-                    continue;
+                    return new BulkSettleResponse(0, allRefused);
                 }
                 try {
                     ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
-                    Figures before = rollup.figures(sheet);
-                    Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
-                    log.record(now, user);
-                    if (now.status() == ClaimStatus.PENDING) {
-                        ClaimAudit.record(audit, "CLAIM_PENDING", now, user, people);
-                    } else {
-                        ClaimAudit.record(audit, "CLAIM_SETTLED", now, user, people,
-                                "due=" + (now.settledDueCents() == null ? "n/a" : Claim.money(now.settledDueCents())));
-                        WatcherNotices.notify(audit, watches, people, now, user);
-                    }
-                    rollup.record(sheet, user, before);
-                    if (batch == null) batch = claims.nextSettleBatch(sheet);
-                    claims.setSettleBatch(sheet, now.id(), batch);
-                    settled++;
+                    SettleClaim.check(c, user, claims, people, rates, settings, sheets);
                 } catch (ClaimInClosedPeriodException | InvalidClaimStatusException e) {
-                    refused++;
+                    return new BulkSettleResponse(0, allRefused);
                 }
+                toSettle.add(c);
             }
         }
-        refused += selected.size() - found;
-        return new BulkSettleResponse(settled, refused);
+        if (toSettle.size() != selected.size()) {
+            return new BulkSettleResponse(0, allRefused); // a selected claim not on the sheet
+        }
+        if (toSettle.isEmpty()) {
+            return new BulkSettleResponse(0, 0);
+        }
+        int batch = claims.nextSettleBatch(sheet);
+        long total = 0;
+        for (Claim c : toSettle) {
+            Figures before = rollup.figures(sheet);
+            Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
+            log.record(now, user);
+            if (now.status() == ClaimStatus.PENDING) {
+                ClaimAudit.record(audit, "CLAIM_PENDING", now, user, people);
+            } else {
+                ClaimAudit.record(audit, "CLAIM_SETTLED", now, user, people,
+                        "due=" + (now.settledDueCents() == null ? "n/a" : Claim.money(now.settledDueCents())));
+                WatcherNotices.notify(audit, watches, people, now, user);
+                if (now.settledDueCents() != null) total += now.settledDueCents();
+            }
+            rollup.record(sheet, user, before);
+            claims.setSettleBatch(sheet, now.id(), batch);
+        }
+        audit.record(AuditLine.of("BATCH_SETTLED", sheet, user, "batch=" + batch, "count=" + toSettle.size(),
+                "total=" + Claim.money(total)));
+        return new BulkSettleResponse(toSettle.size(), 0);
     }
 }

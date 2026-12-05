@@ -33,6 +33,26 @@ public class SettleClaim {
     static Claim settle(Claim claim, String user, ClaimRepository repository, PersonRepository people,
             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
             throws InvalidClaimStatusException {
+        Long due = check(claim, user, repository, people, rates, settings, sheets);
+        if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
+                && !"steward".equals(settings.role(claim.sheetId(), user))) {
+            Long limit = settings.clerkLimit(claim.sheetId());
+            if (limit != null && due > limit) {
+                return ClaimStatusChange.to(claim, ClaimStatus.PENDING, repository);
+            }
+        }
+        Claim settled = ClaimStatusChange.to(claim, ClaimStatus.SETTLED, repository);
+        repository.setSettledDue(claim.id(), due);
+        return settled.withSettledDue(due);
+    }
+
+    /**
+     * Refuses (writing nothing) whatever settling the claim as the user would refuse; otherwise the due it would
+     * be fixed at (null when none). Going to PENDING is not a refusal.
+     */
+    static Long check(Claim claim, String user, ClaimRepository repository, PersonRepository people,
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets)
+            throws InvalidClaimStatusException {
         if (!settings.allowed(claim.sheetId(), user, "settle")) {
             throw new InvalidClaimStatusException("Your role may not settle a claim.");
         }
@@ -51,15 +71,10 @@ public class SettleClaim {
         if (claim.status() == ClaimStatus.OPEN) {
             ProofCheck.check(claim, due, settings, people, "settled");
         }
-        if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
-                && !"steward".equals(settings.role(claim.sheetId(), user))) {
-            Long limit = settings.clerkLimit(claim.sheetId());
-            if (limit != null && due > limit) {
-                return ClaimStatusChange.to(claim, ClaimStatus.PENDING, repository);
-            }
+        if (!claim.status().canBecome(ClaimStatus.SETTLED)) {
+            throw new InvalidClaimStatusException(
+                    "A " + claim.status() + " claim cannot become " + ClaimStatus.SETTLED + ".");
         }
-        Claim settled = ClaimStatusChange.to(claim, ClaimStatus.SETTLED, repository);
-        repository.setSettledDue(claim.id(), due);
-        return settled.withSettledDue(due);
+        return due;
     }
 }

@@ -1,4 +1,4 @@
-# Settle the selected claims together, in list order; each that cannot be settled is left as it is (refused).
+# Settle the selected claims together, in list order, all or nothing: if any cannot be settled, none is (all refused).
 validate:
   class: net.officefloor.hq.app.claim.ValidateBulkOpen
   next: settle
