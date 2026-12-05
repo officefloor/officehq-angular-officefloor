@@ -1,0 +1,135 @@
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+index 74c1f8927..1c695ff59 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+@@ -42,9 +42,11 @@ public class SheetHistory {
+     private final SheetRepository sheets;
+     private final ClaimLog log;
+     private final WatchRepository watches;
++    private final net.officefloor.hq.app.pool.PoolRepository pools;
+ 
+     public SheetHistory(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, RateRepository rates,
+-            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets) {
++            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets,
++            net.officefloor.hq.app.pool.PoolRepository pools) {
+         this.jdbc = jdbc;
+         this.people = people;
+         this.claims = claims;
+@@ -54,6 +56,7 @@ public class SheetHistory {
+         this.log = log;
+         this.watches = watches;
+         this.sheets = sheets;
++        this.pools = pools;
+     }
+ 
+     /** Records the sheet as it now stands, at its today; nothing when the sheet does not exist. */
+@@ -72,7 +75,7 @@ public class SheetHistory {
+                 new TreeMap<>(settings.permissions(sheetId)), settings.periodNumberingFrom(sheetId),
+                 settings.graceDays(sheetId), new ArrayList<>(settings.delegations(sheetId)), watching,
+                 sheets.isArchived(sheetId), settings.entryDate(sheetId),
+-                new HashMap<>(claims.voidReasons(sheetId)));
++                new HashMap<>(claims.voidReasons(sheetId)), settings.pot(sheetId), new ArrayList<>(pools.list(sheetId)));
+         jdbc.update("INSERT INTO sheet_snapshot (sheet_id, today, data) VALUES (?, ?, ?)", sheetId,
+                 Date.valueOf(today), serialize(snapshot));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java b/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
+index 89900865e..a76f79590 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
+@@ -18,19 +18,21 @@ import net.officefloor.hq.app.setting.SettingsRepository;
+  * and policy date as set (null: blank), with the sheet's today when the change was made; and its periods, each
+  * claim's status log lines (by claim id), the roles, the permission matrix as set, the period numbering date
+  * (null: off), the grace days (null: off), the delegations, every watch (by user, the people's ids) and whether
+- * it was archived, the entry date (null: off), and the reason each voided claim was voided with (by claim id).
++ * it was archived, the entry date (null: off), the reason each voided claim was voided with (by claim id), the pot
++ * in cents (null: none) and the pools with their members (null for a snapshot taken before they were kept).
+  */
+ public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> claims, List<Rate> rates,
+         Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet, List<Period> periods,
+         Map<Long, List<String>> claimLog, List<RoleResponse> roles, Map<String, String> permissions,
+         LocalDate periodNumberingFrom, Integer graceDays, List<DelegationResponse> delegations,
+         Map<String, Set<Long>> watches, boolean archived, LocalDate entryDate,
+-        Map<Long, String> voidReasons) implements Serializable {
++        Map<Long, String> voidReasons, Long pot, List<net.officefloor.hq.app.pool.PoolResponse> pools)
++        implements Serializable {
+ 
+     /** A sheet before any change was made to it: nothing on it, nothing set. */
+     public static SheetSnapshot empty(LocalDate today) {
+         return new SheetSnapshot(today, List.of(), List.of(), List.of(), Map.of(), null, List.of(), Map.of(),
+-                List.of(), Map.of(), null, null, List.of(), Map.of(), false, null, Map.of());
++                List.of(), Map.of(), null, null, List.of(), Map.of(), false, null, Map.of(), null, List.of());
+     }
+ 
+     /** The reason the claim was voided with then, or null when none (also for a snapshot taken before they were kept). */
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+index 47c792fde..01af774d5 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+@@ -3,13 +3,14 @@ package net.officefloor.hq.app.pool;
+ import java.util.List;
+ 
+ /** A pool and its members, in the order they were added. */
+-public record PoolResponse(String name, List<Member> members) {
++public record PoolResponse(String name, List<Member> members) implements java.io.Serializable {
+ 
+     /**
+      * A member: a person (personId, memberPool null) or another pool (memberPool its name, personId null), and the
+      * share percent written with two decimals, and the membership's from and to dates (yyyy-mm-dd; null: open).
+      */
+-    public record Member(String personId, String memberPool, String name, String share, String from, String to) {
++    public record Member(String personId, String memberPool, String name, String share, String from, String to)
++            implements java.io.Serializable {
+     }
+ 
+     public static String percent(int cents) {
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java b/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java
+index 795719270..60be2933b 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java
++++ b/src/main/java/net/officefloor/hq/app/pool/RespondWithPools.java
+@@ -1,13 +1,29 @@
+ package net.officefloor.hq.app.pool;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetSnapshot;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's pools and their members, in the order added (none for a sheet never used). */
++/**
++ * Responds with the sheet's pools and their members, in the order added (none for a sheet never used); at the
++ * screen's as-of date, as they stood at the end of it.
++ */
+ public class RespondWithPools {
+-    public void respond(@PathVariable("sheetId") String sheetId, PoolRepository repository,
+-            ObjectResponse<List<PoolResponse>> response) {
+-        response.send(repository.list(sheetId.trim()));
++    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request, PoolRepository repository,
++            SheetHistory history, ObjectResponse<List<PoolResponse>> response) {
++        String sheet = sheetId.trim();
++        LocalDate asOf = AsOfView.of(request);
++        if (asOf != null) {
++            SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
++            // a snapshot taken before pools were kept shows the pools as they stand
++            response.send(then.pools() != null ? then.pools() : repository.list(sheet));
++            return;
++        }
++        response.send(repository.list(sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index acd2d5610..e6cc8b3d1 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -93,7 +93,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
+                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
+                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
+-                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "", "", "", "",
++                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
+                 SettingsRepository.roundingText(then.rounding(date)),
+                 SettingsRepository.money(then.valueOn("review-threshold", date)));
+     }
