@@ -16,9 +16,10 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class RespondWithClaims {
     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
-            ClaimRepository repository, ClaimLog log, ClaimLocks locks, SheetHistory history, ClaimComments comments, ClaimLines claimLines,
+            ClaimRepository repository, ClaimLog log, ClaimLocks locks, SheetHistory history, ClaimComments comments, ClaimLines claimLines, ClaimShares shares,
             ObjectResponse<List<ClaimResponse>> response) {
         String sheet = sheetId.trim();
+        Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheet);
         LocalDate asOf = AsOfView.of(request);
         if (asOf != null) {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
@@ -29,7 +30,8 @@ public class RespondWithClaims {
                     .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null, then.voidReason(c.id()),
                             said.getOrDefault(c.id(), List.of()))
                             .withLines(itemised.getOrDefault(c.id(), List.of()))
-                            .withPhotoProofs(photos.getOrDefault(c.id(), 0)))
+                            .withPhotoProofs(photos.getOrDefault(c.id(), 0))
+                        .withShares(shared.getOrDefault(c.id(), List.of())))
                     .toList());
             return;
         }
@@ -43,7 +45,8 @@ public class RespondWithClaims {
         response.send(repository.list(sheet).stream()
                 .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
                         reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())).withLines(itemised.getOrDefault(c.id(), List.of()))
-                        .withPhotoProofs(photos.getOrDefault(c.id(), 0)))
+                        .withPhotoProofs(photos.getOrDefault(c.id(), 0))
+                        .withShares(shared.getOrDefault(c.id(), List.of())))
                 .toList());
     }
 }

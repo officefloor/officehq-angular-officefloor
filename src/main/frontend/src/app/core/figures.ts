@@ -258,6 +258,40 @@ export class Figures {
     return led.reduce((s, c) => s + (dues.get(c.name) ?? 0), 0);
   }
 
+  /**
+   * The parts of shared claims, worked out on each claim's due as its own person's figures count it (see personSum):
+   * each holder's part is the due times their share divided by 100, rounded half to even. taken: the parts handed
+   * out, by claim id (its own person keeps the rest); held: each holder's parts, by person id, with the claim.
+   */
+  readonly shareParts = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const taken = new Map<string, number>();
+    const held = new Map<string, { claim: Claim; part: number }[]>();
+    const onSheet = new Set(this.people.list().map((p) => p.id));
+    for (const p of this.people.list()) {
+      for (const c of counted.get(p.id) ?? []) {
+        if (!c.shares?.length) continue;
+        const halfUp = this.halfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
+        const due = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c));
+        if (due === null) continue;
+        let out = 0;
+        for (const h of c.shares) {
+          if (!onSheet.has(h.personId)) continue;
+          const part = roundHalfEven(due * cents(h.share), 10_000);
+          out += part;
+          const list = held.get(h.personId) ?? [];
+          list.push({ claim: c, part });
+          held.set(h.personId, list);
+        }
+        taken.set(c.id, out);
+      }
+    }
+    return { taken, held };
+  });
+
   personDue(p: Person): number | null {
     const sum = this.personSum(p);
     const cap = this.settings.capCents();
@@ -275,6 +309,7 @@ export class Figures {
   personSum(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
+    const shares = this.shareParts();
     let total = 0;
     let frozen = false;
     for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
@@ -286,7 +321,13 @@ export class Figures {
       // ended), keeps the person's due-total from being n/a
       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
       const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
+      total += (dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0)
+        - (shares.taken.get(c.id) ?? 0);
+    }
+    // the parts this person holds of others' shared claims
+    for (const h of shares.held.get(p.id) ?? []) {
+      total += h.part;
+      frozen = true;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
@@ -302,14 +343,23 @@ export class Figures {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
+    const shares = this.shareParts();
     const out = new Map<string, { settled: number; open: number; scored: number }>();
     for (const p of this.people.list()) {
       const split = { settled: 0, open: 0, scored: 0 };
+      // the parts this person holds of others' shared claims count like their own
+      for (const h of shares.held.get(p.id) ?? []) {
+        if (h.claim.status === 'SETTLED') {
+          split.settled += h.part;
+          if (!h.claim.corrects) split.scored += h.part;
+        } else split.open += h.part;
+      }
       for (const c of counted.get(p.id) ?? []) {
         const halfUp = this.halfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
-          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
+          (dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0)
+          - (shares.taken.get(c.id) ?? 0);
         if (c.status === 'SETTLED') {
           split.settled += due;
           if (!c.corrects) split.scored += due;

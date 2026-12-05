@@ -8,6 +8,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimShares;
 import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -18,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none; a shared claim's due goes to its holders, each their part — the due times their share divided by 100, rounded half to even — and its own person keeps the rest, in the due-total and the settled-total), and audits what a change moved: one ROLLUP line per
  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
@@ -33,9 +34,11 @@ public class Rollup {
     private final SettingsRepository settings;
     private final JdbcTemplate jdbc;
     private final Audit audit;
+    private final ClaimShares shares;
 
     public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingsRepository settings, JdbcTemplate jdbc, Audit audit) {
+            SettingsRepository settings, JdbcTemplate jdbc, Audit audit, ClaimShares shares) {
+        this.shares = shares;
         this.settings = settings;
         this.people = people;
         this.claims = claims;
@@ -54,17 +57,21 @@ public class Rollup {
         LocalDate policy = settings.policyDate(sheetId, today);
         Long cap = settings.cap(sheetId);
         List<Claim> claimList = claims.list(sheetId);
-        Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
-        long claimedTotal = 0;
-        List<Long> dueFigures = new java.util.ArrayList<>();
-        List<Long> overdueFigures = new java.util.ArrayList<>();
-        for (Person p : people.list(sheetId)) {
+        Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheetId);
+        List<Person> personList = people.list(sheetId);
+        // each person's due and settled figures before the cap, and whether they keep a figure whatever the rates
+        Map<Long, long[]> sums = new LinkedHashMap<>();
+        Map<Long, Boolean> keeps = new java.util.HashMap<>();
+        for (Person p : personList) sums.put(p.id(), new long[2]);
+        Map<Long, Long> claimedBy = new java.util.HashMap<>();
+        Map<Long, Long> overdueBy = new java.util.HashMap<>();
+        Map<Long, Integer> overdueCountBy = new java.util.HashMap<>();
+        for (Person p : personList) {
             long claimed = 0;
-            long due = 0;
             long overdue = 0;
-            long settled = 0;
             int overdueCount = 0;
             boolean kept = false;
+            long[] own = sums.get(p.id());
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
                 if (!c.correctsAnother()) claimed += c.amountCents();
@@ -75,16 +82,45 @@ public class Rollup {
                 int grace = p.graceOn(settings, c.date());
                 Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
-                due += figure == null ? 0 : figure;
-                if (c.status() == ClaimStatus.SETTLED && !c.correctsAnother()) settled += figure == null ? 0 : figure;
+                long fig = figure == null ? 0 : figure;
+                boolean scored = c.status() == ClaimStatus.SETTLED && !c.correctsAnother();
+                // each holder of a share takes their part of the claim's due; its own person keeps the rest
+                long ownPart = fig;
+                if (figure != null) {
+                    for (ClaimShares.Share h : shared.getOrDefault(c.id(), List.of())) {
+                        long[] theirs = sums.get(h.personId());
+                        if (theirs == null) continue;
+                        long part = ClaimShares.part(fig, h.shareBp());
+                        ownPart -= part;
+                        theirs[0] += part;
+                        if (scored) theirs[1] += part;
+                        keeps.put(h.personId(), true);
+                    }
+                }
+                own[0] += ownPart;
+                if (scored) own[1] += ownPart;
                 if (c.overdue(today, grace)) {
-                    overdue += figure == null ? 0 : figure;
+                    overdue += fig;
                     overdueCount++;
                 }
             }
+            if (kept) keeps.put(p.id(), true);
+            claimedBy.put(p.id(), claimed);
+            overdueBy.put(p.id(), overdue);
+            overdueCountBy.put(p.id(), overdueCount);
+        }
+        Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
+        long claimedTotal = 0;
+        List<Long> dueFigures = new java.util.ArrayList<>();
+        List<Long> overdueFigures = new java.util.ArrayList<>();
+        for (Person p : personList) {
+            long[] sum = sums.get(p.id());
+            boolean kept = keeps.getOrDefault(p.id(), false);
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
-                    !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
-            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue, settled, overdueCount));
+                    !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : sum[0], cap);
+            long claimed = claimedBy.get(p.id());
+            long overdue = overdueBy.get(p.id());
+            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue, sum[1], overdueCountBy.get(p.id())));
             claimedTotal += claimed;
             if (personDue != null) dueFigures.add(personDue);
             overdueFigures.add(overdue);

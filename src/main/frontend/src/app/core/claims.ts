@@ -63,6 +63,8 @@ export interface Claim {
   waived?: boolean;
   /** Held: a mark only; a held claim counts in every total all the same. */
   held?: boolean;
+  /** The people it is shared with, in the order added: each holder's person id and share (two decimals). */
+  shares?: { personId: string; share: string }[];
 }
 
 /** A claim's tags as a list, sorted. */
@@ -673,6 +675,22 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/hold`,
         {},
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Shares a claim with another person on the sheet; rejects (and changes nothing) when refused — the claim's own
+   * person, a person already holding a share, shares totalling more than 100.00, a share not more than 0.00, or a
+   * SETTLED, VOID or DELETED claim.
+   */
+  async share(sheetId: string, user: string, id: string, personId: string, share: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/share`,
+        { personId, share },
         { headers: headers(user) },
       ),
     );
