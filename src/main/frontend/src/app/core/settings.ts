@@ -50,6 +50,8 @@ export interface SheetSettings {
   escalateAfter?: string;
   /** The review SLA (a whole number of days, not dated): a REVIEW claim is late once its review day plus these is before the sheet's today; "" for none. */
   reviewSla?: string;
+  /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
+  proofKinds?: string;
   /** The delegations of the steward role, oldest first. */
   delegations?: Delegation[];
   /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
@@ -150,6 +152,7 @@ const EMPTY: SheetSettings = {
   graceDays: '',
   escalateAfter: '',
   reviewSla: '',
+  proofKinds: '',
   gradeGrace: {},
   gradeProofThreshold: {},
   delegations: [],
@@ -184,6 +187,9 @@ export const REVIEW_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** Grace days: a whole number of days, 0 or more, or blank (off). */
 export const GRACE_DAYS_PATTERN = /^(\d{1,5})?$/;
+
+/** The kinds a proof can be (receipt when none is chosen). */
+export const PROOF_KINDS: readonly string[] = ['receipt', 'photo'];
 
 /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
 export const POLICY_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -426,6 +432,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/escalate-after`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the sheet's proof kinds (comma separated; blank: none); rejects (and changes nothing) when refused. */
+  async setProofKinds(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/proof-kinds`,
           { value },
           { headers: headers(user) },
         ),

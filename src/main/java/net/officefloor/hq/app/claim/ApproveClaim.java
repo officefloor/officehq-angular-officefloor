@@ -27,7 +27,7 @@ public class ApproveClaim {
             throw new InvalidClaimStatusException("The user who last edited a claim cannot approve it.");
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
-        ProofCheck.check(claim, due, settings, people, "approved");
+        ProofCheck.check(claim, due, settings, people, repository, "approved");
         if (!repository.changeStatus(claim.id(), ClaimStatus.PENDING, ClaimStatus.SETTLED)) {
             throw new InvalidClaimStatusException("Only a PENDING claim can be approved.");
         }

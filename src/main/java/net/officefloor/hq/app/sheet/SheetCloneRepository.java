@@ -37,9 +37,9 @@ public class SheetCloneRepository {
     public void copy(String from, String to, String user) {
         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
-                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days)"
+                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds)"
                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days"
+                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds"
                 + " FROM sheet WHERE id = ?", to, user, from);
 
         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
@@ -175,10 +175,10 @@ public class SheetCloneRepository {
             if (person == null) continue;
             long newId = insertCopy("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, status,"
                     + " claim_number, settled_due_cents, opened_by, stated, stated_due_cents, claim_label, corrects_label,"
-                    + " list_order, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags,"
+                    + " list_order, due_by, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, ref, tags,"
                     + " void_reason, edited_by, settle_batch, terms, added_mark, escalated, waived)"
                     + " SELECT ?, ?, amount_cents, claim_date, note, status, NULL, settled_due_cents, opened_by, FALSE,"
-                    + " NULL, NULL, corrects_label, " + (++listOrder) + ", due_by, deferred_until, proofs, split_from,"
+                    + " NULL, NULL, corrects_label, " + (++listOrder) + ", due_by, deferred_until, proofs, proofs_photo, split_from,"
                     + " late_entry, reminded_on, ref, tags, void_reason, edited_by, settle_batch, terms,"
                     + " COALESCE(added_mark, id), escalated, waived FROM claim WHERE id = ?", to, person, o.id());
             for (Long log : ids("SELECT id FROM claim_log WHERE sheet_id = ? AND claim_id = " + o.id() + " ORDER BY id",

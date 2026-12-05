@@ -260,8 +260,34 @@ public class ClaimRepository {
 
     /** Raises a claim's proofs count by one; gives back the count it now has. */
     public int addProof(long id) {
-        jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ?", id);
+        return addProof(id, "receipt");
+    }
+
+    /** Raises a claim's proofs count by one proof of a kind (receipt or photo); gives back the count it now has. */
+    public int addProof(long id, String kind) {
+        if ("photo".equals(kind)) {
+            jdbc.update("UPDATE claim SET proofs = proofs + 1, proofs_photo = proofs_photo + 1 WHERE id = ?", id);
+        } else {
+            jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ?", id);
+        }
         return jdbc.queryForObject("SELECT proofs FROM claim WHERE id = ?", Integer.class, id);
+    }
+
+    /** How many of a claim's proofs are photos (the rest are receipts). */
+    public int photoProofs(long id) {
+        List<Integer> found = jdbc.query("SELECT proofs_photo FROM claim WHERE id = ?",
+                (rs, i) -> rs.getInt(1), id);
+        return found.isEmpty() ? 0 : found.get(0);
+    }
+
+    /** How many of each claim's proofs on the sheet are photos, by claim id (a claim with none is left out). */
+    public Map<Long, Integer> photoProofsBySheet(String sheetId) {
+        Map<Long, Integer> out = new HashMap<>();
+        jdbc.query("SELECT id, proofs_photo FROM claim WHERE sheet_id = ? AND proofs_photo > 0",
+                (ResultSet rs) -> {
+                    out.put(rs.getLong(1), rs.getInt(2));
+                }, sheetId);
+        return out;
     }
 
     /** Records the user who opened a claim. */

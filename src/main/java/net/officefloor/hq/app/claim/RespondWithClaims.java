@@ -24,10 +24,12 @@ public class RespondWithClaims {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Map<Long, List<String>> said = comments.linesBySheet(sheet, asOf);
             Map<Long, List<String>> itemised = claimLines.linesBySheet(sheet);
+            Map<Long, Integer> photos = repository.photoProofsBySheet(sheet);
             response.send(then.claims().stream()
                     .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null, then.voidReason(c.id()),
                             said.getOrDefault(c.id(), List.of()))
-                            .withLines(itemised.getOrDefault(c.id(), List.of())))
+                            .withLines(itemised.getOrDefault(c.id(), List.of()))
+                            .withPhotoProofs(photos.getOrDefault(c.id(), 0)))
                     .toList());
             return;
         }
@@ -37,9 +39,11 @@ public class RespondWithClaims {
         Map<Long, List<String>> said = comments.linesBySheet(sheet, null);
         Map<Long, Integer> batches = repository.settleBatches(sheet);
         Map<Long, List<String>> itemised = claimLines.linesBySheet(sheet);
+        Map<Long, Integer> photos = repository.photoProofsBySheet(sheet);
         response.send(repository.list(sheet).stream()
                 .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
-                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())).withLines(itemised.getOrDefault(c.id(), List.of())))
+                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())).withLines(itemised.getOrDefault(c.id(), List.of()))
+                        .withPhotoProofs(photos.getOrDefault(c.id(), 0)))
                 .toList());
     }
 }

@@ -1,6 +1,9 @@
-# Raise a claim's proofs count by one; refused (409, nothing written) for a SETTLED or VOID claim, or one in a closed period.
+# Raise a claim's proofs count by one proof of a kind (receipt or photo; blank: receipt); refused (409, nothing written) for any other kind; refused (409, nothing written) for a SETTLED or VOID claim, or one in a closed period.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
+  next: kind
+kind:
+  class: net.officefloor.hq.app.claim.ValidateProofKind
   next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim

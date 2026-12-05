@@ -69,7 +69,7 @@ public class SettleClaim {
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
         if (claim.status() == ClaimStatus.OPEN) {
-            ProofCheck.check(claim, due, settings, people, "settled");
+            ProofCheck.check(claim, due, settings, people, repository, "settled");
         }
         if (!claim.status().canBecome(ClaimStatus.SETTLED)) {
             throw new InvalidClaimStatusException(

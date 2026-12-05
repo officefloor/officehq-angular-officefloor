@@ -5,7 +5,7 @@ import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Session } from '../../core/session';
-import { Settings } from '../../core/settings';
+import { PROOF_KINDS, Settings } from '../../core/settings';
 import { VoidReasons } from '../../core/void-reasons';
 import { Templates } from '../../core/templates';
 import { AuditLog } from '../../core/audit-log';
@@ -114,6 +114,19 @@ import { AuditLog } from '../../core/audit-log';
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
           @if (c.splitFrom) {<span> split from #</span>}<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
+          (receipt <span data-testid="claim-proofs-receipt">{{ c.proofsReceipt ?? c.proofs ?? 0 }}</span>,
+          photo <span data-testid="claim-proofs-photo">{{ c.proofsPhoto ?? 0 }}</span>)
+          <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
+          <select
+            [id]="'claim-proof-kind-' + c.id"
+            data-testid="claim-proof-kind"
+            (change)="setProofKind(c.id, value($event))"
+          >
+            <option value="" [selected]="!proofKind()[c.id]">Choose a kind (receipt)</option>
+            @for (k of proofKinds; track k) {
+              <option [value]="k" [selected]="proofKind()[c.id] === k">{{ k }}</option>
+            }
+          </select>
           <button type="button" data-testid="claim-proof" (click)="addProof(c)"
             [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
@@ -367,6 +380,9 @@ export class PersonClaims {
   protected readonly rejectReason = signal<Record<string, string>>({});
   /** The void reason chosen for voiding a claim, by claim id. */
   protected readonly voidReason = signal<Record<string, string>>({});
+  /** The kind chosen for the next proof added to each claim, by claim id ("" or absent: none, a receipt). */
+  protected readonly proofKind = signal<Record<string, string>>({});
+  protected readonly proofKinds = PROOF_KINDS;
   protected readonly voidReasons = inject(VoidReasons);
   protected readonly templates = inject(Templates);
   /** The template chosen to add a claim from ("" for none). */
@@ -585,7 +601,8 @@ export class PersonClaims {
     const sheet = this.session.sheet();
     if (!sheet) return;
     try {
-      await this.store.addProof(sheet.id, this.session.user() ?? '', c.id);
+      await this.store.addProof(sheet.id, this.session.user() ?? '', c.id, this.proofKind()[c.id] ?? '');
+      this.proofKind.update((m) => ({ ...m, [c.id]: '' }));
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'A proof could not be added to the claim.');
@@ -691,6 +708,11 @@ export class PersonClaims {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The claim could not be moved.');
     }
+  }
+
+  protected setProofKind(id: string, kind: string): void {
+    this.proofKind.update((m) => ({ ...m, [id]: kind }));
+    this.setRowError(id, '');
   }
 
   protected setVoidReason(id: string, reason: string): void {

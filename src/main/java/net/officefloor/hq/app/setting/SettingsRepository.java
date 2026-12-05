@@ -490,6 +490,19 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET review_sla_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's proof kinds (not dated), in the order set; empty when there are none. */
+    public List<String> proofKinds(String sheetId) {
+        List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getString(1), sheetId);
+        String text = found.isEmpty() || found.get(0) == null ? "" : found.get(0).trim();
+        return text.isEmpty() ? List.of() : List.of(text.split(","));
+    }
+
+    /** Sets the sheet's proof kinds (empty: none). */
+    public void setProofKinds(String sheetId, List<String> kinds) {
+        jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds.isEmpty() ? null : String.join(",", kinds), sheetId);
+    }
+
     /** The sheet's pot in cents (not dated); null when there is none. */
     public Long pot(String sheetId) {
         List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",

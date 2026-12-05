@@ -19,6 +19,7 @@ public class RespondWithSettings {
         response.send((asOf != null
                 ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
                         .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
+                        .withProofKinds(String.join(",", repository.proofKinds(sheet)))
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }

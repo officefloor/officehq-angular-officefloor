@@ -11,6 +11,7 @@ import {
   FLOOR_PATTERN,
   ROUNDING_PATTERN,
   GRACE_DAYS_PATTERN,
+  PROOF_KINDS,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
   DEFAULT_PERMISSIONS,
@@ -108,6 +109,13 @@ import {
         Review SLA (days):
         <span data-testid="setting-review-sla-current">{{ settings.current().reviewSla ?? '' }}</span>
         @if (!settings.current().reviewSla) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
+        Proof kinds:
+        <span data-testid="setting-proof-kinds-current">{{ settings.current().proofKinds ?? '' }}</span>
+        @if (!settings.current().proofKinds) {
           <span>(none)</span>
         }
       </p>
@@ -363,6 +371,16 @@ import {
           [value]="reviewSla()"
           (input)="reviewSla.set(value($event)); reviewSlaTouched.set(true); settingsError.set('')"
           (focus)="reviewSlaTouched.set(true)"
+        />
+        <label for="setting-proof-kinds"
+          >Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label
+        >
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKinds()"
+          (input)="proofKinds.set(value($event)); proofKindsTouched.set(true); settingsError.set('')"
+          (focus)="proofKindsTouched.set(true)"
         />
         <label for="setting-parent">Parent sheet (a grade with no rate of its own takes the parent's; blank: none)</label>
         <input
@@ -645,6 +663,9 @@ export class SettingsPanel {
   protected readonly reviewSla = signal('');
   /** The review SLA was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly proofKinds = signal('');
+  /** The proof kinds were typed into, or focused (clearing already blank ones still saves them). */
+  protected readonly proofKindsTouched = signal(false);
   protected readonly parent = signal('');
   /** The parent sheet was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly parentTouched = signal(false);
@@ -787,6 +808,8 @@ export class SettingsPanel {
     const saveEscalateAfter = this.escalateAfterTouched();
     const reviewSla = this.reviewSla().trim();
     const saveReviewSla = this.reviewSlaTouched();
+    const proofKinds = this.proofKinds().trim();
+    const saveProofKinds = this.proofKindsTouched();
     const parent = this.parent().trim();
     const saveParent = this.parentTouched();
     const pot = this.pot().trim();
@@ -821,6 +844,7 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveEscalateAfter &&
         !saveReviewSla &&
+        !saveProofKinds &&
         !saveParent &&
         !savePot &&
         !saveAlertThreshold &&
@@ -908,6 +932,10 @@ export class SettingsPanel {
     }
     if (saveReviewSla && !GRACE_DAYS_PATTERN.test(reviewSla)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => PROOF_KINDS.includes(k.trim().toLowerCase()))) {
+      this.settingsError.set('The proof kinds must be a comma separated list of receipt and photo, or blank.');
       return;
     }
     if (saveFiscalStartMonth && !FISCAL_START_MONTH_PATTERN.test(fiscalStartMonth)) {
@@ -1021,6 +1049,11 @@ export class SettingsPanel {
         await this.settings.setReviewSla(sheet.id, user, reviewSla);
         this.reviewSla.set('');
         this.reviewSlaTouched.set(false);
+      }
+      if (saveProofKinds) {
+        await this.settings.setProofKinds(sheet.id, user, proofKinds);
+        this.proofKinds.set('');
+        this.proofKindsTouched.set(false);
       }
       if (saveParent) {
         await this.settings.setParent(sheet.id, user, parent);

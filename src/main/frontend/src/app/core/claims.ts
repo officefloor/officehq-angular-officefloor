@@ -33,6 +33,10 @@ export interface Claim {
   deferredUntil: string;
   /** How many proofs the claim has: one above the proof threshold needs one to be settled or approved. */
   proofs: number;
+  /** How many of its proofs are receipts (a proof added with no kind chosen is a receipt). */
+  proofsReceipt?: number;
+  /** How many of its proofs are photos. */
+  proofsPhoto?: number;
   /** The number of the claim it was split from; "" when it was not split from one. */
   splitFrom: string;
   /** Added while its period was soft-closed. */
@@ -653,14 +657,14 @@ export class Claims {
   }
 
   /**
-   * Adds a proof to a claim (not a SETTLED or VOID one, nor one in a closed period); rejects (and changes nothing)
+   * Adds a proof of a kind (receipt or photo; "" none chosen: a receipt) to a claim (not a SETTLED or VOID one, nor one in a closed period); rejects (and changes nothing)
    * when refused.
    */
-  async addProof(sheetId: string, user: string, id: string): Promise<void> {
+  async addProof(sheetId: string, user: string, id: string, kind = ''): Promise<void> {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/proof`,
-        null,
+        { kind },
         { headers: headers(user) },
       ),
     );

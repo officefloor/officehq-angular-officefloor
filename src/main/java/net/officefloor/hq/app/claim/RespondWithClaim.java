@@ -9,6 +9,7 @@ public class RespondWithClaim {
             ObjectResponse<ClaimResponse> response) {
         response.send(ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()),
                 locks.lockedBy(claim.sheetId(), claim.id()), repository.voidReason(claim.sheetId(), claim.id()),
-                comments.lines(claim.sheetId(), claim.id())).withLines(lines.lines(claim.id())));
+                comments.lines(claim.sheetId(), claim.id())).withLines(lines.lines(claim.id()))
+                .withPhotoProofs(repository.photoProofs(claim.id())));
     }
 }
