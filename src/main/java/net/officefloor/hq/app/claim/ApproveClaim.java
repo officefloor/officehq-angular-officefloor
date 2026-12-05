@@ -9,8 +9,8 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its live figure
- * (a PENDING claim is not bound by a statement) with its late charge on the sheet's today. Refused, changing
+ * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its figure
+ * (the one bound by a statement, else live) with its late charge on the sheet's today. Refused, changing
  * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
  * and its due is above the proof threshold in force for it (its grade's on its date, else the sheet's).
  */

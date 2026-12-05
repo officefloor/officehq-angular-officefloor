@@ -10,7 +10,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 
 /**
  * The due a claim would be fixed at if settled now, in cents (null when none): its figure — the one bound at
- * its person's last statement, except while PENDING; else its live due at its person's grade's rate in force on
+ * its person's last statement; else its live due at its person's grade's rate in force on
  * its date (no floor) — with its late charge on the sheet's today, then at least the floor in force on its date
  * (a correction takes neither), frozen in.
  */

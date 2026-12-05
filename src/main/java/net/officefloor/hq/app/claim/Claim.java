@@ -106,12 +106,12 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /**
      * The figure the claim shows, in cents: the due fixed when it was settled; else the figure bound at its
-     * person's last statement (not while PENDING: then it is live); else its live due ({@code live}, null when
+     * person's last statement (a PENDING claim too); else its live due ({@code live}, null when
      * no rate applies).
      */
     public Long figure(Long live) {
         if (frozen()) return settledDueCents;
-        if (stated && status != ClaimStatus.PENDING) return statedDueCents;
+        if (stated) return statedDueCents;
         return live;
     }
 
@@ -123,7 +123,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
     public boolean keepsFigure() {
         return (status == ClaimStatus.SETTLED && settledDueCents != null)
-                || (stated && statedDueCents != null && status != ClaimStatus.PENDING);
+                || (stated && statedDueCents != null);
     }
 
     /**

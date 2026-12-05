@@ -97,12 +97,12 @@ export function statusAt(c: Claim, end: string): ClaimStatus | undefined {
 
 /**
  * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
- * bound at its person's last statement (not while PENDING: then it is live); else its live due (null when
+ * bound at its person's last statement (a PENDING claim too); else its live due (null when
  * no rate applies).
  */
 export function figure(c: Claim, live: () => number | null): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return cents(c.settledDue);
-  if (c.stated && c.status !== 'PENDING') return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
+  if (c.stated) return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
   return live();
 }
 
@@ -110,7 +110,7 @@ export function figure(c: Claim, live: () => number | null): number | null {
 export function keepsFigure(c: Claim): boolean {
   return (
     (c.status === 'SETTLED' && !!c.settledDue) ||
-    (c.stated && c.status !== 'PENDING' && !!c.statedDue && c.statedDue !== 'n/a')
+    (c.stated && !!c.statedDue && c.statedDue !== 'n/a')
   );
 }
 
