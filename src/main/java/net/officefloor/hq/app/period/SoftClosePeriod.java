@@ -1,0 +1,29 @@
+package net.officefloor.hq.app.period;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.plugin.variable.Val;
+
+/**
+ * Soft-closes the period, fixing each person's due-total for it, and so its own (their sum), as they are now, while
+ * claims dated inside it can still be added and changed; refuses a period already closed or soft-closed, or a user
+ * whose role may not close (the permission matrix). The soft-closed period goes on.
+ */
+public class SoftClosePeriod {
+    public Period softClose(@Val Period period, PeriodRepository repository, Rollup rollup,
+            SettingsRepository settings, HttpServletRequest request) throws InvalidPeriodException {
+        if (!settings.allowed(period.sheetId(), AuditLine.user(request), "close")) {
+            throw new InvalidPeriodException("Your role may not close a period.");
+        }
+        if (period.closed()) {
+            throw new InvalidPeriodException("Period " + period.name()
+                    + (period.soft() ? " is already soft-closed." : " is already closed."));
+        }
+        Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
+        repository.softClose(period.id(), personTotals);
+        return period.softClosedWith(personTotals);
+    }
+}

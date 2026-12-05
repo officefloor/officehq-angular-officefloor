@@ -35,6 +35,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim it was split from; "" when it was not split from one. */
   splitFrom: string;
+  /** Added while its period was soft-closed. */
+  lateEntry?: boolean;
   /** The user whose open editor locks the claim for everyone else; "" when it is not locked. */
   lockedBy?: string;
 }

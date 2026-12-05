@@ -16,6 +16,8 @@ export interface Period {
   closedTotal: string;
   /** Each person's due-total fixed when it was closed, two decimals, by person id; empty while open. */
   personTotals: Record<string, string>;
+  /** Soft-closed (with closed): its figures are fixed, but claims dated inside it can still be added and changed. */
+  soft?: boolean;
 }
 
 /** A date: yyyy-mm-dd. */
@@ -76,6 +78,18 @@ export class Periods {
     const period = await firstValueFrom(
       this.http.post<Period>(
         `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/close`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
+  }
+
+  /** Soft-closes a period, fixing its figures while its claims stay changeable; rejects (and changes nothing) when refused. */
+  async softClose(sheetId: string, user: string, id: string): Promise<void> {
+    const period = await firstValueFrom(
+      this.http.post<Period>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/soft-close`,
         null,
         { headers: headers(user) },
       ),

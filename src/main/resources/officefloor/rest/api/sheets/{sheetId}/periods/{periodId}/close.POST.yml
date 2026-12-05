@@ -1,4 +1,4 @@
-# Close a period, fixing its due-total; refused (400, nothing written) when already closed.
+# Close a period (or a soft-closed one, fixing its figures afresh); refused (400, nothing written) when already closed.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: load

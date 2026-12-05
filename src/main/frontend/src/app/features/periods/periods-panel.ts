@@ -73,11 +73,13 @@ import { Session } from '../../core/session';
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             — due <span data-testid="period-due-total">{{ p.closed ? p.closedTotal : money(dueTotals().get(p.id) ?? 0) }}</span>
-            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
-            @if (!p.closed) {
+            — closed <span data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</span>
+            @if (!p.closed || p.soft) {
               <button type="button" data-testid="period-close" (click)="close(p)"
                 [attr.aria-label]="'Close period ' + p.name">Close</button>
             }
+            <button type="button" data-testid="period-soft-close" (click)="softClose(p)"
+              [attr.aria-label]="'Soft-close period ' + p.name">Soft-close</button>
             <button type="button" data-testid="period-reopen" (click)="reopen(p)"
               [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
             @if (rowError()[p.id]; as message) {
@@ -122,6 +124,19 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be closed.' }));
+    }
+  }
+
+  /** Soft-closes a period, fixing its figures while its claims stay changeable; a refusal shows the error on its row. */
+  protected async softClose(p: Period): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+    try {
+      await this.periods.softClose(sheet.id, this.session.user() ?? '', p.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be soft-closed.' }));
     }
   }
 

@@ -27,12 +27,12 @@ public class PeriodRepository {
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> personTotals
                         .computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(3)),
                 sheetId);
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total FROM period"
+        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
-                        Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of()))),
+                        Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft")),
                 sheetId);
     }
 
@@ -41,15 +41,24 @@ public class PeriodRepository {
         return list(sheetId).stream().filter(p -> p.id() == id).findFirst().orElse(null);
     }
 
-    /** The closed period on the sheet containing the date; null when none does. */
+    /** The (fully, not soft-) closed period on the sheet containing the date; null when none does. */
     public Period closedContaining(String sheetId, java.time.LocalDate date) {
-        return list(sheetId).stream().filter(p -> p.closed() && p.contains(date)).findFirst().orElse(null);
+        return list(sheetId).stream().filter(p -> p.hardClosed() && p.contains(date)).findFirst().orElse(null);
     }
 
     /** Closes the period, fixing each person's due-total for it (in cents, by person id) and its own as their sum. */
     public void close(long id, Map<Long, Long> personTotals) {
+        fix(id, personTotals, false);
+    }
+
+    /** Soft-closes the period, fixing each person's due-total for it and its own as their sum; claims stay changeable. */
+    public void softClose(long id, Map<Long, Long> personTotals) {
+        fix(id, personTotals, true);
+    }
+
+    private void fix(long id, Map<Long, Long> personTotals, boolean soft) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
-        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", total, id);
+        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ?", soft, total, id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
         for (Map.Entry<Long, Long> e : personTotals.entrySet()) {
             jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents) VALUES (?, ?, ?)",
@@ -59,7 +68,7 @@ public class PeriodRepository {
 
     /** Reopens the period: no longer closed, its due-total live again. */
     public void reopen(long id) {
-        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ?", id);
+        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
     }
 

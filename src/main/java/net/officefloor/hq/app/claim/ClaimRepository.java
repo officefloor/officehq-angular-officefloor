@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry";
 
     private final JdbcTemplate jdbc;
 
@@ -31,7 +31,7 @@ public class ClaimRepository {
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
                 rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
-                rs.getString("split_from"));
+                rs.getString("split_from"), rs.getBoolean("late_entry"));
     }
 
     /** The sheet's claims, newest first. */
@@ -47,14 +47,30 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good). */
+    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good); never a late entry. */
     public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
             LocalDate dueBy) {
+        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, false);
+    }
+
+    /**
+     * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its date
+     * falls inside one of the sheet's soft-closed periods.
+     */
+    public Claim insertEntry(String sheetId, long personId, long amountCents, LocalDate date, String note,
+            String corrects, LocalDate dueBy) {
+        Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0);
+    }
+
+    private Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+            LocalDate dueBy, boolean lateEntry) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by, late_entry)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -63,10 +79,11 @@ public class ClaimRepository {
             ps.setString(5, note);
             ps.setString(6, corrects);
             ps.setDate(7, Date.valueOf(dueBy));
+            ps.setBoolean(8, lateEntry);
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null, lateEntry);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */

@@ -24,10 +24,13 @@ public class AddPastedClaims {
             Person person = line.person();
             LocalDate date = valid.dateOr(sheet.todayDate());
             LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
-            Claim claim = repository.insert(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+            Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
                     valid.corrects(), dueBy);
             log.record(claim, user);
             ClaimAudit.record(audit, "CLAIM_ADDED", claim, user, people);
+            if (claim.lateEntry()) {
+                ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
+            }
         }
         return new ClaimPasteResponse(pasted.lines().size());
     }
