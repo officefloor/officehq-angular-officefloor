@@ -6,6 +6,6 @@ import net.officefloor.plugin.variable.Val;
 public class CheckEditedClaimCorrection {
     public void check(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository)
             throws InvalidClaimException {
-        CorrectionGuard.check(request, claim.sheetId(), claim.personId(), repository);
+        CorrectionGuard.check(request, claim.sheetId(), claim.personId(), repository, claim.id());
     }
 }
