@@ -37,8 +37,8 @@ public class OpenSelectedClaims {
                 refused++;
             }
         }
-        if (settings.isViewer(sheet, user)) {
-            return new BulkOpenResponse(0, refused + selected.size()); // a viewer changes nothing: every selected claim refused
+        if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
+            return new BulkOpenResponse(0, refused + selected.size()); // a viewer, or an archived sheet, changes nothing: every selected claim refused
         }
         List<Claim> all = claims.list(sheet);
         int opened = 0;

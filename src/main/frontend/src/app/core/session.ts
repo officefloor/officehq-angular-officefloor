@@ -11,6 +11,8 @@ export interface Sheet {
   id: string;
   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
   today: string;
+  /** An archived sheet shows everything and refuses every change. */
+  archived: boolean;
 }
 
 /** The signed-in name and the active sheet: everything else in the app is kept per sheet. */
@@ -78,5 +80,16 @@ export class Session {
     this.sheet.set(sheet);
     this.claims.today.set(sheet.today);
     this.settings.current.set(settings);
+  }
+
+  /** Archives the active sheet; rejects (and changes nothing) for anyone but a steward, or when already archived. */
+  async archive(): Promise<void> {
+    const current = this.sheet();
+    if (!current) return;
+    const headers = new HttpHeaders({ 'X-User': this.user() ?? '' });
+    const sheet = await firstValueFrom(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(current.id)}/archive`, null, { headers }),
+    );
+    this.sheet.set(sheet);
   }
 }

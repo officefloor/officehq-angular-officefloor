@@ -7,6 +7,6 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyToday {
     public Sheet apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository) {
         repository.setToday(sheet.id(), today);
-        return new Sheet(sheet.id(), today);
+        return new Sheet(sheet.id(), today, sheet.archived());
     }
 }

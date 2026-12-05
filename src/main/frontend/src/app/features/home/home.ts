@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { HeaderBar } from '../header/header-bar';
@@ -42,6 +43,10 @@ import { SummaryPanel } from '../summary/summary-panel';
           />
           <button type="submit" data-testid="sheet-today-save">Set today</button>
         </form>
+        <p>
+          Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+          <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+        </p>
         <app-settings-panel />
         <app-rates-panel />
         <app-periods-panel />
@@ -75,6 +80,11 @@ export class Home {
   protected readonly busy = signal(false);
   protected readonly todayInput = signal('');
 
+  /** The server's own refusal text, when it sent one. */
+  private reason(err: unknown): string {
+    return err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+  }
+
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
   }
@@ -102,8 +112,21 @@ export class Home {
     this.busy.set(true);
     try {
       await this.session.setToday(this.todayInput());
-    } catch {
-      this.error.set('Today must be a date (yyyy-mm-dd).');
+    } catch (err) {
+      this.error.set(this.reason(err) || 'Today must be a date (yyyy-mm-dd).');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.busy.set(true);
+    try {
+      await this.session.archive();
+    } catch (err) {
+      this.error.set(this.reason(err) || 'The sheet could not be archived.');
     } finally {
       this.busy.set(false);
     }

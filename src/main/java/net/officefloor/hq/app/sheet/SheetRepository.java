@@ -22,9 +22,8 @@ public class SheetRepository {
             jdbc.update("MERGE INTO sheet (id, created_by, today) KEY (id) VALUES (?, ?, ?)", id, user,
                     Date.valueOf(LocalDate.now()));
         }
-        LocalDate today = jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getDate(1).toLocalDate(), id);
-        return new Sheet(id, today);
+        return jdbc.queryForObject("SELECT today, archived FROM sheet WHERE id = ?",
+                (rs, i) -> new Sheet(id, rs.getDate(1).toLocalDate(), rs.getBoolean(2)), id);
     }
 
     /** The sheet's today: the date every decision and default date on the sheet uses. */
@@ -36,5 +35,16 @@ public class SheetRepository {
     /** Changes the sheet's today. */
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+    }
+
+    /** Whether the sheet is archived: false for a sheet never loaded. */
+    public boolean isArchived(String id) {
+        return Boolean.TRUE.equals(jdbc.query("SELECT archived FROM sheet WHERE id = ?",
+                rs -> rs.next() ? rs.getBoolean(1) : Boolean.FALSE, id));
+    }
+
+    /** Archives the sheet: from now on every change to it is refused. */
+    public void archive(String id) {
+        jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ?", id);
     }
 }
