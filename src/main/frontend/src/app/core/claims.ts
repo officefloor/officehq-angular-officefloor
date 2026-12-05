@@ -223,6 +223,25 @@ export class Claims {
     return result;
   }
 
+  /**
+   * Settles the ticked claims together, in list order, by the rules of settling one (a claim above a clerk's
+   * limit goes to PENDING and counts as settled); each that cannot be settled is left as it is. Shows the
+   * claims as they now are, unticks them all and gives back how many were settled and refused.
+   */
+  async bulkSettle(sheetId: string, user: string): Promise<{ settled: number; refused: number }> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ settled: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-settle`,
+        { ids },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    await this.reload(sheetId, user);
+    return result;
+  }
+
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
   async add(sheetId: string, user: string, personId: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(

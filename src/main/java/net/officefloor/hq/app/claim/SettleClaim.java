@@ -22,13 +22,20 @@ public class SettleClaim {
     public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
             RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
             throws InvalidClaimStatusException {
+        return settle(claim, AuditLine.user(request), repository, people, rates, settings, sheets);
+    }
+
+    /** Settles the claim as the user (or moves it to PENDING); refused (nothing written) when not allowed. */
+    static Claim settle(Claim claim, String user, ClaimRepository repository, PersonRepository people,
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets)
+            throws InvalidClaimStatusException {
         if (claim.status() == ClaimStatus.OPEN && claim.openedBy() != null
-                && claim.openedBy().equals(AuditLine.user(request))) {
+                && claim.openedBy().equals(user)) {
             throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
-                && !"steward".equals(settings.role(claim.sheetId(), AuditLine.user(request)))) {
+                && !"steward".equals(settings.role(claim.sheetId(), user))) {
             Long limit = settings.clerkLimit(claim.sheetId());
             if (limit != null && due > limit) {
                 return ClaimStatusChange.to(claim, ClaimStatus.PENDING, repository);

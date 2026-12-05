@@ -1,0 +1,11 @@
+# Settle the selected claims together, in list order; each that cannot be settled is left as it is (refused).
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkOpen
+  next: settle
+settle:
+  class: net.officefloor.hq.app.claim.SettleSelectedClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkSettle
+  govern: [ transaction ]

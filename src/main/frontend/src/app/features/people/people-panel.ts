@@ -96,6 +96,25 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
       @if (bulkOpenError()) {
         <p role="alert" data-testid="bulk-open-error">{{ bulkOpenError() }}</p>
       }
+      <p>
+        <button
+          type="button"
+          data-testid="bulk-settle"
+          [attr.aria-busy]="bulkSettling()"
+          (click)="bulkSettle()"
+        >
+          Settle selected claims
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">
+            settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
+      @if (bulkSettleError()) {
+        <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
+      }
       <ul data-testid="person-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -265,6 +284,12 @@ export class PeoplePanel {
   protected readonly bulkOpening = signal(false);
   protected readonly bulkOpenError = signal('');
 
+  /** How many the last bulk settle settled and refused; null while one runs or before the first. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  /** A bulk settle is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkSettling = signal(false);
+  protected readonly bulkSettleError = signal('');
+
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
@@ -321,6 +346,24 @@ export class PeoplePanel {
       this.bulkOpenError.set(reason || 'The selected claims could not be opened.');
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+
+  /** Settles the ticked claims together and shows how many were settled and refused. */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettling()) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.bulkSettling.set(true);
+    try {
+      this.bulkSettleResult.set(await this.claims.bulkSettle(sheet.id, this.session.user() ?? ''));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.bulkSettleError.set(reason || 'The selected claims could not be settled.');
+    } finally {
+      this.bulkSettling.set(false);
     }
   }
 
