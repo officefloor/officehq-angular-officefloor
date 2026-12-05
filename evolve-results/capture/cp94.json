@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a74334d0a0c800c227b7f19999a9a36e620bb0b8",
+  "reset_sha": "",
+  "preagent_sha": "a06984f9ee83124f1a75be887b8d830a069232ca",
+  "prev_sha": "a06984f9ee83124f1a75be887b8d830a069232ca",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.089405,
+    "input_tokens": 36,
+    "output_tokens": 13103,
+    "cache_read_tokens": 1019925,
+    "cache_creation_tokens": 77902,
+    "num_turns": 18,
+    "duration_ms": 381263,
+    "duration_api_ms": 111179,
+    "model": "claude-opus-5-5",
+    "session_id": "151b333e-25fb-4db8-af8e-78c433e0e77f",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own proof threshold, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it does**\n- **Setting it:** the Settings panel has a \"Proof threshold for grade A / B / C\" field for each grade, each with its own from-date. Saving one writes `SETTING_CHANGED key=proof-threshold-<grade> value=<amount>`, with `from=<date>` added when a date was given. Saving it blank clears the grade's own threshold, so the sheet's applies again.\n- **Showing it:** the panel shows each grade's own threshold in force on the sheet's today in `setting-proof-threshold-<grade>-current`, and \"(the sheet's)\" when the grade has none.\n- **Applying it:** when a claim with no proofs is settled or approved, the check first looks for a threshold of the person's grade in force on the claim's date. If there is none, it uses the sheet's threshold in force on that date.\n\n**One choice the request didn't spell out:** if a person's grade has changed over time, the check uses the grade they had on the claim's date, not their current grade. That matches how per-grade terms and grace already work.\n\n**Changes**\n- **Server:** new endpoint `PUT /api/sheets/{sheetId}/settings/proof-threshold/{grade}`, built like the per-grade terms and grace settings. `SettingsRepository` gained the per-grade lookups. `ProofCheck` (used by both settle and approve) now uses the per-grade lookup. The settings response gained a `gradeProofThreshold` map, including in the as-of-date snapshot.\n- **Front end:** the grade fields and display are in `settings-panel.ts`, and the save call is in `core/settings.ts`.\n- **No database migration:** the existing settings table already stores dated values by key, so the new `proof-threshold-<grade>` keys fit as they are.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.089405,
+        "num_turns": 18,
+        "duration_ms": 381263,
+        "duration_api_ms": 111179,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
