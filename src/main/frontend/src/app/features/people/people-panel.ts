@@ -28,6 +28,13 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
         Settled total <strong data-testid="rollup-settled-total">{{ money(figures.sheetSplit().settled) }}</strong>
         — open total <strong data-testid="rollup-open-total">{{ money(figures.sheetSplit().open) }}</strong>
       </p>
+      @if (figures.tagDues().length) {
+        <ul aria-label="Due total by tag" data-testid="tag-due-totals">
+          @for (t of figures.tagDues(); track t.tag) {
+            <li>Tag {{ t.tag }}: due total <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ money(t.due) }}</strong></li>
+          }
+        </ul>
+      }
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input

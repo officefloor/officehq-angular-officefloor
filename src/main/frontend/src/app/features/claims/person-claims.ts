@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, deferred, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, deferred, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -49,6 +49,13 @@ import { Settings } from '../../core/settings';
         [value]="ref()"
         (input)="ref.set(value($event)); error.set('')"
       />
+      <label [for]="'claim-tags-' + personId()">Tags (comma separated)</label>
+      <input
+        [id]="'claim-tags-' + personId()"
+        data-testid="claim-form-tags"
+        [value]="tags()"
+        (input)="tags.set(value($event)); error.set('')"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -75,6 +82,7 @@ import { Settings } from '../../core/settings';
           <span data-testid="claim-note">{{ c.note }}</span>
           @if (c.corrects) {<span> corrects #</span>}<span data-testid="claim-corrects">{{ c.corrects }}</span>
           @if (c.ref) {<span> ref </span>}<span data-testid="claim-ref">{{ c.ref }}</span>
+          @if (c.tags) {<span> tags </span>}<span data-testid="claim-tags">{{ shownTags(c) }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
@@ -211,6 +219,7 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
+  protected readonly tags = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
@@ -427,6 +436,7 @@ export class PersonClaims {
         note: c.note,
         corrects: c.corrects ?? '',
         ref: c.ref ?? '',
+        tags: c.tags ?? '',
       });
       this.inlineAmount.update((m) => {
         const next = { ...m };
@@ -517,6 +527,11 @@ export class PersonClaims {
     this.fill(locked);
   }
 
+  /** A claim's tags as shown: sorted, comma and space separated. */
+  protected shownTags(c: Claim): string {
+    return shownTags(c);
+  }
+
   /** Shows the claim in the form, to be saved. */
   private fill(c: Claim): void {
     this.editing.set(c.id);
@@ -525,6 +540,7 @@ export class PersonClaims {
     this.note.set(c.note);
     this.corrects.set(c.corrects);
     this.ref.set(c.ref ?? '');
+    this.tags.set(shownTags(c));
     this.error.set('');
   }
 
@@ -549,6 +565,7 @@ export class PersonClaims {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set('');
   }
 
@@ -568,6 +585,7 @@ export class PersonClaims {
       note: this.note(),
       corrects: this.corrects().trim(),
       ref: this.ref().trim(),
+      tags: this.tags(),
     };
     const user = this.session.user() ?? '';
     const id = this.editing();

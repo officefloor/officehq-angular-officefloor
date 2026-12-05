@@ -28,7 +28,7 @@ public class ResettleClaim {
         Long old = SettlingDue.of(claim, repository, people, rates, settings, sheets);
         Claim asOpen = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amountCents(), claim.date(),
                 claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
-                claim.corrects(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), claim.ref());
+                claim.corrects(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
         Long due = SettlingDue.of(asOpen, repository, people, rates, settings, sheets);
         repository.setSettledDue(claim.id(), due);
         return new ResettledClaim(claim.withSettledDue(due), old);

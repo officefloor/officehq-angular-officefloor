@@ -1,0 +1,4 @@
+# Every tag ever given to a claim on the sheet, sorted (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithUsedTags
+  govern: [ readonly-transaction ]

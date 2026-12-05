@@ -14,7 +14,7 @@ import net.officefloor.plugin.variable.Val;
  * Splits an amount (more than 0.00 and less than the claim's amount) off an OPEN claim: the claim keeps the rest
  * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and note,
  * the next number, opened by the signed-in user and due by its date plus the terms in force on it, is listed under
- * the person, split from the original's number, a late entry when the original is (a split is judged by the original
+ * the person, split from the original's number, carrying the original's tags, a late entry when the original is (a split is judged by the original
  * claim alone). Refused, changing nothing, for a claim that is not OPEN or is
  * deferred, an amount out of range, or a user whose role may not open a claim. The split goes on.
  */
@@ -48,9 +48,10 @@ public class SplitClaim {
                 claim.lateEntry());
         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
         repository.setSplitFrom(opened.id(), claim.number());
+        if (claim.tags() != null) repository.setTags(opened, claim.tags());
         return new ClaimSplit(original, new Claim(opened.id(), opened.sheetId(), opened.personId(),
                 opened.amountCents(), opened.date(), opened.note(), opened.status(), opened.number(),
                 opened.settledDueCents(), opened.openedBy(), opened.stated(), opened.statedDueCents(),
-                opened.corrects(), opened.dueBy(), opened.deferredUntil(), opened.proofs(), claim.number(), opened.lateEntry(), opened.remindedOn(), opened.ref()));
+                opened.corrects(), opened.dueBy(), opened.deferredUntil(), opened.proofs(), claim.number(), opened.lateEntry(), opened.remindedOn(), opened.ref(), claim.tags()));
     }
 }

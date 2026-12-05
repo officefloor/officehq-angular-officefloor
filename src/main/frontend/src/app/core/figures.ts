@@ -1,5 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue } from './claims';
+import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
 import { People, Person, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates } from './rates';
@@ -192,6 +192,29 @@ export class Figures {
       out.set(p.id, split);
     }
     return out;
+  });
+
+  /**
+   * For every tag ever used on the sheet, sorted: its due-total in cents — the dues (as in personSum, before the cap,
+   * not trimmed) of the counted claims that carry it; a claim with two tags counts in both.
+   */
+  readonly tagDues = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const totals = new Map<string, number>(this.claims.usedTags().map((t) => [t, 0]));
+    for (const p of this.people.list()) {
+      for (const c of counted.get(p.id) ?? []) {
+        const tags = tagsOf(c);
+        if (tags.length === 0) continue;
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const due =
+          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
+        for (const t of tags) totals.set(t, (totals.get(t) ?? 0) + due);
+      }
+    }
+    return [...totals].map(([tag, due]) => ({ tag, due }));
   });
 
   /** The sheet's settled-total and open-total in cents: everyone's added up (not trimmed). */

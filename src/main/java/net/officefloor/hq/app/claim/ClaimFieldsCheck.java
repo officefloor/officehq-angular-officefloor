@@ -19,6 +19,17 @@ public final class ClaimFieldsCheck {
     private ClaimFieldsCheck() {
     }
 
+    /** Tags as stored: each trimmed and lower-cased, blanks and repeats dropped, sorted, comma separated; null for none. */
+    public static String tags(String raw) {
+        if (raw == null) return null;
+        java.util.TreeSet<String> set = new java.util.TreeSet<>();
+        for (String t : raw.split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!tag.isEmpty()) set.add(tag);
+        }
+        return set.isEmpty() ? null : String.join(",", set);
+    }
+
     private static final Pattern NUMBER = Pattern.compile("\\S{1,600}");
 
     /** The claim's fields once checked (naming no claim it corrects); throws when one breaks a rule. */
@@ -32,7 +43,7 @@ public final class ClaimFieldsCheck {
      */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects)
             throws InvalidClaimException {
-        return check(rawAmount, rawDate, rawNote, rawCorrects, null);
+        return check(rawAmount, rawDate, rawNote, rawCorrects, null, null);
     }
 
     /**
@@ -42,6 +53,19 @@ public final class ClaimFieldsCheck {
      */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef)
             throws InvalidClaimException {
+        return check(rawAmount, rawDate, rawNote, rawCorrects, rawRef, null);
+    }
+
+    /**
+     * The claim's fields once checked, with its tags ({@code rawTags}: comma separated, each trimmed and lower-cased,
+     * blanks and repeats dropped, sorted; none = null); throws when one breaks a rule.
+     */
+    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef,
+            String rawTags) throws InvalidClaimException {
+        String tags = tags(rawTags);
+        if (tags != null && tags.length() > 2000) {
+            throw new InvalidClaimException("The tags are too long.");
+        }
         String ref = rawRef == null ? "" : rawRef.trim();
         if (ref.length() > 600) {
             throw new InvalidClaimException("The reference is too long.");
@@ -78,6 +102,6 @@ public final class ClaimFieldsCheck {
         if (note.length() > 2000) {
             throw new InvalidClaimException("The note is too long.");
         }
-        return new ValidClaim(cents, parsed, note, correctsNumber, ref.isEmpty() ? null : ref);
+        return new ValidClaim(cents, parsed, note, correctsNumber, ref.isEmpty() ? null : ref, tags);
     }
 }

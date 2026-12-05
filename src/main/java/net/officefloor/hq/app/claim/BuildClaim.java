@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Adds the claim to the person (a blank date is the sheet's entry date, else its today), due by its date plus the terms of the
- * person's grade in force on that date (the sheet's terms when the grade has none), fixed for good, with its reference; the stored
+ * person's grade in force on that date (the sheet's terms when the grade has none), fixed for good, with its reference and tags; the stored
  * claim goes to the next step.
  */
 public class BuildClaim {
@@ -18,6 +18,7 @@ public class BuildClaim {
         LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
         Claim claim = repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
                 request.corrects(), dueBy);
-        return request.ref() == null ? claim : repository.setRef(claim, request.ref());
+        if (request.ref() != null) claim = repository.setRef(claim, request.ref());
+        return request.tags() == null ? claim : repository.setTags(claim, request.tags());
     }
 }

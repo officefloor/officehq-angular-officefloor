@@ -43,6 +43,18 @@ export interface Claim {
   lockedBy?: string;
   /** Its external reference, unique on the sheet regardless of case; "" when none. */
   ref?: string;
+  /** Its tags: lower-cased, sorted, comma separated without spaces; "" when none. */
+  tags?: string;
+}
+
+/** A claim's tags as a list, sorted. */
+export function tagsOf(c: Claim): string[] {
+  return c.tags ? c.tags.split(',') : [];
+}
+
+/** A claim's tags as shown: sorted, comma and space separated. */
+export function shownTags(c: Claim): string {
+  return tagsOf(c).join(', ');
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -174,6 +186,8 @@ export interface ClaimFields {
   corrects: string;
   /** The external reference (surrounding spaces removed; blank = none); refused when already used on the sheet. */
   ref: string;
+  /** Comma separated tags: each trimmed and lower-cased, repeats dropped (blank = none). */
+  tags: string;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -284,6 +298,25 @@ export class Claims {
       if (corrected) date = corrected.date;
     }
     return date < policyDate;
+  }
+
+  /** The tags ever given to a claim on the sheet, as last read from the store. */
+  readonly storedTags = signal<string[]>([]);
+
+  /** Every tag ever used on the sheet, sorted: those read from the store and those the claims shown carry. */
+  readonly usedTags = computed(() => {
+    const all = new Set(this.storedTags());
+    for (const c of this.list()) for (const t of tagsOf(c)) all.add(t);
+    return [...all].sort();
+  });
+
+  /** Reads the tags ever used on a sheet from the store (without showing them). */
+  fetchTags(sheetId: string, user: string): Promise<string[]> {
+    return firstValueFrom(
+      this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/tags`, {
+        headers: headers(user),
+      }),
+    );
   }
 
   /** Reads a sheet's claims from the store (without showing them). */
