@@ -54,6 +54,8 @@ export interface Person {
   tags?: string;
   /** The person's snapshot lines, oldest first: the day being left and their due-total on it ("n/a" when none). */
   snapshots?: string[];
+  /** The person's statement lines still standing ("<statement date> <due-total>", "n/a" when none), oldest first. */
+  statementLines?: string[];
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */

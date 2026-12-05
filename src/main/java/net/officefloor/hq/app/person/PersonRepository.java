@@ -28,6 +28,8 @@ public class PersonRepository {
                     + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS retirement_list,"
                     + " (SELECT LISTAGG(CAST(ps.left_date AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_cents AS VARCHAR), 'n/a'), ',')"
                     + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
+                    + " (SELECT LISTAGG(CAST(st.statement_date AS VARCHAR) || ' ' || COALESCE(CAST(st.total_cents AS VARCHAR), 'n/a'), ',')"
+                    + " WITHIN GROUP (ORDER BY st.statement_date, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -48,7 +50,7 @@ public class PersonRepository {
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
                 rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
                 rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"),
-                snapshots(rs.getString("snapshot_list")));
+                snapshots(rs.getString("snapshot_list")), snapshots(rs.getString("statement_list")));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -313,10 +315,10 @@ public class PersonRepository {
      */
     public void cancelStatement(long id) {
         List<Long> last = jdbc.queryForList(
-                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", Long.class, id);
+                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY brought, id DESC LIMIT 1", Long.class, id);
         if (!last.isEmpty()) jdbc.update("DELETE FROM person_statement WHERE id = ?", last.get(0));
         List<java.util.Map<String, Object>> before = jdbc.queryForList(
-                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", id);
+                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY brought, id DESC LIMIT 1", id);
         Object total = before.isEmpty() ? null : before.get(0).get("total_cents");
         Object date = before.isEmpty() ? null : before.get(0).get("statement_date");
         jdbc.update("UPDATE person SET statement_count = GREATEST(statement_count - 1, 0), stated_total_cents = ?,"
@@ -408,8 +410,9 @@ public class PersonRepository {
 
     /**
      * Combines the statements of a person leaving into the person receiving them: the receiving person's count
-     * becomes their own plus the other's; their last statement stays theirs, or, having none, becomes the other's
-     * (with the other's statement history). The leaving person's statements are then gone.
+     * becomes their own plus the other's; their last statement stays theirs, or, having none, becomes the other's.
+     * The other's statements (their history) are brought over to show among the receiving person's, by date; brought
+     * to a person with statements of their own, they never become the last one.
      */
     private void combineStatements(long f, long t) {
         java.util.Map<String, Object> other = jdbc.queryForMap(
@@ -422,7 +425,7 @@ public class PersonRepository {
                     + " statement_date = ? WHERE id = ?", count, other.get("stated_total_cents"),
                     other.get("statement_date"), t);
         } else {
-            jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
+            jdbc.update("UPDATE person_statement SET person_id = ?, brought = TRUE WHERE person_id = ?", t, f);
             jdbc.update("UPDATE person SET statement_count = statement_count + ? WHERE id = ?", count, t);
         }
     }

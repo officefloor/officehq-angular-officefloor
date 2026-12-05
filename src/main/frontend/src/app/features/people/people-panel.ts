@@ -471,6 +471,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             @for (s of p.snapshots ?? []; track $index) {
               <span data-testid="person-snapshot-line">{{ s }}</span>
             }
+            @for (l of p.statementLines ?? []; track $index) {
+              <span data-testid="person-statement-line-line">{{ l }}</span>
+            }
             — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
             @if (columns.shows('hold')) {— on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
             @for (h of p.holds; track $index) {

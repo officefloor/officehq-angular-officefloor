@@ -13,14 +13,15 @@ import net.officefloor.hq.app.claim.Claim;
  * of the sheet's tree; {@code origin} the sheet they were transferred from ("" when never transferred);
  * {@code pastRetirements} each past retirement (from, to the day unretired), in the order they ended; {@code tags} their
  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
- * ("<day left> <due-total>"), oldest first.
+ * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
+ * ("<statement date> <due-total>"), oldest first.
  */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         java.util.List<HoldResponse> holds,
         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
         java.util.List<String> aliases, boolean clashing, String origin, java.util.List<HoldResponse> pastRetirements, String tags,
-        java.util.List<String> snapshots) {
+        java.util.List<String> snapshots, java.util.List<String> statementLines) {
 
     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
     public record GradeResponse(String grade, String from) {
@@ -64,6 +65,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.originSheetId() == null ? "" : p.originSheetId(),
                 p.pastRetirements().stream().map(r -> new HoldResponse(r.from().toString(), r.to().toString())).toList(),
                 p.tags() == null ? "" : p.tags(),
-                p.snapshots() == null ? java.util.List.of() : p.snapshots());
+                p.snapshots() == null ? java.util.List.of() : p.snapshots(),
+                p.statementLines() == null ? java.util.List.of() : p.statementLines());
     }
 }
