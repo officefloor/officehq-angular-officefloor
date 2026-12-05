@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 5df4d8527..6ea911c95 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -91,6 +91,11 @@ export function gradeOn(p: Person, date: string): Grade {
+   return gradeIn(p.grades ?? [], date) ?? p.grade;
+ }
+ 
++/** The person's name as the screen shows it: "<name> (<grade in force on the date>)". */
++export function nameWithGrade(p: Person, date: string): string {
++  return `${p.name} (${gradeOn(p, date)})`;
++}
++
+ /** The grade in force on a date (yyyy-mm-dd) among dated grades; undefined when none is. */
+ export function gradeIn(grades: readonly GradeFrom[], date: string): Grade | undefined {
+   let best: GradeFrom | undefined;
+diff --git a/src/main/frontend/src/app/core/tree-search.ts b/src/main/frontend/src/app/core/tree-search.ts
+index 14d1d5f0b..fe09b73d0 100644
+--- a/src/main/frontend/src/app/core/tree-search.ts
++++ b/src/main/frontend/src/app/core/tree-search.ts
+@@ -5,7 +5,7 @@ import { AsOf } from './as-of';
+ import { Claims, money } from './claims';
+ import { Figures } from './figures';
+ import { Holidays } from './holidays';
+-import { People, Person } from './people';
++import { People, Person, nameWithGrade } from './people';
+ import { Periods } from './periods';
+ import { Pools } from './pools';
+ import { Rates } from './rates';
+@@ -40,7 +40,7 @@ export class TreeSearch {
+     const lines = this.people
+       .list()
+       .filter((p) => matches(p, text))
+-      .map((p) => line(sheet.id, p, this.figures.personDue(p)));
++      .map((p) => line(sheet.id, p, sheet.today ?? '', this.figures.personDue(p)));
+     const ids = await firstValueFrom(
+       new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree`, {
+         headers: new HttpHeaders({ 'X-User': user }),
+@@ -75,17 +75,18 @@ export class TreeSearch {
+       session.user.set(user);
+       await session.loadSheet(id);
+       const figures = child.get(Figures);
++      const today = session.sheet()?.today ?? '';
+       return child
+         .get(People)
+         .list()
+         .filter((p) => matches(p, text))
+-        .map((p) => line(id, p, figures.personDue(p)));
++        .map((p) => line(id, p, today, figures.personDue(p)));
+     } finally {
+       child.destroy();
+     }
+   }
+ }
+ 
+-function line(sheetId: string, p: Person, due: number | null): string {
+-  return `${sheetId} ${p.name} ${due === null ? 'n/a' : money(due)}`;
++function line(sheetId: string, p: Person, today: string, due: number | null): string {
++  return `${sheetId} ${nameWithGrade(p, today)} ${due === null ? 'n/a' : money(due)}`;
+ }
+diff --git a/src/main/frontend/src/app/features/crews/crews-panel.ts b/src/main/frontend/src/app/features/crews/crews-panel.ts
+index 2ba34df46..39bce0127 100644
+--- a/src/main/frontend/src/app/features/crews/crews-panel.ts
++++ b/src/main/frontend/src/app/features/crews/crews-panel.ts
+@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
+ import { money } from '../../core/claims';
+ import { Crew, Crews } from '../../core/crews';
+ import { Figures } from '../../core/figures';
+-import { People } from '../../core/people';
++import { People, nameWithGrade } from '../../core/people';
+ import { Pools } from '../../core/pools';
+ import { Session } from '../../core/session';
+ 
+@@ -42,7 +42,7 @@ import { Session } from '../../core/session';
+         @for (r of rows(); track r.crew.name) {
+           <li [attr.data-testid]="'crew-row-' + r.crew.name">
+             <strong>{{ r.crew.name }}</strong>
+-            — lead <span data-testid="crew-lead">{{ r.crew.lead?.name ?? '' }}</span>
++            — lead <span data-testid="crew-lead">{{ r.lead }}</span>
+             — due-total <span data-testid="crew-due-total">{{ r.due }}</span>
+             <ul aria-label="Members">
+               @for (m of r.crew.members; track m.personId) {
+@@ -86,7 +86,13 @@ export class CrewsPanel {
+   /** Each crew with its due-total: the lead's and the members' due-totals added up, n/a skipped. */
+   protected readonly rows = computed(() => {
+     const dues = this.figures.crewDues();
+-    return this.crews.list().map((crew) => ({ crew, due: money(dues.get(crew.name) ?? 0) }));
++    const today = this.session.sheet()?.today ?? '';
++    const byId = new Map(this.people.list().map((p) => [p.id, p]));
++    return this.crews.list().map((crew) => {
++      const person = crew.lead ? byId.get(crew.lead.personId) : undefined;
++      const lead = person ? nameWithGrade(person, today) : (crew.lead?.name ?? '');
++      return { crew, lead, due: money(dues.get(crew.name) ?? 0) };
++    });
+   });
+ 
+   protected value(e: Event): string {
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 02c11272c..f3565994a 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -1,7 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
+ import { Claims, cents, money } from '../../core/claims';
+-import { GRADES, Grade, People, Person, gradeOn, personTagsOf } from '../../core/people';
++import { GRADES, Grade, People, Person, gradeOn, nameWithGrade, personTagsOf } from '../../core/people';
+ import { Figures } from '../../core/figures';
+ import { Periods } from '../../core/periods';
+ import { Rates } from '../../core/rates';
+@@ -370,7 +370,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               [checked]="people.selected().has(p.id)"
+               (change)="selectPerson(p.id, checked($event))"
+             />
+-            <span data-testid="person-name">{{ p.name }}</span>
++            <span data-testid="person-name">{{ shownName(p) }}</span>
+             <button
+               type="button"
+               data-testid="person-move-up"
+@@ -888,6 +888,11 @@ export class PeoplePanel {
+     return this.figures.personDue(p);
+   }
+ 
++  /** The name the screen shows: "<name> (<grade in force on the sheet's today>)". */
++  protected shownName(p: Person): string {
++    return nameWithGrade(p, this.today());
++  }
++
+   /** The grade the row shows: the one in force on the sheet's today. */
+   protected gradeToday(p: Person): Grade {
+     return gradeOn(p, this.today());
+@@ -909,12 +914,12 @@ export class PeoplePanel {
+ 
+   /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNames(p: Person): string {
+-    const byId = new Map(this.people.list().map((o) => [o.id, o.name]));
++    const byId = new Map(this.people.list().map((o) => [o.id, o]));
+     return this.patronShares(p)
+-      .map(({ id, share }) => ({ name: byId.get(id), share }))
+-      .filter((s): s is { name: string; share: number } => s.name !== undefined)
+-      .sort((a, b) => a.name.localeCompare(b.name))
+-      .map((s) => `${s.name} ${money(s.share)}`)
++      .map(({ id, share }) => ({ person: byId.get(id), share }))
++      .filter((s): s is { person: Person; share: number } => s.person !== undefined)
++      .sort((a, b) => a.person.name.localeCompare(b.person.name))
++      .map((s) => `${this.shownName(s.person)} ${money(s.share)}`)
+       .join(', ');
+   }
+ 
