@@ -19,6 +19,9 @@ import net.officefloor.plugin.variable.Val;
  * the paste adds, never a VOID or DELETED one) updates that claim: the newest matching DRAFT no earlier line
  * already updates, which must not be locked to another user nor have lines when the amount differs; a line whose
  * matches hold no such DRAFT is refused.
+ * Every line opens its claim, so a line is refused too when the sheet has a maximum of open claims per person and
+ * the line's person would then have more OPEN or PENDING claims than it (those before the paste plus the paste's
+ * earlier lines for them).
  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
  */
 public class CheckClaimPaste {
@@ -34,6 +37,11 @@ public class CheckClaimPaste {
         java.util.Set<Long> taken = new java.util.HashSet<>();
         List<PastedClaim> lines = new ArrayList<>();
         java.util.Set<String> refs = new java.util.HashSet<>();
+        Integer maxOpen = settings.maxOpen(sheet.id());
+        java.util.Map<Long, Long> openCount = new java.util.HashMap<>();
+        for (Claim c : before) {
+            if (c.status().isOpen()) openCount.merge(c.personId(), 1L, Long::sum);
+        }
         String[] raw = request.text().split("\\r?\\n", -1);
         for (int i = 0; i < raw.length; i++) {
             String line = raw[i];
@@ -105,6 +113,14 @@ public class CheckClaimPaste {
                 RetirementGuard.check(person, claim.dateOr(settings.newClaimDate(sheet)));
             } catch (ClaimAfterRetirementException e) {
                 throw new ClaimAfterRetirementException(at + e.getMessage());
+            }
+            if (maxOpen != null) {
+                long open = openCount.getOrDefault(person.id(), 0L);
+                if (open >= maxOpen) {
+                    throw new InvalidClaimException(at + person.name() + " already has " + open + " open claim"
+                            + (open == 1 ? "" : "s") + ", the sheet's maximum.");
+                }
+                openCount.put(person.id(), open + 1);
             }
             lines.add(new PastedClaim(person, claim, draft));
         }

@@ -50,6 +50,8 @@ export interface SheetSettings {
   escalateAfter?: string;
   /** The review SLA (a whole number of days, not dated): a REVIEW claim is late once its review day plus these is before the sheet's today; "" for none. */
   reviewSla?: string;
+  /** The maximum of OPEN or PENDING claims a person may have (a whole number, not dated): opening one more is refused; "" for none. */
+  maxOpen?: string;
   /** The mid score threshold (a whole number, not dated); "" when blank. */
   scoreMid?: string;
   /** The high score threshold (a whole number, not dated); "" when blank. */
@@ -165,6 +167,7 @@ const EMPTY: SheetSettings = {
   graceDays: '',
   escalateAfter: '',
   reviewSla: '',
+  maxOpen: '',
   scoreMid: '',
   scoreHigh: '',
   scoreLog: '',
@@ -497,6 +500,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/review-sla`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the maximum of open claims per person ("" none); rejects (and changes nothing) when refused. */
+  async setMaxOpen(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/max-open`,
           { value },
           { headers: headers(user) },
         ),

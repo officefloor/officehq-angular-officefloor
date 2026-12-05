@@ -530,6 +530,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET review_sla_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's maximum of OPEN or PENDING claims per person (not dated); null when none. */
+    public Integer maxOpen(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT max_open FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's maximum of open claims per person (null: none). */
+    public void setMaxOpen(String sheetId, Integer max) {
+        jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, sheetId);
+    }
+
     /** The sheet's mid score threshold (a whole number, not dated); null when blank. */
     public Integer scoreMid(String sheetId) {
         List<Integer> found = jdbc.query("SELECT score_mid FROM sheet WHERE id = ?",

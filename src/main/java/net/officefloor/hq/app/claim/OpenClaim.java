@@ -42,6 +42,7 @@ public class OpenClaim {
                     throw new InvalidClaimStatusException("Your role may not open a claim.");
                 }
                 checkCap(claim, repository, periods);
+                checkMaxOpen(claim, repository, settings, periods);
                 Claim review = ClaimStatusChange.to(claim, ClaimStatus.REVIEW, repository);
                 repository.setOpenedBy(review.id(), user);
                 return review.withOpenedBy(user);
@@ -63,6 +64,7 @@ public class OpenClaim {
             throw new InvalidClaimStatusException("Only a steward can review a claim.");
         }
         checkCap(claim, repository, periods);
+        checkMaxOpen(claim, repository, settings, periods);
         if (!repository.changeStatus(claim.id(), ClaimStatus.REVIEW, ClaimStatus.OPEN)) {
             throw new InvalidClaimStatusException("Only a REVIEW claim can be reviewed.");
         }
@@ -77,6 +79,7 @@ public class OpenClaim {
         }
         if (claim.status().canBecome(ClaimStatus.OPEN)) {
             checkCap(claim, repository, periods);
+            checkMaxOpen(claim, repository, settings, periods);
         }
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
@@ -114,6 +117,24 @@ public class OpenClaim {
         if (open >= period.cap()) {
             throw new InvalidClaimStatusException("The person already has " + open + " open claim"
                     + (open == 1 ? "" : "s") + " in period " + period.name() + ", its cap.");
+        }
+    }
+
+    /**
+     * Refuses opening the claim when the sheet has a maximum of open claims per person and the claim's person
+     * already has that many OPEN or PENDING claims.
+     */
+    static void checkMaxOpen(Claim claim, ClaimRepository repository, SettingsRepository settings,
+            PeriodRepository periods) throws InvalidClaimStatusException {
+        Integer max = settings.maxOpen(claim.sheetId());
+        if (max == null) return;
+        periods.lockSheet(claim.sheetId()); // one opening at a time counts against the maximum
+        long open = repository.list(claim.sheetId()).stream()
+                .filter(c -> c.id() != claim.id() && c.personId() == claim.personId() && c.status().isOpen())
+                .count();
+        if (open >= max) {
+            throw new InvalidClaimStatusException("The person already has " + open + " open claim"
+                    + (open == 1 ? "" : "s") + ", the sheet's maximum.");
         }
     }
 

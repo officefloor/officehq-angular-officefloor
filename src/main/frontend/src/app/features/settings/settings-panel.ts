@@ -123,6 +123,13 @@ import {
         }
       </p>
       <p>
+        Max open claims per person:
+        <span data-testid="setting-max-open-current">{{ settings.current().maxOpen ?? '' }}</span>
+        @if (!settings.current().maxOpen) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Score mid:
         <span data-testid="setting-score-mid-current">{{ settings.current().scoreMid ?? '' }}</span>
         — high:
@@ -420,6 +427,17 @@ import {
           [value]="reviewSla()"
           (input)="reviewSla.set(value($event)); reviewSlaTouched.set(true); settingsError.set('')"
           (focus)="reviewSlaTouched.set(true)"
+        />
+        <label for="setting-max-open"
+          >Max open claims per person (opening one more OPEN or PENDING claim is refused; whole number; blank: none)</label
+        >
+        <input
+          id="setting-max-open"
+          inputmode="numeric"
+          data-testid="setting-max-open"
+          [value]="maxOpen()"
+          (input)="maxOpen.set(value($event)); maxOpenTouched.set(true); settingsError.set('')"
+          (focus)="maxOpenTouched.set(true)"
         />
         <label for="setting-score-mid"
           >Score mid threshold (a person scoring at least this is MID; whole number; blank: no bands)</label
@@ -756,6 +774,9 @@ export class SettingsPanel {
   protected readonly reviewSla = signal('');
   /** The review SLA was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly maxOpen = signal('');
+  /** The maximum of open claims was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly maxOpenTouched = signal(false);
   protected readonly scoreMid = signal('');
   /** The mid score threshold was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly scoreMidTouched = signal(false);
@@ -929,6 +950,8 @@ export class SettingsPanel {
     const saveEscalateAfter = this.escalateAfterTouched();
     const reviewSla = this.reviewSla().trim();
     const saveReviewSla = this.reviewSlaTouched();
+    const maxOpen = this.maxOpen().trim();
+    const saveMaxOpen = this.maxOpenTouched();
     const scoreMid = this.scoreMid().trim();
     const saveScoreMid = this.scoreMidTouched();
     const scoreHigh = this.scoreHigh().trim();
@@ -974,6 +997,7 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveEscalateAfter &&
         !saveReviewSla &&
+        !saveMaxOpen &&
         !saveScoreMid &&
         !saveScoreHigh &&
         !saveScoreLog &&
@@ -1072,6 +1096,10 @@ export class SettingsPanel {
     }
     if (saveReviewSla && !GRACE_DAYS_PATTERN.test(reviewSla)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveMaxOpen && !GRACE_DAYS_PATTERN.test(maxOpen)) {
+      this.settingsError.set('The maximum of open claims must be a whole number, 0 or more, or blank.');
       return;
     }
     if (saveScoreMid && !SCORE_THRESHOLD_PATTERN.test(scoreMid)) {
@@ -1216,6 +1244,11 @@ export class SettingsPanel {
         await this.settings.setReviewSla(sheet.id, user, reviewSla);
         this.reviewSla.set('');
         this.reviewSlaTouched.set(false);
+      }
+      if (saveMaxOpen) {
+        await this.settings.setMaxOpen(sheet.id, user, maxOpen);
+        this.maxOpen.set('');
+        this.maxOpenTouched.set(false);
       }
       if (saveScoreMid) {
         await this.settings.setScoreMid(sheet.id, user, scoreMid);

@@ -23,6 +23,7 @@ public class RespondWithSettings {
                         .withDefaultGrade(repository.defaultGrade(sheet))
                         .withScoreThresholds(repository.scoreMid(sheet), repository.scoreHigh(sheet))
                         .withScoreLog(repository.scoreLog(sheet))
+                        .withMaxOpen(repository.maxOpen(sheet))
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }
