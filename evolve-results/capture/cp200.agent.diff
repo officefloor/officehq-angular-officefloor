@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 9ed8b3885..0acae59c5 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -61,7 +61,7 @@ export interface Claim {
+   mark?: number;
+   /** A steward waived its late charge: from then on it bears none, whatever its overdue state. */
+   waived?: boolean;
+-  /** Held: while OPEN or PENDING and not bound by a statement, it counts in no live total. */
++  /** Held: a mark only; a held claim counts in every total all the same. */
+   held?: boolean;
+ }
+ 
+@@ -284,7 +284,7 @@ export class Claims {
+   }
+ 
+   /**
+-   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as held or retired
++   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as retired
+    * (see leftOut), nor one deferred past the sheet's today.
+    */
+   private readonly counted = computed(() => {
+@@ -310,22 +310,17 @@ export class Claims {
+   }
+ 
+   /**
+-   * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
+-   * held itself, or dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
++   * Whether a claim is left out of the live totals: only as retired (see retiredOut). A hold — the claim's or its
++   * person's — leaves nothing out of any total; it only takes the person out of the pools' cuts.
+    */
+   private leftOut(c: Claim, today: string): boolean {
+-    if (!isOpen(c) || c.stated) return false;
+-    if (c.held) return true;
+-    const person = this.people.list().find((p) => p.id === c.personId);
+-    if (!person) return false;
+-    if (person.retiredFrom && today && today >= person.retiredFrom) return true;
+-    return person.holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
++    return this.retiredOut(c, today);
+   }
+ 
+   /**
+    * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
+    * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
+-   * sheet's today, or left out as held or retired (see leftOut).
++   * sheet's today, or left out as retired (see leftOut).
+    */
+   countsAtEnd(c: Claim, end: string): boolean {
+     const status = statusAt(c, end);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 1ffec83c4..c8429ada0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -16,7 +16,7 @@ import java.time.LocalDate;
+  * and its external reference (null when none), and its tags (lower-cased, sorted, comma separated; null when none),
+  * and its added mark (null: its own id; see {@link #addedMark()}), and whether a steward has waived its late charge
+  * (a waived claim bears no late charge from then on, whatever its overdue state), and whether it is held (a held
+- * claim, while OPEN or PENDING and not bound by a statement, still counts in claimed but in no due figure, as a held person's claims).
++ * claim counts in every total all the same, as a held person's claims do).
+  */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 2dc1649fc..f32f3e54c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -8,8 +8,8 @@ import java.util.List;
+  * {@code grades} — at a version bumped on every edit, with how many
+  * statements they have had, the last one's due-total in cents (null when n/a or none) and its date (null when none),
+  * the date they are retired from (null when not retired; set means retired at once, whatever the date), and
+- * their holds (each from a from-date to an optional to-date: their OPEN and PENDING claims dated within one, and not bound
+- * by a statement, count in no live total), and the ids of
++ * their holds (each from a from-date to an optional to-date: a person held on a day gets no pool cut that day;
++ * their claims count in every total all the same), and the ids of
+  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
+  * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
+  * (each from its from-date to the day they were unretired), in the order they ended, and their tags (lower-cased,
+@@ -124,12 +124,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     }
+ 
+     /**
+-     * Whether a claim of theirs is left out of the live totals as held or retired: it is OPEN or PENDING, not bound
+-     * by a statement, and held itself, or dated within one of their holds, or their retirement date is reached on
+-     * {@code today}.
++     * Whether a claim of theirs is left out of the live totals as retired: it is OPEN or PENDING, not bound by a
++     * statement, and their retirement date is reached on {@code today}. A hold (theirs or the claim's) leaves
++     * nothing out: it only takes them out of the pools' cuts.
+      */
+     public boolean leftOut(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+-        return c.status().isOpen() && !c.stated() && (c.held() || heldOn(c.date()) || retiredOn(today));
++        return c.status().isOpen() && !c.stated() && retiredOn(today);
+     }
+ 
+     /**
+@@ -142,7 +142,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     }
+ 
+     /**
+-     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
++     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as retired
+      * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
+      */
+     public boolean countsLive(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index ec469662b..280d2a39a 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims held, or dated within one of their holds, still count in their claimed but in no due figure; all of them once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
++ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
+  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
+  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
+  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
+@@ -112,7 +112,7 @@ public class Rollup {
+      * added (0 with nothing that counts): their claims due by in it (their period is that of their due-by) counted by the status each had at the end of
+      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
+      * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
+-     * dated within one of their holds or their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
++     * their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
+      * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
+      * with its late charge on the sheet's today on top.
+      */
