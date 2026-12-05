@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index c7de97c75..d17757a00 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -1,6 +1,6 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
+-import { Claims, money } from '../../core/claims';
++import { Claims, cents, money } from '../../core/claims';
+ import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
+ import { Figures } from '../../core/figures';
+ import { Periods } from '../../core/periods';
+@@ -360,13 +360,20 @@ export class PeoplePanel {
+       .join(', ');
+   }
+ 
+-  /** The person's backing in cents: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
++  /**
++   * The person's backing in cents: their patrons' SETTLED claims dated within the 90 days up to and including
++   * the sheet's today, each at its frozen figure, added up; 0 with none.
++   */
+   protected backing(p: Person): number {
+     const ids = new Set(p.patrons ?? []);
+-    return this.people
++    if (ids.size === 0) return 0;
++    const today = this.today();
++    if (!today) return 0;
++    const from = addDays(today, -89);
++    return this.claims
+       .list()
+-      .filter((o) => ids.has(o.id))
+-      .reduce((s, o) => s + (this.personDue(o) ?? 0), 0);
++      .filter((c) => ids.has(c.personId) && c.status === 'SETTLED' && c.date >= from && c.date <= today)
++      .reduce((s, c) => s + (c.settledDue ? cents(c.settledDue) : 0), 0);
+   }
+ 
+   /** Opens the ticked claims together and shows how many were opened and refused. */
+@@ -670,3 +677,9 @@ export class PeoplePanel {
+ function csvValue(v: string): string {
+   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+ }
++
++/** The yyyy-mm-dd date the given number of days after (or, negative, before) a yyyy-mm-dd date. */
++function addDays(date: string, days: number): string {
++  const [y, m, d] = date.split('-').map(Number);
++  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
++}
