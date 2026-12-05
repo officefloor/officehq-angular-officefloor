@@ -1,0 +1,64 @@
+{
+  "checkpoint": 85,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp85_grace-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d55f9a9e5d21183dafad20016562bb48d50d49ea",
+  "reset_sha": "",
+  "preagent_sha": "66e3ecadcce219ad77ff98f799a3e2c3d7c02c7c",
+  "prev_sha": "66e3ecadcce219ad77ff98f799a3e2c3d7c02c7c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5011550000000002,
+    "input_tokens": 60,
+    "output_tokens": 19161,
+    "cache_read_tokens": 1938235,
+    "cache_creation_tokens": 91256,
+    "num_turns": 30,
+    "duration_ms": 425583,
+    "duration_api_ms": 166629,
+    "model": "claude-opus-5-5",
+    "session_id": "af266ca5-ce9c-4a51-a93a-cd781fdb468c",
+    "stop_reason": "success",
+    "result_text": "Grace days can now be set per grade, and all 4 tests in `e2e/specs/acceptance.spec.ts` pass under `bin/e2e`.\n\n**How it behaves**\n- Each grade (A, B, C) has its own grace setting, dated like the floor. A blank value means no grace, and an invalid value is refused with the settings error.\n- For each claim, the app takes the person's grade in force on the claim's date, then that grade's grace in force on the same date. The claim is overdue only when its due-by plus the grace is before the sheet's today.\n- The 30-day boundaries for the late charge are counted from the due-by plus the grace.\n- The due-by shown on the claim is unchanged.\n- Each save writes `SETTING_CHANGED key=grace-<grade> value=<days>` to the audit file, with `from=<date>` when a from-date is given. Like the late-percent setting, it then writes `ROLLUP`/`TOTALS` lines for any figures the change moved.\n\n**Where the changes are**\n- **Stored data:** no migration was needed. The values go into the existing dated-settings table under the keys `grace-A`, `grace-B` and `grace-C`.\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/settings/grace/{grade}`, built the same way as the per-grade terms one. `Claim.overdue`, `lateChargeCents` and `dueWithCharge` now take the grace days. Every caller passes them in: the rollup, statements (including statements as of an earlier date), and the due fixed when a claim is settled.\n- **Front end:** the settings panel has a grace input, a from-date input and a current-value display for each grade. The same grace rule is applied to the claim's overdue flag and due, and to the person, rollup and period figures.\n\nThe existing sheet-wide \"grace days\" setting, which closes periods automatically, is untouched and separate from the new per-grade one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5011550000000002,
+        "num_turns": 30,
+        "duration_ms": 425583,
+        "duration_api_ms": 166629,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp85.agent.jsonl",
+  "agent_diff_file": "cp85.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
