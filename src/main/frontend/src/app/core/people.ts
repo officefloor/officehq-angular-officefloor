@@ -58,6 +58,8 @@ export interface Person {
   statementLines?: string[];
   /** The reason of the person's flag in force on the sheet's today; "" when none is. */
   flag?: string;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; "" when none. */
+  approver?: string;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -310,6 +312,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/flag`,
         { reason, until },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Sets the person's approver (a user name; "" = none); rejects (and changes nothing) when refused. */
+  async setApprover(sheetId: string, user: string, id: string, approver: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/approver`,
+        { user: approver },
         { headers: headers(user) },
       ),
     );

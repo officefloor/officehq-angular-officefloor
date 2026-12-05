@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
 /**
  * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its figure
  * (the one bound by a statement, else live) with its late charge on the sheet's today. Refused, changing
- * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
+ * nothing, when the claim is not PENDING, the user is neither a steward nor the person's approver, or the user opened or last edited the claim, or it has no proofs
  * and its due is above the proof threshold in force for it (its grade's on its date, else the sheet's).
  */
 public class ApproveClaim {
@@ -19,7 +19,7 @@ public class ApproveClaim {
             RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
             throws InvalidClaimStatusException {
         String user = AuditLine.user(request);
-        StewardCheck.check(claim, settings, user, "approve");
+        StewardCheck.check(claim, settings, people, user, "approve");
         if (claim.openedBy() != null && claim.openedBy().equals(user)) {
             throw new InvalidClaimStatusException("The user who opened a claim cannot approve it.");
         }

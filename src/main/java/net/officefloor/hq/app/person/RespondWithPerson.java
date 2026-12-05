@@ -13,6 +13,6 @@ public class RespondWithPerson {
         boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
         String flag = people.flagsInForce(person.sheetId()).get(person.id());
         response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing)
-                .withFlag(flag));
+                .withFlag(flag).withApprover(people.approver(person.id())));
     }
 }

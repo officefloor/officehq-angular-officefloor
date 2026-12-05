@@ -25,14 +25,15 @@ public class RespondWithPeople {
         String user = AuditLine.user(request);
         Set<String> treeNames = repository.namesInSheets(sheets.tree(sheet));
         java.util.Map<Long, String> flags = repository.flagsInForce(sheet);
+        java.util.Map<Long, String> approvers = repository.approvers(sheet);
         LocalDate asOf = AsOfView.of(request);
         if (asOf != null) {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Set<Long> watched = then.watchedBy(user);
-            response.send(then.people().stream().map(p -> p.withSnapshotsBefore(asOf)).map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id()))).toList());
+            response.send(then.people().stream().map(p -> p.withSnapshotsBefore(asOf)).map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id())).withApprover(approvers.get(p.id()))).toList());
             return;
         }
         Set<Long> watched = watches.watchedBy(sheet, user);
-        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id()))).toList());
+        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id())).withApprover(approvers.get(p.id()))).toList());
     }
 }

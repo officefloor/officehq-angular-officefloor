@@ -15,20 +15,28 @@ import net.officefloor.hq.app.claim.Claim;
  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
  * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
  * ("<statement date> <due-total>"), in the order taken (by the sheet's today each was taken on); {@code flag} the
- * reason of their flag in force on the sheet's today ("" when none).
+ * reason of their flag in force on the sheet's today ("" when none); {@code approver} the user who may approve
+ * or reject their PENDING claims as a steward may ("" when none).
  */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         java.util.List<HoldResponse> holds,
         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
         java.util.List<String> aliases, boolean clashing, String origin, java.util.List<HoldResponse> pastRetirements, String tags,
-        java.util.List<String> snapshots, java.util.List<String> statementLines, String flag) {
+        java.util.List<String> snapshots, java.util.List<String> statementLines, String flag, String approver) {
 
     /** This person with the reason of their flag in force on the sheet's today ("" when none). */
     public PersonResponse withFlag(String reason) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retired,
                 retiredFrom, held, holds, patrons, grades, watched, terms, contact, aliases, clashing, origin,
-                pastRetirements, tags, snapshots, statementLines, reason == null ? "" : reason);
+                pastRetirements, tags, snapshots, statementLines, reason == null ? "" : reason, approver);
+    }
+
+    /** This person with their approver ("" when none). */
+    public PersonResponse withApprover(String user) {
+        return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retired,
+                retiredFrom, held, holds, patrons, grades, watched, terms, contact, aliases, clashing, origin,
+                pastRetirements, tags, snapshots, statementLines, flag, user == null ? "" : user);
     }
 
     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
@@ -74,6 +82,6 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.pastRetirements().stream().map(r -> new HoldResponse(r.from().toString(), r.to().toString())).toList(),
                 p.tags() == null ? "" : p.tags(),
                 p.snapshots() == null ? java.util.List.of() : p.snapshots(),
-                p.statementLines() == null ? java.util.List.of() : p.statementLines(), "");
+                p.statementLines() == null ? java.util.List.of() : p.statementLines(), "", "");
     }
 }

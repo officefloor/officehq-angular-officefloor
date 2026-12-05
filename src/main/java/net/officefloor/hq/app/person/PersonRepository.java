@@ -386,6 +386,26 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** Sets the person's approver (null = none). */
+    public void setApprover(long id, String user) {
+        jdbc.update("UPDATE person SET approver = ? WHERE id = ?", user, id);
+    }
+
+    /** The person's approver, or null when they have none. */
+    public String approver(long id) {
+        List<String> found = jdbc.query("SELECT approver FROM person WHERE id = ? AND approver IS NOT NULL",
+                (rs, i) -> rs.getString("approver"), id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The sheet's approvers, by person id (only people who have one). */
+    public java.util.Map<Long, String> approvers(String sheetId) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, approver FROM person WHERE sheet_id = ? AND approver IS NOT NULL",
+                rs -> { out.put(rs.getLong("id"), rs.getString("approver")); }, sheetId);
+        return out;
+    }
+
     /** The reasons of the sheet's flags in force on the sheet's today, by person id. */
     public java.util.Map<Long, String> flagsInForce(String sheetId) {
         java.util.Map<Long, String> out = new java.util.HashMap<>();

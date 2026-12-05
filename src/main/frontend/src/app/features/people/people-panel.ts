@@ -586,6 +586,24 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Flag
             </button>
+            — approver <span data-testid="person-approver">{{ p.approver ?? '' }}</span>
+            <label [for]="'approver-' + p.id">Approver</label>
+            <input
+              type="text"
+              [id]="'approver-' + p.id"
+              data-testid="person-approver-input"
+              [value]="approverInput()[p.id] ?? ''"
+              (input)="setHoldDate(approverInput, p.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-approver-save"
+              [attr.aria-label]="'Set approver of ' + p.name"
+              [attr.aria-busy]="settingApprover()[p.id] ?? false"
+              (click)="saveApprover(p)"
+            >
+              Set approver
+            </button>
             — watched <span data-testid="person-watched">{{ p.watched ? 'yes' : 'no' }}</span>
             <button
               type="button"
@@ -766,6 +784,10 @@ export class PeoplePanel {
   protected readonly flagReason = signal<Record<string, string>>({});
   /** The until-date typed for a flag, by person id ("" = the sheet's today). */
   protected readonly flagUntil = signal<Record<string, string>>({});
+  /** The approver typed, by person id. */
+  protected readonly approverInput = signal<Record<string, string>>({});
+  /** An approver is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly settingApprover = signal<Record<string, boolean>>({});
   /** A flag is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly flagging = signal<Record<string, boolean>>({});
   /** A hold is waiting for its answer, by person id; another press meanwhile is ignored. */
@@ -1581,6 +1603,29 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || p.name + ' could not be flagged: only a steward can, with a reason.');
     } finally {
       this.flagging.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Sets the person's approver to the user typed ("" = none). A refusal shows the error on the row. */
+  protected async saveApprover(p: Person): Promise<void> {
+    if (this.settingApprover()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.settingApprover.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.setApprover(sheet.id, user, p.id, (this.approverInput()[p.id] ?? '').trim());
+      this.approverInput.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The approver of ' + p.name + ' could not be set: it must be a single user name.');
+    } finally {
+      this.settingApprover.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 
