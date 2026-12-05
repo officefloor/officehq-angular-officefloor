@@ -105,6 +105,15 @@ import {
           <span>(none)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold for grade {{ g }}:
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ settings.proofThresholdFor(g) }}</span>
+          @if (!settings.proofThresholdFor(g)) {
+            <span>(the sheet's)</span>
+          }
+        </p>
+      }
       <p>
         Note threshold:
         <span data-testid="setting-note-threshold-current">{{ settings.current().noteThreshold ?? '' }}</span>
@@ -310,6 +319,30 @@ import {
           [value]="proofThresholdFrom()"
           (input)="proofThresholdFrom.set(value($event)); proofThresholdTouched.set(true); settingsError.set('')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g"
+            >Proof threshold for grade {{ g }} (in force for a claim of the grade on its date; blank: none, the
+            sheet's applies)</label
+          >
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            [value]="gradeProofThreshold()[g] ?? ''"
+            (input)="setGradeProofThreshold(g, value($event))"
+            (focus)="touchGradeProofThreshold(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'"
+            >Proof threshold for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label
+          >
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            type="date"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="gradeProofThresholdFrom()[g] ?? ''"
+            (input)="setGradeProofThresholdFrom(g, value($event))"
+          />
+        }
         <label for="setting-note-threshold"
           >Note threshold (a claim whose due is above it cannot be opened with an empty note; blank: none)</label
         >
@@ -439,6 +472,10 @@ export class SettingsPanel {
   protected readonly gradeGrace = signal<Record<string, string>>({});
   /** The from-date typed for each grade's grace days, by grade. */
   protected readonly gradeGraceFrom = signal<Record<string, string>>({});
+  /** The proof thresholds typed (or focused) for each grade since the last save, by grade: only those are saved. */
+  protected readonly gradeProofThreshold = signal<Record<string, string>>({});
+  /** The from-date typed for each grade's proof threshold, by grade. */
+  protected readonly gradeProofThresholdFrom = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly latePctTouched = signal(false);
   protected readonly policyDate = signal('');
@@ -504,6 +541,21 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected setGradeProofThreshold(grade: string, v: string): void {
+    this.gradeProofThreshold.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
+  /** Focusing a grade's proof threshold marks it to be saved (clearing an already blank one still saves it). */
+  protected touchGradeProofThreshold(grade: string): void {
+    this.gradeProofThreshold.update((t) => (grade in t ? t : { ...t, [grade]: '' }));
+  }
+
+  protected setGradeProofThresholdFrom(grade: string, v: string): void {
+    this.gradeProofThresholdFrom.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
   protected setGradeTermsFrom(grade: string, v: string): void {
     this.gradeTermsFrom.update((t) => ({ ...t, [grade]: v }));
     this.settingsError.set('');
@@ -544,6 +596,7 @@ export class SettingsPanel {
     const saveTerms = this.termsTouched();
     const gradeTerms = Object.entries(this.gradeTerms()).map(([g, v]) => [g, v.trim()] as const);
     const gradeGrace = Object.entries(this.gradeGrace()).map(([g, v]) => [g, v.trim()] as const);
+    const gradeProof = Object.entries(this.gradeProofThreshold()).map(([g, v]) => [g, v.trim()] as const);
     const saveLatePct = this.latePctTouched();
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
@@ -566,6 +619,7 @@ export class SettingsPanel {
         !saveTerms &&
         gradeTerms.length === 0 &&
         gradeGrace.length === 0 &&
+        gradeProof.length === 0 &&
         !saveLatePct &&
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
@@ -585,6 +639,7 @@ export class SettingsPanel {
     };
     const gradeFroms = this.gradeTermsFrom();
     const graceFroms = this.gradeGraceFrom();
+    const proofFroms = this.gradeProofThresholdFrom();
     const fromsSaved = [
       saveLimit ? froms.limit : '',
       saveFloor ? froms.floor : '',
@@ -595,6 +650,7 @@ export class SettingsPanel {
       saveNoteThreshold ? froms.noteThreshold : '',
       ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
       ...gradeGrace.map(([g]) => (graceFroms[g] ?? '').trim()),
+      ...gradeProof.map(([g]) => (proofFroms[g] ?? '').trim()),
     ];
     if (fromsSaved.some((f) => !POLICY_DATE_PATTERN.test(f) || (f !== '' && Number.isNaN(Date.parse(f))))) {
       this.settingsError.set('The from-date must be a date (yyyy-mm-dd), or blank.');
@@ -645,6 +701,10 @@ export class SettingsPanel {
       return;
     }
     if (saveProofThreshold && !PROOF_THRESHOLD_PATTERN.test(proofThreshold)) {
+      this.settingsError.set('The proof threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
+      return;
+    }
+    if (gradeProof.some(([, v]) => !PROOF_THRESHOLD_PATTERN.test(v))) {
       this.settingsError.set('The proof threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
@@ -727,6 +787,17 @@ export class SettingsPanel {
         await this.settings.setProofThreshold(sheet.id, user, proofThreshold, froms.proofThreshold);
         this.proofThresholdFrom.set('');
         this.proofThresholdTouched.set(false);
+      }
+      for (const [g, v] of gradeProof) {
+        await this.settings.setGradeProofThreshold(sheet.id, user, g, v, (proofFroms[g] ?? '').trim());
+        this.gradeProofThresholdFrom.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
+        this.gradeProofThreshold.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
       }
       if (saveNoteThreshold) {
         await this.settings.setNoteThreshold(sheet.id, user, noteThreshold, froms.noteThreshold);

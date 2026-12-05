@@ -48,6 +48,11 @@ export interface SheetSettings {
   delegations?: Delegation[];
   /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
   gradeGrace?: Record<string, string>;
+  /**
+   * The proof threshold each grade has of its own in force on the sheet's today, by grade (two decimals); a grade
+   * left out has none, so the sheet's applies (proof-threshold-<grade> is dated).
+   */
+  gradeProofThreshold?: Record<string, string>;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -124,6 +129,7 @@ const EMPTY: SheetSettings = {
   permissions: {},
   graceDays: '',
   gradeGrace: {},
+  gradeProofThreshold: {},
   delegations: [],
   entryDate: '',
 };
@@ -241,6 +247,24 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/grace/${encodeURIComponent(grade)}`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** A grade's own proof threshold in force on the sheet's today; "" for none (the sheet's applies). */
+  proofThresholdFor(grade: string): string {
+    return this.current().gradeProofThreshold?.[grade] ?? '';
+  }
+
+  /** Sets a grade's own proof threshold ("" none) from a date; rejects (and changes nothing) when refused. */
+  async setGradeProofThreshold(sheetId: string, user: string, grade: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/proof-threshold/${encodeURIComponent(grade)}`,
           { value, from },
           { headers: headers(user) },
         ),

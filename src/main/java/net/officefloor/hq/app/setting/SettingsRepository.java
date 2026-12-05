@@ -200,6 +200,36 @@ public class SettingsRepository {
         return valueOrNone(sheetId, "proof-threshold", date);
     }
 
+    /** A grade's own proof threshold in cents in force on a date; null when it has none then. */
+    public Long gradeProofThreshold(String sheetId, String grade, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "proof-threshold-" + grade, date);
+    }
+
+    /**
+     * The proof threshold in force for a claim of a grade dated {@code date}: the grade's own in force then when
+     * one is set, else the sheet's then; null when neither is.
+     */
+    public Long proofThresholdFor(String sheetId, String grade, java.time.LocalDate date) {
+        Long own = grade == null ? null : gradeProofThreshold(sheetId, grade, date);
+        return own != null ? own : proofThreshold(sheetId, date);
+    }
+
+    /** The proof threshold each grade has of its own in force on the sheet's today, in cents, by grade (none left out). */
+    public java.util.Map<String, Long> gradeProofThresholds(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
+        java.util.Map<String, Long> found = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Long cents = valueOrNone(sheetId, "proof-threshold-" + g, today);
+            if (cents != null) found.put(g, cents);
+        }
+        return found;
+    }
+
+    /** Records a grade's own proof threshold in cents (null: none, the sheet's applies) from a date. */
+    public void setGradeProofThreshold(String sheetId, String grade, java.time.LocalDate from, Long cents) {
+        record(sheetId, "proof-threshold-" + grade, from, cents);
+    }
+
     /** Records the sheet's proof threshold in cents (null: none) from a date. */
     public void setProofThreshold(String sheetId, java.time.LocalDate from, Long cents) {
         record(sheetId, "proof-threshold", from, cents);
