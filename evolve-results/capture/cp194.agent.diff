@@ -1,0 +1,313 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index efddfaf51..11187295c 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -748,7 +748,11 @@ export class Claims {
+     const claim = await firstValueFrom(
+       this.http.post<Claim>(
+         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/${action}`,
+-        action === 'reject' || action === 'void' ? { reason: reason ?? '' } : null,
++        action === 'reject' || action === 'void'
++          ? { reason: reason ?? '' }
++          : action === 'settle' && reason
++            ? { on: reason }
++            : null,
+         { headers: headers(user) },
+       ),
+     );
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 43c234323..05b4c466f 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -131,6 +131,14 @@ import { AuditLog } from '../../core/audit-log';
+             [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
+           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
++          <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
++          <input
++            [id]="'claim-settle-date-' + c.id"
++            type="date"
++            data-testid="claim-settle-date"
++            [value]="settleDate()[c.id] ?? ''"
++            (input)="setSettleDate(c.id, value($event))"
++          />
+           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
+             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+           @if (voidReasons.list().length) {
+@@ -379,6 +387,8 @@ export class PersonClaims {
+ 
+   /** The date typed to defer a claim until, by claim id. */
+   protected readonly deferDate = signal<Record<string, string>>({});
++  /** The date typed to settle a claim as of, by claim id ("" or none: now). */
++  protected readonly settleDate = signal<Record<string, string>>({});
+   /** The new date typed to re-date a claim to, by claim id. */
+   protected readonly newDate = signal<Record<string, string>>({});
+   /** The amount typed to part-settle off a claim, by claim id. */
+@@ -453,6 +463,11 @@ export class PersonClaims {
+     return !!c.deferredUntil && !!today && today < c.deferredUntil;
+   }
+ 
++  protected setSettleDate(id: string, on: string): void {
++    this.settleDate.update((m) => ({ ...m, [id]: on }));
++    this.setRowError(id, '');
++  }
++
+   protected setDeferDate(id: string, until: string): void {
+     this.deferDate.update((m) => ({ ...m, [id]: until }));
+     this.setRowError(id, '');
+@@ -613,10 +628,16 @@ export class PersonClaims {
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+     try {
+-      const reason = action === 'void' ? this.voidReason()[c.id] : this.rejectReason()[c.id];
++      const reason =
++        action === 'void'
++          ? this.voidReason()[c.id]
++          : action === 'settle'
++            ? (this.settleDate()[c.id] ?? '').trim()
++            : this.rejectReason()[c.id];
+       await this.store.act(sheet.id, this.session.user() ?? '', c.id, action, reason);
+       if (action === 'reject') this.setReason(c.id, '');
+       if (action === 'void') this.setVoidReason(c.id, '');
++      if (action === 'settle') this.setSettleDate(c.id, '');
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
+index c8d451e77..51bcaf3ac 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
+@@ -15,13 +15,23 @@ public class RecordClaimSettled {
+     public Claim record(@Parameter Claim claim,
+             HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit, WatchRepository watches) {
++        return record(claim, null, request, log, people, audit, watches);
++    }
++
++    /** As above; settled as of a date (null: now), CLAIM_SETTLED gains on=<date> at its end. */
++    static Claim record(Claim claim, java.time.LocalDate on, HttpServletRequest request, ClaimLog log,
++            PersonRepository people, Audit audit, WatchRepository watches) {
+         log.record(claim, AuditLine.user(request));
+         if (claim.status() == ClaimStatus.PENDING) {
+             ClaimAudit.record(audit, "CLAIM_PENDING", claim, AuditLine.user(request), people);
+             return claim;
+         }
+-        ClaimAudit.record(audit, "CLAIM_SETTLED", claim, AuditLine.user(request), people,
+-                "due=" + (claim.settledDueCents() == null ? "n/a" : Claim.money(claim.settledDueCents())));
++        String due = "due=" + (claim.settledDueCents() == null ? "n/a" : Claim.money(claim.settledDueCents()));
++        if (on == null) {
++            ClaimAudit.record(audit, "CLAIM_SETTLED", claim, AuditLine.user(request), people, due);
++        } else {
++            ClaimAudit.record(audit, "CLAIM_SETTLED", claim, AuditLine.user(request), people, due, "on=" + on);
++        }
+         WatcherNotices.notify(audit, watches, people, claim, AuditLine.user(request));
+         return claim;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettledOn.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettledOn.java
+new file mode 100644
+index 000000000..da55aa59b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettledOn.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.WatchRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the claim just settled as RecordClaimSettled does; settled as of a date, CLAIM_SETTLED ends with on=<date>. */
++public class RecordClaimSettledOn {
++    public Claim record(@Parameter Claim claim, @Val SettleOn on, HttpServletRequest request, ClaimLog log,
++            PersonRepository people, Audit audit, WatchRepository watches) {
++        return RecordClaimSettled.record(claim, on.date(), request, log, people, audit, watches);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+index 6aa9bddd8..1e823f9d6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+@@ -21,12 +21,20 @@ import net.officefloor.plugin.variable.Val;
+  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
+  * clerk limit in force for it (its person's grade's on the sheet's today when one is set, else the sheet's) (a due of n/a is within any limit; no limit allows any); above it the claim goes to
+  * PENDING instead, with no due fixed, to await a steward's approval.
++ * Settled as of a date (on or before the sheet's today; a later one is refused, as is a claim not on the sheet
++ * then), the due fixed is the claim's due as it stood at the end of that date (see SettlingDueOn).
+  */
+ public class SettleClaim {
+-    public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
+-            RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
++    public Claim apply(@Val Claim claim, @Val SettleOn on, ClaimRepository repository, PersonRepository people,
++            RateRepository rates, SettingsRepository settings, SheetRepository sheets,
++            net.officefloor.hq.app.history.SheetHistory history, HttpServletRequest request)
+             throws InvalidClaimStatusException {
+-        return settle(claim, AuditLine.user(request), repository, people, rates, settings, sheets);
++        String user = AuditLine.user(request);
++        if (on.date() == null) {
++            return settle(claim, user, repository, people, rates, settings, sheets);
++        }
++        Long due = check(claim, user, repository, people, rates, settings, sheets, on.date(), history);
++        return fix(claim, user, due, repository, people, settings);
+     }
+ 
+     /** Settles the claim as the user (or moves it to PENDING); refused (nothing written) when not allowed. */
+@@ -66,6 +74,14 @@ public class SettleClaim {
+     static Long check(Claim claim, String user, ClaimRepository repository, PersonRepository people,
+             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
+             throws InvalidClaimStatusException {
++        return check(claim, user, repository, people, rates, settings, sheets, null, null);
++    }
++
++    /** As {@link #check}, settling as of the date given (null: now) with the due as it stood at its end. */
++    static Long check(Claim claim, String user, ClaimRepository repository, PersonRepository people,
++            RateRepository rates, SettingsRepository settings, SheetRepository sheets, java.time.LocalDate on,
++            net.officefloor.hq.app.history.SheetHistory history)
++            throws InvalidClaimStatusException {
+         if (!settings.allowed(claim.sheetId(), user, "settle")) {
+             throw new InvalidClaimStatusException("Your role may not settle a claim.");
+         }
+@@ -80,7 +96,7 @@ public class SettleClaim {
+             throw new InvalidClaimStatusException("The claim is deferred until " + claim.deferredUntil()
+                     + " and cannot be settled before then.");
+         }
+-        Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
++        Long due = on != null ? SettlingDueOn.of(claim, on, sheets, history) : SettlingDue.of(claim, repository, people, rates, settings, sheets);
+         if (claim.status() == ClaimStatus.OPEN) {
+             ProofCheck.check(claim, due, settings, people, repository, "settled");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleOn.java b/src/main/java/net/officefloor/hq/app/claim/SettleOn.java
+new file mode 100644
+index 000000000..18333102c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleOn.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++
++/** The date a claim is settled as of, on or before the sheet's today; null: now, on the sheet's today. */
++public record SettleOn(LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleRequest.java b/src/main/java/net/officefloor/hq/app/claim/SettleRequest.java
+new file mode 100644
+index 000000000..209d532b4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** The body of a settle: the date it is settled as of (blank or absent = now, on the sheet's today). */
++public record SettleRequest(String on) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlingDueOn.java b/src/main/java/net/officefloor/hq/app/claim/SettlingDueOn.java
+new file mode 100644
+index 000000000..6677168bc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlingDueOn.java
+@@ -0,0 +1,45 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetSnapshot;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.sheet.SheetRepository;
++
++/**
++ * The due a claim is fixed at when settled as of a date: its due as it stood at the end of that date, worked out
++ * from the sheet as it stood then (every change made while the sheet's today was on or before it), with that date
++ * standing in for the sheet's today, as the as-of view shows it. Refused when the date is after the sheet's today
++ * or the claim was not on the sheet then.
++ */
++final class SettlingDueOn {
++    private SettlingDueOn() {
++    }
++
++    static Long of(Claim claim, LocalDate date, SheetRepository sheets, SheetHistory history)
++            throws InvalidClaimStatusException {
++        LocalDate today = sheets.today(claim.sheetId());
++        if (today != null && date.isAfter(today)) {
++            throw new InvalidClaimStatusException(
++                    "A claim cannot be settled as of a date after the sheet's today (" + today + ").");
++        }
++        SheetSnapshot then = history.asOf(claim.sheetId(), date);
++        Claim was = then == null ? null
++                : then.claims().stream().filter(c -> c.id() == claim.id()).findFirst().orElse(null);
++        if (was == null) {
++            throw new InvalidClaimStatusException("The claim was not on the sheet on " + date + ".");
++        }
++        if (was.status() == ClaimStatus.SETTLED && was.settledDueCents() != null) {
++            return was.settledDueCents();
++        }
++        Person person = then.person(was.personId());
++        boolean halfUp = was.roundsHalfUp(then.claims(), then.policyDate(date),
++                then.rounding(was.date()));
++        Long live = person == null ? null
++                : Rate.forClaim(then.rates(), person.gradeOn(was.date()), was.date(), was.addedMark())
++                        .map(r -> Claim.dueCents(was.amountCents(), r.basisPoints(), halfUp)).orElse(null);
++        return was.dueWithCharge(was.figure(live), date, then::latePct, then.floor(was.date()), halfUp,
++                person == null ? 0 : then.graceOn(person, was.date()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateSettleOn.java b/src/main/java/net/officefloor/hq/app/claim/ValidateSettleOn.java
+new file mode 100644
+index 000000000..2f321d545
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateSettleOn.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the date a claim is settled as of from the body; refuses one that is not a real yyyy-MM-dd date (blank = now). */
++public class ValidateSettleOn {
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody(required = false) SettleRequest request, Out<SettleOn> body)
++            throws InvalidClaimStatusException {
++        String raw = request == null || request.on() == null ? "" : request.on().trim();
++        LocalDate date = null;
++        if (!raw.isEmpty()) {
++            try {
++                date = LocalDate.parse(raw, ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidClaimStatusException("The settle date must be a date (yyyy-mm-dd).");
++            }
++        }
++        body.set(new SettleOn(date));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+index 099c699d1..c33fa295b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+@@ -1,6 +1,10 @@
+-# Move a claim to SETTLED; refused (409, nothing written) when its status does not allow it.
++# Move a claim to SETTLED, now or as of a date (body {on}: on or before the sheet's today, the due as it stood at
++# the end of it); refused (409, nothing written) when its status does not allow it.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.claim.ValidateSettleOn
+   next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+@@ -19,7 +23,7 @@ apply:
+   govern: [ transaction ]
+   next: audit
+ audit:
+-  class: net.officefloor.hq.app.claim.RecordClaimSettled
++  class: net.officefloor.hq.app.claim.RecordClaimSettledOn
+   govern: [ transaction ]
+   next: rollup
+ rollup:
