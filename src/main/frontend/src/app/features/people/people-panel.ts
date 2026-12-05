@@ -1,9 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, cents, figure, keepsFigure, money } from '../../core/claims';
+import { Claims, cents, figure, keepsFigure, money, overdue } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 
@@ -16,6 +17,10 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
       <h2 id="people-heading">People</h2>
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ money(claims.total()) }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ money(dueTotal()) }}</strong></p>
+      <p>
+        Overdue <strong data-testid="rollup-overdue-count">{{ sheetOverdue().count }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ money(sheetOverdue().total) }}</strong>
+      </p>
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input
@@ -73,6 +78,10 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            @if (overdueByPerson().get(p.id); as o) {
+              — overdue <span data-testid="person-overdue-count">{{ o.count }}</span>
+              totalling <span data-testid="person-overdue-total">{{ money(o.total) }}</span>
+            }
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
             @if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
             @if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>
@@ -129,6 +138,7 @@ export class PeoplePanel {
   protected readonly claims = inject(Claims);
   protected readonly money = money;
   private readonly rates = inject(Rates);
+  private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
@@ -161,6 +171,39 @@ export class PeoplePanel {
   protected readonly dueTotal = computed(() =>
     this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
   );
+
+  /**
+   * Each person's overdue count and overdue-total in cents, by person id: their counted claims that are
+   * OPEN with a due-by before the sheet's today, and those claims' figures added up (one with no figure adds nothing).
+   */
+  protected readonly overdueByPerson = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const terms = this.settings.termsDays();
+    const counted = this.claims.countedByPerson();
+    const out = new Map<string, { count: number; total: number }>();
+    for (const p of this.people.list()) {
+      let count = 0;
+      let total = 0;
+      for (const c of counted.get(p.id) ?? []) {
+        if (!overdue(c, terms, today)) continue;
+        count++;
+        total += figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date)) ?? 0;
+      }
+      out.set(p.id, { count, total });
+    }
+    return out;
+  });
+
+  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
+  protected readonly sheetOverdue = computed(() => {
+    let count = 0;
+    let total = 0;
+    for (const o of this.overdueByPerson().values()) {
+      count += o.count;
+      total += o.total;
+    }
+    return { count, total };
+  });
 
   /**
    * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled

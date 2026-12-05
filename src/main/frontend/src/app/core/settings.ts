@@ -14,6 +14,8 @@ export interface SheetSettings {
   roles: RoleAssignment[];
   /** The floor with two decimals: a claim's live due is at least it. */
   floor: string;
+  /** The terms in days: a claim's due-by is its date plus them. */
+  terms: string;
 }
 
 /** The roles a user name can have. */
@@ -28,7 +30,13 @@ export const FLOOR_PATTERN = LIMIT_PATTERN;
 /** The floor of a sheet that sets none. */
 export const DEFAULT_FLOOR = '1.00';
 
-const EMPTY: SheetSettings = { clerkLimit: '', roles: [], floor: DEFAULT_FLOOR };
+/** A whole number of days, 0 or more (blank: the default). */
+export const TERMS_PATTERN = /^(\d{1,5})?$/;
+
+/** The terms of a sheet that sets none, in days. */
+export const DEFAULT_TERMS = '14';
+
+const EMPTY: SheetSettings = { clerkLimit: '', roles: [], floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS };
 
 /** The sheet's settings: its clerk limit and the role it assigns to each user name. */
 @Injectable({ providedIn: 'root' })
@@ -75,6 +83,22 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/floor`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The terms in days: a claim's due-by is its date plus them. */
+  readonly termsDays = computed(() => Number(this.current().terms || DEFAULT_TERMS));
+
+  /** Sets the terms in days ("" the default); rejects (and changes nothing) when refused. */
+  async setTerms(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms`,
           { value },
           { headers: headers(user) },
         ),

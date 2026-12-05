@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, figure, money } from '../../core/claims';
+import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, figure, money, overdue } from '../../core/claims';
 import { Grade } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 
 // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
 @Component({
@@ -52,6 +53,8 @@ import { Session } from '../../core/session';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — due by <span data-testid="claim-due-by">{{ dueBy(c, settings.termsDays()) }}</span>
+          — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
@@ -90,6 +93,8 @@ export class PersonClaims {
   private readonly session = inject(Session);
   private readonly rates = inject(Rates);
   protected readonly periods = inject(Periods);
+  protected readonly settings = inject(Settings);
+  protected readonly dueBy = dueBy;
 
   protected readonly claims = computed(() => this.store.list().filter((c) => c.personId === this.personId()));
   protected readonly amount = signal('');
@@ -111,6 +116,11 @@ export class PersonClaims {
     if (c.settledDue) return c.settledDue;
     const d = figure(c, () => this.rates.due(cents(c.amount), this.grade(), c.date));
     return d === null ? 'n/a' : money(d);
+  }
+
+  /** Whether the claim is OPEN and its due-by is before the sheet's today. */
+  protected isOverdue(c: Claim): boolean {
+    return overdue(c, this.settings.termsDays(), this.session.sheet()?.today ?? '');
   }
 
   /** Opens, settles or voids a claim; a change its status does not allow shows the error on its row. */
@@ -182,9 +192,8 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       const message = reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.');
+      // The refusal shows once, on the form; the editor stays open for the user to cancel.
       this.error.set(message);
-      // A claim no longer a DRAFT (another user opened it) is refused on its row too.
-      if (id && err instanceof HttpErrorResponse && err.status === 409) this.setRowError(id, message);
     } finally {
       this.busy.set(false);
     }

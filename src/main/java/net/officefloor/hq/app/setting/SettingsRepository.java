@@ -14,6 +14,9 @@ public class SettingsRepository {
     /** The floor of a sheet that sets none, in cents. */
     public static final long DEFAULT_FLOOR = 100;
 
+    /** The terms of a sheet that sets none, in days. */
+    public static final int DEFAULT_TERMS = 14;
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -63,6 +66,17 @@ public class SettingsRepository {
     /** Sets the sheet's floor in cents. */
     public void setFloor(String sheetId, long cents) {
         jdbc.update("UPDATE sheet SET floor_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The sheet's terms in days: a claim's due-by is its date plus them (14 when the sheet does not exist yet). */
+    public int terms(String sheetId) {
+        List<Integer> found = jdbc.queryForList("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? DEFAULT_TERMS : found.get(0);
+    }
+
+    /** Sets the sheet's terms in days. */
+    public void setTerms(String sheetId, int days) {
+        jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
     }
 
     /** Cents as money with two decimals ("" for none). */

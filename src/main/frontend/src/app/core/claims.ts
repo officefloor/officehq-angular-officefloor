@@ -49,6 +49,17 @@ export function keepsFigure(c: Claim): boolean {
   return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue && c.statedDue !== 'n/a');
 }
 
+/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
+export function dueBy(c: Claim, termsDays: number): string {
+  const [y, m, d] = c.date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + termsDays)).toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+export function overdue(c: Claim, termsDays: number, today: string): boolean {
+  return c.status === 'OPEN' && !!today && dueBy(c, termsDays) < today;
+}
+
 export interface ClaimFields {
   amount: string;
   /** Blank takes the sheet's today. */

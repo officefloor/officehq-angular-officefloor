@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
-import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings } from '../../core/settings';
+import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '../../core/settings';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
 // and the role assigned to each user name (clerk by default, or steward).
@@ -21,6 +21,10 @@ import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings } from '../../core/settin
         Floor:
         <span data-testid="setting-floor-current">{{ settings.current().floor }}</span>
       </p>
+      <p>
+        Terms (days):
+        <span data-testid="setting-terms-current">{{ settings.current().terms }}</span>
+      </p>
       <form (submit)="saveSettings($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -37,6 +41,14 @@ import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings } from '../../core/settin
           data-testid="setting-floor"
           [value]="floor()"
           (input)="floor.set(value($event)); floorTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-terms">Terms in days (a claim is due by its date plus them; blank: 14)</label>
+        <input
+          id="setting-terms"
+          inputmode="numeric"
+          data-testid="setting-terms"
+          [value]="terms()"
+          (input)="terms.set(value($event)); termsTouched.set(true); settingsError.set('')"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -91,6 +103,8 @@ export class SettingsPanel {
   /** Which settings were typed into since the last save: only those are saved. */
   protected readonly limitTouched = signal(false);
   protected readonly floorTouched = signal(false);
+  protected readonly terms = signal('');
+  protected readonly termsTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -110,15 +124,21 @@ export class SettingsPanel {
     if (!sheet) return;
     const limit = this.limit().trim();
     const floor = this.floor().trim();
-    // With neither typed into, the clerk limit is saved as it stands (as before the floor existed).
+    const terms = this.terms().trim();
+    // With none typed into, the clerk limit is saved as it stands (as before the floor existed).
     const saveFloor = this.floorTouched();
-    const saveLimit = this.limitTouched() || !saveFloor;
+    const saveTerms = this.termsTouched();
+    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
     if (saveFloor && !FLOOR_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be an amount of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    if (saveTerms && !TERMS_PATTERN.test(terms)) {
+      this.settingsError.set('The terms must be a whole number of days, 0 or more.');
       return;
     }
     this.busy.set(true);
@@ -131,6 +151,10 @@ export class SettingsPanel {
       if (saveFloor) {
         await this.settings.setFloor(sheet.id, user, floor);
         this.floorTouched.set(false);
+      }
+      if (saveTerms) {
+        await this.settings.setTerms(sheet.id, user, terms);
+        this.termsTouched.set(false);
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');
