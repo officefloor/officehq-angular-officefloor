@@ -1,0 +1,480 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 0e729ce70..631c48ef2 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -52,6 +52,8 @@ export interface SheetSettings {
+   reviewSla?: string;
+   /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
+   proofKinds?: string;
++  /** The default grade (not dated; A, B or C): the grade a quick-added person, or an import line with a blank grade, takes; "" for none (A). */
++  defaultGrade?: string;
+   /** The delegations of the steward role, oldest first. */
+   delegations?: Delegation[];
+   /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
+@@ -158,6 +160,7 @@ const EMPTY: SheetSettings = {
+   delegations: [],
+   entryDate: '',
+   pot: '',
++  defaultGrade: '',
+   parent: '',
+   fiscalStartMonth: '1',
+   alertThreshold: '',
+@@ -504,6 +507,19 @@ export class Settings {
+     return 'FY' + String(month >= this.fiscalStartMonth() ? year : year - 1).padStart(4, '0');
+   }
+ 
++  /** Sets the default grade ("" none: A); rejects (and changes nothing) when refused. */
++  async setDefaultGrade(sheetId: string, user: string, value: string): Promise<void> {
++    this.current.set(
++      await firstValueFrom(
++        this.http.put<SheetSettings>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/settings/default-grade`,
++          { value },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
+   /** Sets the pot ("" none); rejects (and changes nothing) when refused. */
+   async setPot(sheetId: string, user: string, value: string): Promise<void> {
+     this.current.set(
+diff --git a/src/main/frontend/src/app/features/quick-add/quick-add-bar.ts b/src/main/frontend/src/app/features/quick-add/quick-add-bar.ts
+index add75d359..cf6afa351 100644
+--- a/src/main/frontend/src/app/features/quick-add/quick-add-bar.ts
++++ b/src/main/frontend/src/app/features/quick-add/quick-add-bar.ts
+@@ -5,7 +5,7 @@ import { People } from '../../core/people';
+ import { Session } from '../../core/session';
+ 
+ // The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's entry date (else its today), with an empty
+-// note, for the named person — who is added with grade A when not on the sheet.
++// note, for the named person — who is added with the sheet's default grade (A when none is set) when not on the sheet.
+ @Component({
+   selector: 'app-quick-add-bar',
+   template: `
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 6bbee7fd6..3d1c87965 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -137,6 +137,13 @@ import {
+           <span>(off)</span>
+         }
+       </p>
++      <p>
++        Default grade:
++        <span data-testid="setting-default-grade-current">{{ settings.current().defaultGrade ?? '' }}</span>
++        @if (!settings.current().defaultGrade) {
++          <span>(A)</span>
++        }
++      </p>
+       <p>
+         Pot:
+         <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
+@@ -408,6 +415,14 @@ import {
+           (input)="alertThreshold.set(value($event)); alertThresholdTouched.set(true); settingsError.set('')"
+           (focus)="alertThresholdTouched.set(true)"
+         />
++        <label for="setting-default-grade">Default grade (A, B or C: the grade a quick-added person or an import line with a blank grade takes; blank: A)</label>
++        <input
++          id="setting-default-grade"
++          data-testid="setting-default-grade"
++          [value]="defaultGrade()"
++          (input)="defaultGrade.set(value($event)); defaultGradeTouched.set(true); settingsError.set('')"
++          (focus)="defaultGradeTouched.set(true)"
++        />
+         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
+         <input
+           id="setting-pot"
+@@ -675,6 +690,9 @@ export class SettingsPanel {
+   protected readonly alertThreshold = signal('');
+   /** The alert threshold was typed into, or focused (clearing an already blank one still saves it). */
+   protected readonly alertThresholdTouched = signal(false);
++  protected readonly defaultGrade = signal('');
++  /** The default grade was typed into, or focused (clearing an already blank one still saves it). */
++  protected readonly defaultGradeTouched = signal(false);
+   protected readonly pot = signal('');
+   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
+   protected readonly potTouched = signal(false);
+@@ -812,6 +830,8 @@ export class SettingsPanel {
+     const saveProofKinds = this.proofKindsTouched();
+     const parent = this.parent().trim();
+     const saveParent = this.parentTouched();
++    const defaultGrade = this.defaultGrade().trim();
++    const saveDefaultGrade = this.defaultGradeTouched();
+     const pot = this.pot().trim();
+     const savePot = this.potTouched();
+     const alertThreshold = this.alertThreshold().trim();
+@@ -847,6 +867,7 @@ export class SettingsPanel {
+         !saveProofKinds &&
+         !saveParent &&
+         !savePot &&
++        !saveDefaultGrade &&
+         !saveAlertThreshold &&
+         !saveFiscalStartMonth &&
+         !saveCap &&
+@@ -942,6 +963,10 @@ export class SettingsPanel {
+       this.settingsError.set('The fiscal year start month must be a month from 1 to 12.');
+       return;
+     }
++    if (saveDefaultGrade && defaultGrade !== '' && !(GRADES as readonly string[]).includes(defaultGrade)) {
++      this.settingsError.set('The default grade must be A, B or C, or blank.');
++      return;
++    }
+     if (savePot && !POT_PATTERN.test(pot)) {
+       this.settingsError.set('The pot must be an amount of 0.00 or more, with up to two decimals, or blank.');
+       return;
+@@ -1066,6 +1091,11 @@ export class SettingsPanel {
+         this.fiscalStartMonth.set('');
+         this.fiscalStartMonthTouched.set(false);
+       }
++      if (saveDefaultGrade) {
++        await this.settings.setDefaultGrade(sheet.id, user, defaultGrade);
++        this.defaultGrade.set('');
++        this.defaultGradeTouched.set(false);
++      }
+       if (savePot) {
+         await this.settings.setPot(sheet.id, user, pot);
+         this.pot.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java b/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
+index 36759dde5..119bf72b0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
++++ b/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
+@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Checks every imported line (name,grade,terms,contact; blank lines are skipped) with exactly the person form's
+- * rules: a name, a grade A, B or C, terms a whole number of days, and a contact not used by anyone else on the sheet.
++ * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A), terms a whole number of days, and a contact not used by anyone else on the sheet.
+  * A line whose name matches a person on the sheet (by name or alias, as names are compared) updates that person;
+  * any other line adds one, so its name must not be used as a name or alias on the sheet's tree. A name (or person)
+  * or contact given twice in the import is refused too.
+@@ -20,10 +20,12 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class CheckPeopleImport {
+     public void check(@Val PeopleImportRequest request, @Val Sheet sheet, PersonRepository repository,
+-            SheetRepository sheets, Out<ImportedPeople> checked) throws InvalidPersonException {
++            SheetRepository sheets, net.officefloor.hq.app.setting.SettingsRepository settings,
++            Out<ImportedPeople> checked) throws InvalidPersonException {
+         List<ImportedPeople.Line> people = new ArrayList<>();
+         Set<String> names = new HashSet<>();
+         Set<String> contacts = new HashSet<>();
++        String defaultGrade = settings.defaultGradeOrA(sheet.id());
+         String[] raw = request.text().split("\\r?\\n", -1);
+         for (int i = 0; i < raw.length; i++) {
+             String line = raw[i];
+@@ -36,7 +38,7 @@ public class CheckPeopleImport {
+             PersonRequest person;
+             Person existing;
+             try {
+-                person = ValidatePerson.normalize(new PersonRequest(f[0], f[1], null, "",
++                person = ValidatePerson.normalize(new PersonRequest(f[0], f[1].isBlank() ? defaultGrade : f[1], null, "",
+                         f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null, ""));
+                 existing = repository.findByName(sheet.id(), person.name());
+                 if (existing == null) {
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+index f740c36cc..3988413f0 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Refuses a quick-add whose claim's due-by — its date plus the terms it would get (those of the named person,
+- * else of a new grade A person) — falls inside a closed period. Runs before the person is added.
++ * else of a new person of the sheet's default grade) — falls inside a closed period. Runs before the person is added.
+  */
+ public class CheckQuickAddPeriod {
+     public void check(@Val QuickAddName name, @Val ValidClaim request, @Val Sheet sheet, PersonRepository people,
+@@ -21,7 +21,7 @@ public class CheckQuickAddPeriod {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+         Person found = people.findByName(sheet.id(), name.name());
+         int terms = found != null ? found.termsForNewClaim(settings)
+-                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, sheet.todayDate());
++                : settings.termsFor(sheet.id(), settings.defaultGradeOrA(sheet.id()), sheet.todayDate());
+         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Period closed = periods.closedContaining(sheet.id(), dueBy);
+         if (closed != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+index 8ab7efc46..d270c32cb 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -13,16 +13,15 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * The person the quick-add is for: the one on the sheet with the name (ignoring case and surrounding
+- * spaces), else a new person of grade A (refused when the name is
++ * spaces), else a new person of the sheet's default grade (A when none is set; refused when the name is
+  * already used on another sheet of the sheet's tree), added and audited (PERSON_ADDED, then the figures it moved) as the
+  * person form would. Runs only once every check has passed, so a refused quick-add adds no one.
+  */
+ public class FindOrAddPerson {
+-    static final String GRADE = "A";
+-
+     public void find(@Val QuickAddName name, @Val Sheet sheet, PersonRepository people, Rollup rollup,
+             Audit audit, HttpServletRequest request, Out<Person> person,
+-            net.officefloor.hq.app.sheet.SheetRepository sheets) throws net.officefloor.hq.app.person.InvalidPersonException {
++            net.officefloor.hq.app.sheet.SheetRepository sheets,
++            net.officefloor.hq.app.setting.SettingsRepository settings) throws net.officefloor.hq.app.person.InvalidPersonException {
+         Person found = people.findByName(sheet.id(), name.name());
+         if (found == null) {
+             if (people.nameInSheets(sheets.tree(sheet.id()), name.name(), null)) {
+@@ -31,7 +30,7 @@ public class FindOrAddPerson {
+             }
+             String user = AuditLine.user(request);
+             Figures before = rollup.figures(sheet.id());
+-            found = people.insert(sheet.id(), name.name(), GRADE, null);
++            found = people.insert(sheet.id(), name.name(), settings.defaultGradeOrA(sheet.id()), null);
+             audit.record(AuditLine.of("PERSON_ADDED", sheet.id(), user,
+                     "name=" + found.name(), "grade=" + found.grade()));
+             rollup.record(sheet.id(), user, before);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DefaultGrade.java b/src/main/java/net/officefloor/hq/app/setting/DefaultGrade.java
+new file mode 100644
+index 000000000..1c2fbb0db
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DefaultGrade.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** The default grade once read and checked: A, B or C; "" for none (a new person then takes A). */
++public record DefaultGrade(String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordDefaultGradeChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordDefaultGradeChanged.java
+new file mode 100644
+index 000000000..c59544ea3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordDefaultGradeChanged.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the default grade just saved (SETTING_CHANGED key=default-grade value=<grade>, blank for none). */
++public class RecordDefaultGradeChanged {
++    public void record(@Val DefaultGrade grade, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
++                "key=default-grade", "value=" + grade.grade()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+index 269715a32..a4ed11be9 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+@@ -20,6 +20,7 @@ public class RespondWithSettings {
+                 ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+                         .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
+                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
++                        .withDefaultGrade(repository.defaultGrade(sheet))
+                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveDefaultGrade.java b/src/main/java/net/officefloor/hq/app/setting/SaveDefaultGrade.java
+new file mode 100644
+index 000000000..67eb9d3f0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveDefaultGrade.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's default grade (blank: none, so A). */
++public class SaveDefaultGrade {
++    public void save(@Val DefaultGrade grade, @Val Sheet sheet, SettingsRepository repository) {
++        repository.setDefaultGrade(sheet.id(), grade.grade());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 04b4fe726..8423ee989 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -508,6 +508,24 @@ public class SettingsRepository {
+         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds.isEmpty() ? null : String.join(",", kinds), sheetId);
+     }
+ 
++    /** The sheet's default grade as set (not dated): A, B or C; "" when none is (a new person then takes A). */
++    public String defaultGrade(String sheetId) {
++        List<String> found = jdbc.query("SELECT default_grade FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getString(1), sheetId);
++        return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
++    }
++
++    /** The grade a new person takes when none is given: the sheet's default grade, else A. */
++    public String defaultGradeOrA(String sheetId) {
++        String grade = defaultGrade(sheetId);
++        return grade.isEmpty() ? "A" : grade;
++    }
++
++    /** Sets the sheet's default grade ("": none, so A). */
++    public void setDefaultGrade(String sheetId, String grade) {
++        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade.isEmpty() ? null : grade, sheetId);
++    }
++
+     /** The sheet's pot in cents (not dated); null when there is none. */
+     public Long pot(String sheetId) {
+         List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index d9cde90c1..ce3b13b5d 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -19,7 +19,8 @@ import java.util.List;
+  * dated; "" for none), and the parent sheet's id (not dated; "" for none), and the fiscal year start month (1 to 12, not dated), and the alert threshold (two decimals, not dated; "" when off), and the rounding mode in force on the sheet's today
+  * (half-up or half-even; "" for none: a claim then rounds by the policy date; rounding is dated too), and the review
+  * threshold in force on the sheet's today (two decimals; "" for none; review-threshold is dated too), and the escalation
+- * gap in days (not dated; "" when off), and the review SLA in days (not dated; "" for none), and the proof kinds (not dated; comma separated; "" for none).
++ * gap in days (not dated; "" when off), and the review SLA in days (not dated; "" for none), and the proof kinds (not dated; comma separated; "" for none),
++ * and the default grade (not dated; A, B or C; "" for none: a new person then takes A).
+  */
+ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
+         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+@@ -28,14 +29,14 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+-        String escalateAfter, String reviewSla, String proofKinds) {
++        String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+ 
+     /** These settings showing a parent sheet (null: none). */
+     public SettingsResponse withParent(String parentId) {
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold,
+-                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds);
++                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade);
+     }
+ 
+     /** These settings showing the sheet's proof kinds (not dated, so an as-of view shows the sheet's own). */
+@@ -43,7 +44,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
+-                escalateAfter, reviewSla, kinds);
++                escalateAfter, reviewSla, kinds, defaultGrade);
+     }
+ 
+     /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
+@@ -51,7 +52,15 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold,
+-                escalateAfter, reviewSla, proofKinds);
++                escalateAfter, reviewSla, proofKinds, defaultGrade);
++    }
++
++    /** These settings showing the sheet's default grade (not dated, so an as-of view shows the sheet's own). */
++    public SettingsResponse withDefaultGrade(String grade) {
++        return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
++                gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
++                gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
++                escalateAfter, reviewSla, proofKinds, grade);
+     }
+ 
+     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
+@@ -76,7 +85,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 SettingsRepository.money(repository.reviewThreshold(sheetId)),
+                 repository.escalateAfter(sheetId) == null ? "" : String.valueOf(repository.escalateAfter(sheetId)),
+                 repository.reviewSla(sheetId) == null ? "" : String.valueOf(repository.reviewSla(sheetId)),
+-                String.join(",", repository.proofKinds(sheetId)));
++                String.join(",", repository.proofKinds(sheetId)), repository.defaultGrade(sheetId));
+     }
+ 
+     /**
+@@ -109,7 +118,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
+                 policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
+                 SettingsRepository.roundingText(then.rounding(date)),
+-                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "");
++                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "", "");
+     }
+ 
+     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateDefaultGrade.java b/src/main/java/net/officefloor/hq/app/setting/ValidateDefaultGrade.java
+new file mode 100644
+index 000000000..6c45c0c4a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateDefaultGrade.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the default grade; refuses anything but one of the grades (A, B or C) or blank (A). */
++public class ValidateDefaultGrade {
++    private static final List<String> GRADES = List.of("A", "B", "C");
++
++    public void validate(@RequestBody SettingRequest request, Out<DefaultGrade> body) throws InvalidSettingException {
++        String value = request == null || request.value() == null ? "" : request.value().trim();
++        if (!value.isEmpty() && !GRADES.contains(value)) {
++            throw new InvalidSettingException("The default grade must be A, B or C, or blank.");
++        }
++        body.set(new DefaultGrade(value));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 177042f3d..5a67ce496 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -37,9 +37,9 @@ public class SheetCloneRepository {
+     public void copy(String from, String to, String user) {
+         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
+                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
+-                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, cloned_from)"
++                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, cloned_from)"
+                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
+-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, ?"
++                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, ?"
+                 + " FROM sheet WHERE id = ?", to, user, from, from);
+ 
+         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
+diff --git a/src/main/resources/db/migration/V102__default_grade.sql b/src/main/resources/db/migration/V102__default_grade.sql
+new file mode 100644
+index 000000000..c88e721af
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__default_grade.sql
+@@ -0,0 +1,3 @@
++-- The sheet's default grade (not dated): the grade quick-add gives a new person and an import line with a blank
++-- grade takes; null: A.
++ALTER TABLE sheet ADD COLUMN default_grade VARCHAR(1);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+index 39fa1015a..964f77f60 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -1,4 +1,4 @@
+-# Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with grade A
++# Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with the sheet's default grade (A when none)
+ # when not on the sheet. Every check runs before anything is written, so a refusal adds no one and audits nothing.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/default-grade.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/default-grade.PUT.yml
+new file mode 100644
+index 000000000..fae8d5e34
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/default-grade.PUT.yml
+@@ -0,0 +1,22 @@
++# Set the sheet's default grade (blank: none, so A). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.setting.ValidateDefaultGrade
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SaveDefaultGrade
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordDefaultGradeChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
++  govern: [ transaction ]
