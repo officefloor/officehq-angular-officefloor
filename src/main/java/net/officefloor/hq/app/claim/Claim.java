@@ -118,12 +118,15 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /**
      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
-     * on top (a settled claim's due already has it frozen in).
+     * on top (a settled claim's due already has it frozen in); then, last, at least the floor in force on its
+     * date ({@code floorCents}). A settled claim's fixed due and a correction take no floor.
      */
     public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
-            boolean halfUp) {
+            long floorCents, boolean halfUp) {
         if (figure == null) return null;
-        return figure + lateChargeCents(figure, today, latePctOn, halfUp);
+        long due = figure + lateChargeCents(figure, today, latePctOn, halfUp);
+        if (isCorrection() || (status == ClaimStatus.SETTLED && settledDueCents != null)) return due;
+        return Math.max(due, floorCents);
     }
 
     /**
@@ -151,15 +154,6 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     public static String money(long cents) {
         long abs = Math.abs(cents);
         return String.format("%s%d.%02d", cents < 0 ? "-" : "", abs / 100, abs % 100);
-    }
-
-    /**
-     * A claim's live due on an amount in cents at a rate in hundredths of a percent, with the sheet's floor in
-     * cents: what is due, but at least the floor. A correction (a negative amount) has no floor.
-     */
-    public static long liveDueCents(long amountCents, long basisPoints, long floorCents, boolean halfUp) {
-        if (amountCents < 0) return dueCents(amountCents, basisPoints, halfUp);
-        return Math.max(dueCents(amountCents, basisPoints, halfUp), floorCents);
     }
 
     /**

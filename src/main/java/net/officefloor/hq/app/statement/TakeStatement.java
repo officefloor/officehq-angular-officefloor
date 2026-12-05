@@ -15,8 +15,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Takes the person's statement on the sheet's today: works out their due-total as it is now (the sum of their
  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
- * counting claim to the figure it has now (its late charge is never bound: it follows the sheet's today, though
- * it counts in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
+ * counting claim to the rate figure it has now (not the floored one; its late charge and the floor are never bound: they follow the sheet's today, though
+ * they count in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
  */
 public class TakeStatement {
     public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
@@ -37,10 +37,10 @@ public class TakeStatement {
             }
             boolean halfUp = c.roundsHalfUp(personClaims, policy);
             Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(person.sheetId(), c.date()), halfUp)).orElse(null);
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), halfUp);
+            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), settings.floor(person.sheetId(), c.date()), halfUp);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);

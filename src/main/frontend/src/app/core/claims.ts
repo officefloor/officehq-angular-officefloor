@@ -123,15 +123,22 @@ export function lateCharge(
   return total;
 }
 
-/** A claim's due in cents: its figure (null for none) with its late charge on top. */
+/**
+ * A claim's due in cents: its figure (null for none) with its late charge on top, then, last, at least the floor
+ * in force on its date (`floorCents`). A settled claim's fixed due and a correction take no floor.
+ */
 export function dueWithCharge(
   c: Claim,
   fig: number | null,
   today: string,
   latePctOn: (date: string) => number,
+  floorCents: number,
   halfUp: boolean,
 ): number | null {
-  return fig === null ? null : fig + lateCharge(c, fig, today, latePctOn, halfUp);
+  if (fig === null) return null;
+  const due = fig + lateCharge(c, fig, today, latePctOn, halfUp);
+  if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) return due;
+  return Math.max(due, floorCents);
 }
 
 /** A correction is a claim with a negative amount: it has no floor and no late charge. */

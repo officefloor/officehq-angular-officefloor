@@ -202,7 +202,7 @@ export class PersonClaims {
     const today = this.session.sheet()?.today ?? '';
     const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
     const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp);
+    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp);
     return d === null ? 'n/a' : money(d);
   }
 

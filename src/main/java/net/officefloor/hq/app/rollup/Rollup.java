@@ -66,8 +66,8 @@ public class Rollup {
                 claimed += c.amountCents();
                 boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
-                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
+                        .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
                 if (c.overdue(today)) overdue += figure == null ? 0 : figure;
@@ -133,9 +133,9 @@ public class Rollup {
                     || (c.status().isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
-                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
+                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
         return out;
