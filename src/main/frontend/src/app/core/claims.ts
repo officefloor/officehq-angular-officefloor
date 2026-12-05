@@ -29,6 +29,8 @@ export interface Claim {
   dueBy: string;
   /** Its status log, oldest first: `<STATUS> by <user> on <date> due=<due>`, one line per status it has had. */
   log: string[];
+  /** yyyy-mm-dd: the date the claim is deferred until; "" when it was never deferred. */
+  deferredUntil: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -65,9 +67,17 @@ export function keepsFigure(c: Claim): boolean {
   );
 }
 
-/** Whether a claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before the sheet's today. */
+/**
+ * Whether a claim is deferred on the sheet's today: it is OPEN with a deferred-until date after today. Until then
+ * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+ */
+export function deferred(c: Claim, today: string): boolean {
+  return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
+}
+
+/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before the sheet's today. */
 export function overdue(c: Claim, today: string): boolean {
-  return isOpen(c) && !!today && c.dueBy < today;
+  return isOpen(c) && !!today && !deferred(c, today) && c.dueBy < today;
 }
 
 /**
@@ -136,6 +146,9 @@ export class Claims {
 
   readonly list = signal<Claim[]>([]);
 
+  /** The active sheet's today (yyyy-mm-dd; "" with no sheet): it decides which claims are deferred. */
+  readonly today = signal('');
+
   /** The ids of the claims ticked for a bulk action. */
   readonly selected = signal<ReadonlySet<string>>(new Set());
 
@@ -151,13 +164,14 @@ export class Claims {
 
   /**
    * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not an open claim dated within one
-   * of its person's holds and not bound by a statement.
+   * of its person's holds and not bound by a statement, nor one deferred past the sheet's today.
    */
   private readonly counted = computed(() => {
+    const today = this.today();
     const holds = new Map(this.people.list().map((p) => [p.id, p.holds]));
     const heldOn = (personId: string, date: string) =>
       (holds.get(personId) ?? []).some((h) => h.from <= date && (!h.to || date <= h.to));
-    return this.list().filter((c) => counts(c) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
+    return this.list().filter((c) => counts(c) && !deferred(c, today) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
   });
 
   /** Each person's claimed (counted claims only), in cents, by person id. */
@@ -312,6 +326,21 @@ export class Claims {
       ),
     );
     await this.reload(sheetId, user);
+  }
+
+  /**
+   * Defers an OPEN claim until a date after the sheet's today; rejects (and changes nothing) when refused. Re-reads
+   * the claims so a statement unbinding it shows.
+   */
+  async defer(sheetId: string, user: string, id: string, until: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/defer`,
+        { until },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
   }
 
   /**

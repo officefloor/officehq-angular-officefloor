@@ -31,6 +31,7 @@ export class Session {
     this.sheet.set(null);
     this.people.list.set([]);
     this.claims.list.set([]);
+    this.claims.today.set('');
     this.claims.selected.set(new Set());
     this.rates.list.set([]);
     this.periods.list.set([]);
@@ -51,6 +52,7 @@ export class Session {
       this.settings.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.sheet.set(sheet);
+    this.claims.today.set(sheet.today);
     this.people.list.set(people);
     this.claims.list.set(claims);
     this.claims.selected.set(new Set());
@@ -74,6 +76,7 @@ export class Session {
     // the settings shown are the ones in force on the sheet's today: re-read them for the new today
     const settings = await this.settings.fetch(sheet.id, this.user() ?? '');
     this.sheet.set(sheet);
+    this.claims.today.set(sheet.today);
     this.settings.current.set(settings);
   }
 }

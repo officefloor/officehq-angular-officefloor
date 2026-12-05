@@ -13,6 +13,7 @@ import net.officefloor.plugin.variable.Val;
  * at its person's last statement, else its live due at its person's grade's rate in force on its date, at least
  * the sheet's floor (none when the grade has no rate), with its late charge on the sheet's today frozen in; the
  * claim as it now is goes on.
+ * A claim deferred past the sheet's today cannot be settled: that is refused and nothing changes.
  * The user who opened the claim may not settle it (four eyes): that is refused and nothing changes.
  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
  * sheet's clerk limit (a due of n/a is within any limit; no limit allows any); above it the claim goes to
@@ -32,6 +33,10 @@ public class SettleClaim {
         if (claim.status() == ClaimStatus.OPEN && claim.openedBy() != null
                 && claim.openedBy().equals(user)) {
             throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");
+        }
+        if (claim.deferredOn(sheets.today(claim.sheetId()))) {
+            throw new InvalidClaimStatusException("The claim is deferred until " + claim.deferredUntil()
+                    + " and cannot be settled before then.");
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null

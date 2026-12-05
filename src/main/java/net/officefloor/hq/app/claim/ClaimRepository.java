@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until";
 
     private final JdbcTemplate jdbc;
 
@@ -29,7 +29,8 @@ public class ClaimRepository {
                 ClaimStatus.valueOf(rs.getString("status")), rs.getString("claim_label"),
                 rs.getObject("settled_due_cents", Long.class),
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
-                rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate());
+                rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
+                rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate());
     }
 
     /** The sheet's claims, newest first. */
@@ -64,7 +65,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */
@@ -112,6 +113,11 @@ public class ClaimRepository {
     /** Fixes the due a claim had when it was settled (null to keep it live). */
     public void setSettledDue(long id, Long dueCents) {
         jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
+    }
+
+    /** Defers a claim until a date. */
+    public void setDeferredUntil(long id, LocalDate until) {
+        jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ?", Date.valueOf(until), id);
     }
 
     /** Records the user who opened a claim. */

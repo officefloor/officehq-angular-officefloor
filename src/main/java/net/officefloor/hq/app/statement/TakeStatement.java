@@ -16,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
  * Takes the person's statement on the sheet's today: works out their due-total as it is now (the sum of their
  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
  * counting claim to the figure it has now (its late charge is never bound: it follows the sheet's today, though
- * it counts in the due-total) and unbinds the rest, and records the statement on the person.
+ * it counts in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
  */
 public class TakeStatement {
     public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
@@ -31,7 +31,7 @@ public class TakeStatement {
         int counted = 0;
         List<Claim> personClaims = claims.listForPerson(person.sheetId(), person.id());
         for (Claim c : personClaims) {
-            if (!person.countsLive(c)) {
+            if (!person.countsLive(c, today)) {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }

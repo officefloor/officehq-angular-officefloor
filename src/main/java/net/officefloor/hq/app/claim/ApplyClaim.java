@@ -9,7 +9,7 @@ public class ApplyClaim {
         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
                 request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents(),
                 claim.openedBy(), claim.stated(), claim.statedDueCents(), request.corrects(),
-                claim.dueBy());
+                claim.dueBy(), claim.deferredUntil());
         repository.update(updated);
         return updated;
     }

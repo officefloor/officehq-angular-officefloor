@@ -61,7 +61,7 @@ public class Rollup {
             long overdue = 0;
             boolean kept = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !p.countsLive(c)) continue;
+                if (c.personId() != p.id() || !p.countsLive(c, today)) continue;
                 claimed += c.amountCents();
                 boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
@@ -108,7 +108,7 @@ public class Rollup {
         for (Claim c : claimList) {
             if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
             Person p = byId.get(c.personId());
-            if (p == null || !p.countsLive(c)) continue;
+            if (p == null || !p.countsLive(c, today)) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);

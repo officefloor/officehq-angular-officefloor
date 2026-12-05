@@ -58,9 +58,9 @@ public record Person(long id, String sheetId, String name, String grade, long ve
 
     /**
      * Whether this claim of theirs counts in the live totals: it counts, unless it is OPEN or PENDING, dated within
-     * one of their holds and not bound by a statement.
+     * one of their holds and not bound by a statement, or it is deferred past the sheet's {@code today}.
      */
-    public boolean countsLive(net.officefloor.hq.app.claim.Claim c) {
-        return c.counts() && !(c.status().isOpen() && !c.stated() && heldOn(c.date()));
+    public boolean countsLive(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+        return c.counts() && !c.deferredOn(today) && !(c.status().isOpen() && !c.stated() && heldOn(c.date()));
     }
 }

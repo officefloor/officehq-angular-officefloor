@@ -8,35 +8,36 @@ import java.time.LocalDate;
  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
- * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date).
+ * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date), and
+ * the date it is deferred until (null when it was never deferred).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
-        String corrects, LocalDate dueBy) {
+        String corrects, LocalDate dueBy, LocalDate deferredUntil) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil);
     }
 
     /** The same claim opened by another user (null for none). */
     public Claim withOpenedBy(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil);
     }
 
     /** The same claim moved to another person, no longer bound to any statement figure. */
     public Claim withPerson(long next) {
-        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy);
+        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil);
     }
 
     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
@@ -66,9 +67,22 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
                 || (stated && statedDueCents != null && status != ClaimStatus.PENDING);
     }
 
-    /** Whether the claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before today. */
+    /**
+     * Whether the claim is deferred on {@code today}: it is OPEN with a deferred-until date after today. Until then
+     * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+     */
+    public boolean deferredOn(LocalDate today) {
+        return status == ClaimStatus.OPEN && deferredUntil != null && today.isBefore(deferredUntil);
+    }
+
+    /** The same claim deferred until another date. */
+    public Claim withDeferredUntil(LocalDate next) {
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next);
+    }
+
+    /** Whether the claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before today. */
     public boolean overdue(LocalDate today) {
-        return status.isOpen() && dueBy.isBefore(today);
+        return status.isOpen() && !deferredOn(today) && dueBy.isBefore(today);
     }
 
     /**

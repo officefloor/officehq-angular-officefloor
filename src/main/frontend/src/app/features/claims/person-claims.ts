@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, deferred, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -72,6 +72,8 @@ import { Settings } from '../../core/settings';
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
+          — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>
+          @if (isDeferred(c)) {<span> until </span>}<span data-testid="claim-deferred-until">{{ isDeferred(c) ? c.deferredUntil : '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
@@ -84,6 +86,16 @@ import { Settings } from '../../core/settings';
             [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+          <label [for]="'claim-defer-date-' + c.id">Defer until</label>
+          <input
+            [id]="'claim-defer-date-' + c.id"
+            type="date"
+            data-testid="claim-defer-date"
+            [value]="deferDate()[c.id] ?? ''"
+            (input)="setDeferDate(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-defer" (click)="defer(c)"
+            [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
           <label [for]="'claim-reject-reason-' + c.id">Reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -158,6 +170,8 @@ export class PersonClaims {
   protected readonly busy = signal(false);
   /** The refusal shown on a claim's row, by claim id. */
   protected readonly rowError = signal<Record<string, string>>({});
+  /** The date typed to defer a claim until, by claim id. */
+  protected readonly deferDate = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
 
@@ -179,6 +193,34 @@ export class PersonClaims {
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   protected isOverdue(c: Claim): boolean {
     return overdue(c, this.session.sheet()?.today ?? '');
+  }
+
+  /** Whether the claim is OPEN and deferred past the sheet's today. */
+  protected isDeferred(c: Claim): boolean {
+    return deferred(c, this.session.sheet()?.today ?? '');
+  }
+
+  protected setDeferDate(id: string, until: string): void {
+    this.deferDate.update((m) => ({ ...m, [id]: until }));
+    this.setRowError(id, '');
+  }
+
+  /** Defers a claim until the date typed for it; a refusal shows the error on its row. */
+  protected async defer(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const until = (this.deferDate()[c.id] ?? '').trim();
+    if (!until) {
+      this.setRowError(c.id, 'Choose the date to defer the claim until.');
+      return;
+    }
+    try {
+      await this.store.defer(sheet.id, this.session.user() ?? '', c.id, until);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be deferred.');
+    }
   }
 
   /**
