@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9ac604e969a85be0e365f43cd67a0fb3165ed728",
+  "reset_sha": "",
+  "preagent_sha": "04ac216ce3618a3b36eafcc12d7f5b52efcc2a79",
+  "prev_sha": "04ac216ce3618a3b36eafcc12d7f5b52efcc2a79",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1222868000000001,
+    "input_tokens": 44,
+    "output_tokens": 10534,
+    "cache_read_tokens": 1234434,
+    "cache_creation_tokens": 83068,
+    "num_turns": 23,
+    "duration_ms": 328395,
+    "duration_api_ms": 97123,
+    "model": "claude-opus-5-5",
+    "session_id": "41e49a03-88b8-4b86-ae23-5135d4693093",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in, and all 4 tests in `bin/e2e` pass (the main test and scenarios 1\u20133).\n\n**What it does:** each person row now has a tick box. Above the list there is a grade picker, a from-date (blank means the sheet's today) and a **Grade selected** button. Pressing it grades each ticked person in list order, using the same rules as saving the person form. Each person gets a `PERSON_EDITED` line followed by their `ROLLUP`/`TOTALS` lines, and the count of people changed shows in `bulk-graded`. After it runs, the tick boxes clear and the people and claims reload. Loading a sheet or signing in also clears them.\n\n**Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/bulk-grade`. Its definition is `src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml`, and the code is four new classes in the `person` package (the main one is `GradeSelectedPeople`). Viewers and archived sheets are refused, as with other edits.\n\nA few choices you might want to change:\n- **Repeating the current grade:** if the from-date is blank and the grade is the one already in force today, no new grade is stored. The person still gets a `PERSON_EDITED` line and counts as changed. This copies what the person form does.\n- **Edit conflicts:** a bulk grade counts as a save of each person, so someone who already has that person open in the form will get the usual \"someone else has saved this person\" refusal.\n- **Where errors show:** a refused bulk grade (bad grade or date, viewer, archived sheet) shows its message as `person-error` on the first ticked row in the list. If no ticked row is in the list, the message shows above the list. None of the tests cover a refusal.\n- **Hidden retired people:** a ticked retired person is still graded while \"Show retired\" is off.\n- **Unknown ids:** an id that isn't a person on the sheet is skipped and not counted.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1222868000000001,
+        "num_turns": 23,
+        "duration_ms": 328395,
+        "duration_api_ms": 97123,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
