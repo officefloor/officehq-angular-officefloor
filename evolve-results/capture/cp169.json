@@ -1,0 +1,64 @@
+{
+  "checkpoint": 169,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp169_person-terms-dated",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8bac1e5f4336ab89e55481d19caf3ce137898641",
+  "reset_sha": "",
+  "preagent_sha": "a718bc0ff0193e62fcca58e9261cb775ea2b79ee",
+  "prev_sha": "a718bc0ff0193e62fcca58e9261cb775ea2b79ee",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5545514,
+    "input_tokens": 66,
+    "output_tokens": 16247,
+    "cache_read_tokens": 2403817,
+    "cache_creation_tokens": 93573,
+    "num_turns": 34,
+    "duration_ms": 403846,
+    "duration_api_ms": 153718,
+    "model": "claude-opus-5-5",
+    "session_id": "f062b429-e778-4dd0-a329-0279582aa083",
+    "stop_reason": "success",
+    "result_text": "A person's own terms can now be dated. I ran `bin/e2e` and all 4 tests pass.\n\n**How it works**\n- **Storage:** a new migration (`V89__person_terms_dated.sql`) adds a `person_terms` table holding one row per person and from-date. The existing `person.terms` column still holds the terms from the beginning of time.\n- **Saving with a from-date** records the terms from that date and keeps the ones already recorded. Saving again for the same date replaces it. Blank terms with a from-date means the person has no own terms from that day, so the grade's or the sheet's terms apply.\n- **Saving without a from-date** sets or clears the terms from the beginning of time, as before. The dated ones are kept.\n- **Due-by:** a claim's due-by uses the person's terms in force on the claim's date, meaning the latest from-date on or before it, or else the undated terms. If the person has none, the grade's or the sheet's terms apply. Every place that works out a due-by goes through the same function, so new, pasted, split and planned claims and quick-add all use it.\n- **Row and audit:** the person row shows the terms in force on the sheet's today. A `PERSON_EDITED` audit line includes `terms=` (the terms in force today) whenever any of the person's terms were changed, which is what the test expects.\n- **Form:** the person form has a new \"Terms from\" date field (`person-form-terms-from`) on both add and edit. It is blank when the editor opens.\n- **Copying and merging:** cloning a sheet copies the dated terms. Merging two people drops the merged person's dated terms, as it already does with their grades.\n\n**Decisions for you to check**\n- When the editor opens, the terms field shows the terms in force today. Saving with those terms unchanged and no from-date writes nothing. This is the same rule the form already uses for grades. Without it, editing only a person's name would overwrite their undated terms with today's value.\n- The request doesn't cover adding a person with a from-date. In that case the terms are recorded only from that date, and the person has no terms of their own before it.\n- Claims already on the sheet keep the due-by they were given when created. Saving new dated terms does not move them, which is how terms worked before this change.\n\nThe back-end changes are mainly in `ApplyPerson`, `Person`, `PersonRepository` and the new `TermsFrom` record. The form is in `people-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5545514,
+        "num_turns": 34,
+        "duration_ms": 403846,
+        "duration_api_ms": 153718,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp169.agent.jsonl",
+  "agent_diff_file": "cp169.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
