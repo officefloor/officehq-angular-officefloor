@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ddd5b4214e775aa40f063d8d27c73cd94b7e49f2",
+  "reset_sha": "",
+  "preagent_sha": "8c023be07fad80f40e2eaf8544d2053cc9fe54e5",
+  "prev_sha": "8c023be07fad80f40e2eaf8544d2053cc9fe54e5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1143568000000001,
+    "input_tokens": 54,
+    "output_tokens": 11722,
+    "cache_read_tokens": 1518424,
+    "cache_creation_tokens": 72002,
+    "num_turns": 28,
+    "duration_ms": 341063,
+    "duration_api_ms": 113761,
+    "model": "claude-opus-5-5",
+    "session_id": "81128a21-231c-4b64-a937-29921219b721",
+    "stop_reason": "success",
+    "result_text": "I've added the review SLA setting. Each claim row now shows whether it is review-late, and the summary counts the late ones. All 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **The setting:** you set the SLA in days on the settings panel (`setting-review-sla`; the saved value shows in `setting-review-sla-current`, with \"(none)\" when blank). It isn't dated. Saving it writes the audit line `SETTING_CHANGED \u2026 key=review-sla value=<days>`, with an empty value when cleared. Anything other than a whole number of days or blank is refused with the settings error.\n- **The claim row flag:** `claim-review-late` shows yes when three things hold: the claim is REVIEW, an SLA is set, and the review day plus the SLA days is before the sheet's today. Otherwise it shows no.\n- **The summary count:** `summary-review-late-count` is a \"REVIEW late\" row in the By status table.\n\n**Where the review day comes from:** I didn't add a new date column to claims. Every status change is already logged with the sheet's today, so the review day is taken from the claim's most recent REVIEW entry in that log. The lateness check runs in the front end, so it updates as soon as the sheet's today or the SLA changes.\n\n**Changes**\n- **Stored data:** migration `V91__review_sla.sql` adds a `sheet.review_sla_days` column.\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/settings/review-sla`, built the same way as the existing escalate-after setting. `SettingsRepository` gets `reviewSla`/`setReviewSla`, and `SettingsResponse` gets a `reviewSla` field.\n- **Front end:**\n  - `core/claims.ts`: new `reviewDay` and `reviewLate` helpers.\n  - `core/settings.ts`: the new field and `setReviewSla`.\n  - `core/figures.ts`: the late count.\n  - The claim row, summary panel and settings panel show the new values.\n\nWhen you view the sheet as of a past date, the review SLA shows blank, the same as the escalation gap does there.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1143568000000001,
+        "num_turns": 28,
+        "duration_ms": 341063,
+        "duration_api_ms": 113761,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
