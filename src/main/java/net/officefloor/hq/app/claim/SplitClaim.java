@@ -43,9 +43,10 @@ public class SplitClaim {
         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
         Person person = people.find(claim.sheetId(), claim.personId());
         LocalDate date = claim.date();
-        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, person.termsOn(settings, date));
+        int terms = person.termsOn(settings, date);
+        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, terms);
         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
-                claim.lateEntry());
+                claim.lateEntry(), terms);
         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
         repository.setSplitFrom(opened.id(), claim.number());
         if (claim.tags() != null) repository.setTags(opened, claim.tags());

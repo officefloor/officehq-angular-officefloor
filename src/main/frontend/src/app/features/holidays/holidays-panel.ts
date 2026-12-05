@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Holidays } from '../../core/holidays';
+import { Claims } from '../../core/claims';
 import { DATE_PATTERN } from '../../core/periods';
 import { Session } from '../../core/session';
 
@@ -35,6 +36,7 @@ import { Session } from '../../core/session';
 export class HolidaysPanel {
   protected readonly holidays = inject(Holidays);
   private readonly session = inject(Session);
+  private readonly claims = inject(Claims);
   protected readonly date = signal('');
   protected readonly error = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
@@ -63,6 +65,8 @@ export class HolidaysPanel {
     try {
       await this.holidays.add(sheet.id, this.session.user() ?? '', date);
       this.date.set('');
+      // Adding a holiday re-fixes the due-by of claims due on or after it: show them as they now are.
+      await this.claims.reload(sheet.id, this.session.user() ?? '').catch(() => undefined);
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || 'The holiday could not be added.');

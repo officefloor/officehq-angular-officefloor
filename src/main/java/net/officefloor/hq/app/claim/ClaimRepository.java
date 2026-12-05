@@ -50,31 +50,28 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good); never a late entry. */
-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
-            LocalDate dueBy) {
-        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, false);
-    }
-
     /**
      * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its due-by
      * falls inside one of the sheet's soft-closed periods.
      */
     public Claim insertEntry(String sheetId, long personId, long amountCents, LocalDate date, String note,
-            String corrects, LocalDate dueBy) {
+            String corrects, LocalDate dueBy, int terms) {
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
                 + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
-        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0);
+        return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0, terms);
     }
 
-    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good), a late entry or not as given. */
+    /**
+     * Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now with {@code terms} business days, kept
+     * so a later holiday can re-fix it), a late entry or not as given.
+     */
     public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
-            LocalDate dueBy, boolean lateEntry) {
+            LocalDate dueBy, boolean lateEntry, int terms) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by, late_entry)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by, late_entry, terms)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -84,6 +81,7 @@ public class ClaimRepository {
             ps.setString(6, corrects);
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setBoolean(8, lateEntry);
+            ps.setInt(9, terms);
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
@@ -175,6 +173,28 @@ public class ClaimRepository {
     public boolean redate(Claim claim, LocalDate date) {
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND status = ? AND claim_date = ?",
                 Date.valueOf(date), claim.id(), claim.status().name(), Date.valueOf(claim.date())) == 1;
+    }
+
+    /**
+     * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and is due by {@code from} or
+     * later: the {@code terms}-th business day (the terms it was fixed with) after its date, over {@code holidays}.
+     * Gives back how many due-bys moved.
+     */
+    public int refixDueBys(String sheetId, LocalDate from, java.util.Set<LocalDate> holidays) {
+        record Due(long id, LocalDate date, LocalDate dueBy, int terms) {}
+        List<Due> due = jdbc.query("SELECT id, claim_date, due_by, terms FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                (rs, i) -> new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
+                        rs.getInt(4)), sheetId, Date.valueOf(from));
+        int moved = 0;
+        for (Due d : due) {
+            LocalDate next = net.officefloor.hq.app.holiday.HolidayRepository.businessDaysAfter(d.date(), d.terms(),
+                    holidays);
+            if (next.equals(d.dueBy())) continue;
+            jdbc.update("UPDATE claim SET due_by = ? WHERE id = ?", Date.valueOf(next), d.id());
+            moved++;
+        }
+        return moved;
     }
 
     /** Fixes the due a claim had when it was settled (null to keep it live). */

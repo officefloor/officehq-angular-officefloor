@@ -2,7 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-/** The sheet's holidays (yyyy-mm-dd each): a claim's due-by is moved past them when it is created. */
+/** The sheet's holidays (yyyy-mm-dd each): a claim's due-by is moved past them when it is created, and again when one is added. */
 @Injectable({ providedIn: 'root' })
 export class Holidays {
   private readonly http = inject(HttpClient);

@@ -1,4 +1,5 @@
-# Add a holiday. Validate first so a bad date is a 400 before anything is written.
+# Add a holiday. Validate first so a bad date is a 400 before anything is written. The due-by of every claim
+# not SETTLED or VOID due on or after it is worked out again; the figures that moved are audited after it.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate
@@ -8,13 +9,25 @@ validate:
 sheet:
   class: net.officefloor.hq.app.sheet.LoadSheet
   govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
   next: save
 save:
   class: net.officefloor.hq.app.holiday.SaveHoliday
   govern: [ transaction ]
+  next: refix
+refix:
+  class: net.officefloor.hq.app.holiday.RefixDueBys
+  govern: [ transaction ]
   next: audit
 audit:
   class: net.officefloor.hq.app.holiday.RecordHolidayAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordHolidayRollup
   govern: [ transaction ]
   next: respond
 respond:

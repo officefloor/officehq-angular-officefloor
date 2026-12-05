@@ -15,9 +15,10 @@ public class BuildClaim {
     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
             SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
-        LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
+        int terms = person.termsOn(settings, date);
+        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
         Claim claim = repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
-                request.corrects(), dueBy);
+                request.corrects(), dueBy, terms);
         if (request.ref() != null) claim = repository.setRef(claim, request.ref());
         return request.tags() == null ? claim : repository.setTags(claim, request.tags());
     }
