@@ -115,6 +115,12 @@ export class People {
 
   readonly list = signal<Person[]>([]);
 
+  /**
+   * The ids of the people this screen added to the list itself (by show) since the sheet was last loaded: a
+   * restricted user still sees, until the next load, a person they have just added.
+   */
+  readonly addedHere = signal<ReadonlySet<string>>(new Set());
+
   /** Whether retired people are listed: off when the screen opens, left as it is by loading a sheet. */
   readonly showRetired = signal(false);
 
@@ -443,6 +449,7 @@ export class People {
 
   /** Shows a person as the store now has them, adding them to the list when not yet on it. */
   show(person: Person): void {
+    if (!this.list().some((p) => p.id === person.id)) this.addedHere.update((s) => new Set([...s, String(person.id)]));
     this.list.update((l) => (l.some((p) => p.id === person.id) ? l.map((p) => (p.id === person.id ? person : p)) : [...l, person]));
   }
 

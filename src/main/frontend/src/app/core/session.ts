@@ -72,6 +72,7 @@ export class Session {
     this.asOf.date.set('');
     this.asOfShown.set('');
     this.people.list.set([]);
+    this.people.addedHere.set(new Set());
     this.people.selected.set(new Set());
     this.claims.list.set([]);
     this.claims.storedTags.set([]);
@@ -126,6 +127,7 @@ export class Session {
     this.claims.today.set(this.asOf.date() || sheet.today);
     this.asOfShown.set(this.asOf.date());
     this.people.list.set(people);
+    this.people.addedHere.set(new Set());
     this.people.selected.set(new Set());
     this.claims.list.set(claims);
     this.claims.storedTags.set(tags);

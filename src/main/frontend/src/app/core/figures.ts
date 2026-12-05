@@ -17,6 +17,15 @@ export function trimmedSum(figures: number[]): number {
   return figures.length < 3 ? sum : sum - Math.max(...figures) - Math.min(...figures);
 }
 
+/** n / d (d > 0) rounded half to even to a whole number, in integers. */
+export function roundHalfEven(n: number, d: number): number {
+  const q = Math.floor(n / d);
+  const r = n - q * d;
+  if (2 * r > d) return q + 1;
+  if (2 * r < d) return q;
+  return q % 2 === 0 ? q : q + 1;
+}
+
 /** The live figures the screen shows, worked out once so every panel agrees with the list. */
 @Injectable({ providedIn: 'root' })
 export class Figures {
@@ -304,6 +313,21 @@ export class Figures {
         else split.open += due;
       }
       out.set(p.id, split);
+    }
+    return out;
+  });
+
+  /**
+   * Each person's score, by person id: their settled figures (the settled-total of splitByPerson, in currency
+   * units) divided by 100, minus 5 for every overdue claim of theirs that counts (see overdueByPerson), rounded
+   * half to even to a whole number. Worked in integers (cents) so no floating-point error creeps in.
+   */
+  readonly scoreByPerson = computed(() => {
+    const overdue = this.overdueByPerson();
+    const out = new Map<string, number>();
+    for (const [id, split] of this.splitByPerson()) {
+      // score × 10000 = settled cents − 50000 per overdue claim
+      out.set(id, roundHalfEven(split.settled - 50_000 * (overdue.get(id)?.count ?? 0), 10_000));
     }
     return out;
   });

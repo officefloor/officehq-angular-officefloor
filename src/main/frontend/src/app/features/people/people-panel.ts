@@ -437,6 +437,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               — due
               <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
             }
+            — score <span data-testid="person-score">{{ score(p) }}</span>
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             @let split = figures.splitByPerson().get(p.id);
             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
@@ -886,7 +887,8 @@ export class PeoplePanel {
   /**
    * For a restricted user, the ids of the people they may see listed: each person with the user's name, and the
    * leads and members of every crew such a person leads or belongs to. Null for any other role (everyone listed).
-   * A steward delegation in force on the sheet's today makes the user a steward, not restricted.
+   * A steward delegation in force on the sheet's today makes the user a steward, not restricted. A person this screen
+   * has just added (see People.addedHere) stays listed until the sheet is next loaded.
    */
   private readonly restrictedTo = computed<Set<string> | null>(() => {
     const user = (this.session.user() ?? '').trim();
@@ -896,7 +898,7 @@ export class PeoplePanel {
     if ((current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to)) return null;
     const key = user.toLowerCase();
     const selves = new Set(this.people.list().filter((p) => p.name.trim().toLowerCase() === key).map((p) => String(p.id)));
-    const out = new Set(selves);
+    const out = new Set([...selves, ...this.people.addedHere()]);
     for (const crew of this.crews.list()) {
       const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)].map(String);
       if (ids.some((id) => selves.has(id))) ids.forEach((id) => out.add(id));
@@ -944,6 +946,12 @@ export class PeoplePanel {
   protected readonly overdueByPerson = this.figures.overdueByPerson;
   /** The sheet's overdue count and overdue-total (see Figures.sheetOverdue). */
   protected readonly sheetOverdue = this.figures.sheetOverdue;
+
+  /** A person's score as shown: a whole number, a minus sign when negative (see Figures.scoreByPerson). */
+  protected score(p: Person): string {
+    const s = this.figures.scoreByPerson().get(p.id) ?? 0;
+    return s === 0 ? '0' : String(s);
+  }
 
   /** A person's due-total in cents; null when n/a (see Figures.personDue). */
   protected personDue(p: Person): number | null {
