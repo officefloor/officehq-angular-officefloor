@@ -1,0 +1,200 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+index 76e07e1ba..0e1f2f74e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+@@ -9,14 +9,15 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its figure
++ * A steward approves a PENDING claim: it becomes SETTLED, taking its number (when it has none yet), with its due frozen at this moment — its figure
+  * (the one bound by a statement, else live) with its late charge on the sheet's today. Refused, changing
+  * nothing, when the claim is not PENDING, the user is neither a steward nor the person's approver, or the user opened or last edited the claim, or it has no proofs
+  * and its due is above the proof threshold in force for it (its grade's on its date, else the sheet's).
+  */
+ public class ApproveClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
+-            RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
++            RateRepository rates, SettingsRepository settings, SheetRepository sheets,
++            net.officefloor.hq.app.period.PeriodRepository periods, HttpServletRequest request)
+             throws InvalidClaimStatusException {
+         String user = AuditLine.user(request);
+         StewardCheck.check(claim, settings, people, user, "approve");
+@@ -32,6 +33,7 @@ public class ApproveClaim {
+             throw new InvalidClaimStatusException("Only a PENDING claim can be approved.");
+         }
+         repository.setSettledDue(claim.id(), due);
+-        return claim.withStatus(ClaimStatus.SETTLED).withSettledDue(due);
++        return SettleClaim.numbered(claim.withStatus(ClaimStatus.SETTLED).withSettledDue(due), repository, sheets,
++                settings, periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 316a9e170..348e5c4e4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
++ * Moves the claim to OPEN, refusing it when its status does not allow, and records the
+  * signed-in user as the one who opened it; the claim as it now is goes on. Refused too when its note is empty
+  * and its due is above the sheet's note threshold in force on its date, and for a user who is not a steward while the
+  * claim's person is flagged.
+@@ -51,7 +51,7 @@ public class OpenClaim {
+     }
+ 
+     /**
+-     * A steward's review of a REVIEW claim: it becomes OPEN and takes its number; who opened it stays as it was.
++     * A steward's review of a REVIEW claim: it becomes OPEN (still with no number); who opened it stays as it was.
+      * Refused (nothing written) when the claim is not REVIEW or the user is not a steward.
+      */
+     static Claim review(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+@@ -66,11 +66,10 @@ public class OpenClaim {
+         if (!repository.changeStatus(claim.id(), ClaimStatus.REVIEW, ClaimStatus.OPEN)) {
+             throw new InvalidClaimStatusException("Only a REVIEW claim can be reviewed.");
+         }
+-        Claim opened = claim.withStatus(ClaimStatus.OPEN);
+-        return opened.withNumber(number(opened, repository, sheets, settings, periods));
++        return claim.withStatus(ClaimStatus.OPEN);
+     }
+ 
+-    /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */
++    /** Opens the claim for the user (a claim is numbered only when settled or approved); refused (nothing written) when its status does not allow. */
+     static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+             SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
+         if (!settings.allowed(claim.sheetId(), user, "open")) {
+@@ -81,7 +80,7 @@ public class OpenClaim {
+         }
+         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
+         repository.setOpenedBy(opened.id(), user);
+-        return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
++        return opened.withOpenedBy(user);
+     }
+ 
+     /**
+@@ -119,7 +118,7 @@ public class OpenClaim {
+     }
+ 
+     /**
+-     * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
++     * Numbers the claim just settled or approved. While the sheet's period numbering is on (a from-date set) and its today
+      * is on or after that date, the claim takes the next number within the period its due-by falls in
+      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the next number of the
+      * tree's sequence for the fiscal year (by the sheet's fiscal start month) its due-by falls in, FY{@code <year>-<n>}.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimReviewed.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimReviewed.java
+index 305ebdaf6..da9429981 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimReviewed.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimReviewed.java
+@@ -6,7 +6,7 @@ import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ 
+-/** Audits the claim just reviewed: CLAIM_REVIEWED (no number), then CLAIM_OPENED with its number; the claim goes on. */
++/** Audits the claim just reviewed: CLAIM_REVIEWED (no number), then CLAIM_OPENED; the claim goes on. */
+ public class RecordClaimReviewed {
+     public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+index 1e823f9d6..a05d31e9d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+@@ -27,30 +27,33 @@ import net.officefloor.plugin.variable.Val;
+ public class SettleClaim {
+     public Claim apply(@Val Claim claim, @Val SettleOn on, ClaimRepository repository, PersonRepository people,
+             RateRepository rates, SettingsRepository settings, SheetRepository sheets,
++            net.officefloor.hq.app.period.PeriodRepository periods,
+             net.officefloor.hq.app.history.SheetHistory history, HttpServletRequest request)
+             throws InvalidClaimStatusException {
+         String user = AuditLine.user(request);
+         if (on.date() == null) {
+-            return settle(claim, user, repository, people, rates, settings, sheets);
++            return settle(claim, user, repository, people, rates, settings, sheets, periods);
+         }
+         Long due = check(claim, user, repository, people, rates, settings, sheets, on.date(), history);
+-        return fix(claim, user, due, repository, people, settings);
++        return fix(claim, user, due, repository, people, settings, sheets, periods);
+     }
+ 
+     /** Settles the claim as the user (or moves it to PENDING); refused (nothing written) when not allowed. */
+     static Claim settle(Claim claim, String user, ClaimRepository repository, PersonRepository people,
+-            RateRepository rates, SettingsRepository settings, SheetRepository sheets)
++            RateRepository rates, SettingsRepository settings, SheetRepository sheets,
++            net.officefloor.hq.app.period.PeriodRepository periods)
+             throws InvalidClaimStatusException {
+         Long due = check(claim, user, repository, people, rates, settings, sheets);
+-        return fix(claim, user, due, repository, people, settings);
++        return fix(claim, user, due, repository, people, settings, sheets, periods);
+     }
+ 
+     /**
+      * Settles the claim, already checked, as the user at the due given, or moves it to PENDING when the user is a
+-     * clerk and the due is above the clerk limit in force for it.
++     * clerk and the due is above the clerk limit in force for it. A claim settled without a number takes the next
++     * number of its sequence then (see {@link #numbered}).
+      */
+     static Claim fix(Claim claim, String user, Long due, ClaimRepository repository, PersonRepository people,
+-            SettingsRepository settings)
++            SettingsRepository settings, SheetRepository sheets, net.officefloor.hq.app.period.PeriodRepository periods)
+             throws InvalidClaimStatusException {
+         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
+                 && !"steward".equals(settings.role(claim.sheetId(), user))) {
+@@ -64,7 +67,17 @@ public class SettleClaim {
+         }
+         Claim settled = ClaimStatusChange.to(claim, ClaimStatus.SETTLED, repository);
+         repository.setSettledDue(claim.id(), due);
+-        return settled.withSettledDue(due);
++        return numbered(settled.withSettledDue(due), repository, sheets, settings, periods);
++    }
++
++    /**
++     * A claim is numbered when it is settled or approved: one with no number yet takes the next number of its
++     * sequence (as {@link OpenClaim#number} numbers, by the date that places it then); one already numbered keeps it.
++     */
++    static Claim numbered(Claim claim, ClaimRepository repository, SheetRepository sheets,
++            SettingsRepository settings, net.officefloor.hq.app.period.PeriodRepository periods) {
++        if (claim.number() != null) return claim;
++        return claim.withNumber(OpenClaim.number(claim, repository, sheets, settings, periods));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
+index 9ba8836b3..1e5e1a5c5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlePartClaim.java
+@@ -51,7 +51,7 @@ public class SettlePartClaim {
+                     "A " + part.status() + " claim cannot become " + ClaimStatus.SETTLED + ".");
+         }
+         Long due = SettlingDue.of(part, repository, people, rates, settings, sheets);
+-        Claim settled = SettleClaim.fix(part, user, due, repository, people, settings);
++        Claim settled = SettleClaim.fix(part, user, due, repository, people, settings, sheets, periods);
+         return new PartSettle(split, afterSplit, settled);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+index e19a05299..ac85d3423 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+@@ -82,7 +82,7 @@ public class SettleSelectedClaims {
+         long total = 0;
+         for (Claim c : toSettle) {
+             Figures before = rollup.figures(sheet);
+-            Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
++            Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets, periods);
+             log.record(now, user);
+             if (now.status() == ClaimStatus.PENDING) {
+                 ClaimAudit.record(audit, "CLAIM_PENDING", now, user, people);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 9b0fa1d27..958c83ed5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Splits an amount (more than 0.00 and less than the claim's amount) off an OPEN claim: the claim keeps the rest
+  * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and note,
+- * the next number, opened by the signed-in user and due by its date plus the terms in force on it, is listed under
++ * no number (it takes one when settled), opened by the signed-in user and due by its date plus the terms in force on it, is listed under
+  * the person, split from the original's number, carrying the original's tags, a late entry when the original is (a split is judged by the original
+  * claim alone). Refused, changing nothing, for a claim that is not OPEN or is
+  * deferred, an amount out of range, or a user whose role may not open a claim. The split goes on.
