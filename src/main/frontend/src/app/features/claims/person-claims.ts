@@ -228,6 +228,36 @@ import { Templates } from '../../core/templates';
               <li data-testid="claim-comments-line">{{ line }}</li>
             }
           </ol>
+          <ol data-testid="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.lines ?? []; track $index) {
+              <li data-testid="claim-lines-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-line-label-' + c.id">Line label</label>
+          <input
+            [id]="'claim-line-label-' + c.id"
+            data-testid="claim-line-label"
+            [value]="lineDraft()[c.id]?.label ?? ''"
+            (input)="setLineField(c.id, 'label', value($event))"
+          />
+          <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+          <input
+            [id]="'claim-line-qty-' + c.id"
+            inputmode="numeric"
+            data-testid="claim-line-qty"
+            [value]="lineDraft()[c.id]?.qty ?? ''"
+            (input)="setLineField(c.id, 'qty', value($event))"
+          />
+          <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+          <input
+            [id]="'claim-line-unit-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-line-unit"
+            [value]="lineDraft()[c.id]?.unit ?? ''"
+            (input)="setLineField(c.id, 'unit', value($event))"
+          />
+          <button type="button" data-testid="claim-line-add" (click)="addLine(c)"
+            [attr.aria-label]="'Add a line to claim of ' + c.amount + ' on ' + c.date">Add line</button>
           <label [for]="'claim-comment-text-' + c.id">Comment</label>
           <input
             [id]="'claim-comment-text-' + c.id"
@@ -285,6 +315,8 @@ export class PersonClaims {
   protected readonly inlineAmount = signal<Record<string, string>>({});
   /** The comment typed for a claim, by claim id. */
   protected readonly commentText = signal<Record<string, string>>({});
+  /** The line typed for a claim, by claim id. */
+  protected readonly lineDraft = signal<Record<string, { label: string; qty: string; unit: string }>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
   /** The void reason chosen for voiding a claim, by claim id. */
@@ -347,6 +379,43 @@ export class PersonClaims {
   protected setCommentText(id: string, text: string): void {
     this.commentText.update((m) => ({ ...m, [id]: text }));
     this.setRowError(id, '');
+  }
+
+  protected setLineField(id: string, field: 'label' | 'qty' | 'unit', text: string): void {
+    this.lineDraft.update((m) => ({ ...m, [id]: { ...(m[id] ?? { label: '', qty: '', unit: '' }), [field]: text } }));
+    this.setRowError(id, '');
+  }
+
+  /** Adds the line typed for a claim; a refusal shows the error on its row. */
+  protected async addLine(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const typed = this.lineDraft()[c.id] ?? { label: '', qty: '', unit: '' };
+    const line = { label: typed.label.trim(), qty: typed.qty.trim(), unit: typed.unit.trim() };
+    if (!line.label) {
+      this.setRowError(c.id, 'A line needs a label.');
+      return;
+    }
+    if (!/^\d+$/.test(line.qty) || Number(line.qty) < 1) {
+      this.setRowError(c.id, "A line's quantity must be a whole number of at least 1.");
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(line.unit)) {
+      this.setRowError(c.id, "A line's unit amount must be a number with up to two decimals.");
+      return;
+    }
+    try {
+      await this.store.addLine(sheet.id, this.session.user() ?? '', c.id, line);
+      this.lineDraft.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The line could not be added.');
+    }
   }
 
   /** Comments a claim with the text typed for it; a refusal (an empty comment) shows the error on its row. */

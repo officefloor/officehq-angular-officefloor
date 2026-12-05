@@ -16,6 +16,10 @@ load:
 editable:
   class: net.officefloor.hq.app.claim.CheckClaimEditable
   govern: [ transaction ]
+  next: lined
+lined:
+  class: net.officefloor.hq.app.claim.CheckEditedClaimLines
+  govern: [ transaction ]
   next: unlocked
 unlocked:
   class: net.officefloor.hq.app.claim.CheckClaimUnlocked

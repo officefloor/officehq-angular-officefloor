@@ -1,0 +1,44 @@
+# Add a line to a DRAFT claim: its amount becomes its lines added up, it counts as an edit, and CLAIM_LINE_ADDED is
+# written. Refused (400/409, nothing written) for an invalid line, a claim that is not a DRAFT, one in a closed
+# period, one locked by another user, a viewer or an archived sheet.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLine
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: editable
+editable:
+  class: net.officefloor.hq.app.claim.CheckClaimEditable
+  govern: [ transaction ]
+  next: unlocked
+unlocked:
+  class: net.officefloor.hq.app.claim.CheckClaimUnlocked
+  govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckEditedClaimPeriod
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.AddClaimLine
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimLineAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordClaimRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

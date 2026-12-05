@@ -51,6 +51,8 @@ export interface Claim {
   comments?: string[];
   /** The number of the bulk settle (batch) that settled it; "" when none (e.g. settled one at a time). */
   batch?: string;
+  /** Its lines, in the order added: `<label> <qty> x <unit>`. With lines, its amount is their total. */
+  lines?: string[];
 }
 
 /** A claim's tags as a list, sorted. */
@@ -556,6 +558,22 @@ export class Claims {
       ),
     );
     this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Adds a line to a DRAFT claim (its amount becomes its lines added up); rejects (and changes nothing) when
+   * refused — an invalid line, a claim that is not a DRAFT, in a closed period or locked by another user. Re-reads
+   * the claims so every figure follows the new amount.
+   */
+  async addLine(sheetId: string, user: string, id: string, line: { label: string; qty: string; unit: string }): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/lines`,
+        line,
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
   }
 
   /**

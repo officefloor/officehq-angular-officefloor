@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
  * Copies a sheet to a new, never used id: its today, settings, roles, delegations, permissions, rates, holidays,
  * void reasons, templates, used tags, people (grades, terms, contacts, aliases, holds, retirements, patrons in the
  * order named, plans with the dates they have made claims for), pools and members, periods (all open, nothing fixed) and claims (status, frozen figures, dates,
- * notes, tags, references, logs and comments). Statements are not copied: every person starts with none and every
+ * notes, tags, references, logs, comments and lines). Statements are not copied: every person starts with none and every
  * claim unbound. Each claim that had a number is numbered afresh by the clone's own numbering, in the order the
  * originals were opened (the sheet's today when each was first opened, then the order they were added to the
  * clone); a correction or split names the claim it refers to by that new number.
@@ -163,6 +163,8 @@ public class SheetCloneRepository {
                 jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text)"
                         + " SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE id = ?", to, newId, comment);
             }
+            jdbc.update("INSERT INTO claim_line (claim_id, label, qty, unit_cents)"
+                    + " SELECT ?, label, qty, unit_cents FROM claim_line WHERE claim_id = ? ORDER BY id", newId, o.id());
             copied.add(new Copied(newId, o.label(), o.openedOn()));
             claimIds.put(o.id(), newId);
         }
