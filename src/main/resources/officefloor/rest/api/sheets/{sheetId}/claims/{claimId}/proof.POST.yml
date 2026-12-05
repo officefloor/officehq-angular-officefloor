@@ -1,4 +1,7 @@
 # Raise a claim's proofs count by one; refused (409, nothing written) for a SETTLED or VOID claim, or one in a closed period.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
   govern: [ transaction ]

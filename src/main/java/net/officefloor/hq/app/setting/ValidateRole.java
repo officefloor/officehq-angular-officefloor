@@ -4,9 +4,9 @@ import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Reads the role; refuses a blank user name or a role other than clerk or steward. */
+/** Reads the role; refuses a blank user name or a role other than clerk, steward or viewer. */
 public class ValidateRole {
-    private static final Set<String> ROLES = Set.of("clerk", "steward");
+    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
 
     public void validate(@RequestBody RoleRequest request, Out<RoleResponse> body) throws InvalidSettingException {
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -15,7 +15,7 @@ public class ValidateRole {
             throw new InvalidSettingException("The user name must not be blank.");
         }
         if (!ROLES.contains(role)) {
-            throw new InvalidSettingException("The role must be clerk or steward.");
+            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
         }
         body.set(new RoleResponse(user, role));
     }

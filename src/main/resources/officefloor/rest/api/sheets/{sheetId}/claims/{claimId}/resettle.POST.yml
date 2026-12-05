@@ -1,5 +1,8 @@
 # A steward re-settles a SETTLED claim at the figure it would have today as an open claim bound by no
 # statement; refused (409, nothing written) for anyone else, any other status, or a claim in a closed period.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
   govern: [ transaction ]

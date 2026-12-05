@@ -1,5 +1,8 @@
 # Reopen a closed period, making its due-total live again; refused (400, nothing written) for a non-steward
 # or a period not closed.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.period.LoadPeriod
   govern: [ transaction ]

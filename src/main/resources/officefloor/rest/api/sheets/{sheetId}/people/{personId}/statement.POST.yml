@@ -1,4 +1,7 @@
 # Take a person's statement: bind their counting claims to their figures now; 404 when not on the sheet.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]

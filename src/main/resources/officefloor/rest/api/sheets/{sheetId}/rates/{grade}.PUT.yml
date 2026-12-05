@@ -1,4 +1,7 @@
 # Set a grade's rate. Validate first so a bad grade or percent is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.rate.ValidateRate
   next: sheet

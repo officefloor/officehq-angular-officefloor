@@ -1,4 +1,7 @@
 # Edit a person. Validate first so an invalid body is a 400, not masked by a 404.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.person.ValidatePerson
   next: load

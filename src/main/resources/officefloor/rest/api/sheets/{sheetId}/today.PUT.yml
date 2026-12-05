@@ -1,4 +1,7 @@
 # Change the sheet's today. Validate first so a non-date is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateToday
   next: load

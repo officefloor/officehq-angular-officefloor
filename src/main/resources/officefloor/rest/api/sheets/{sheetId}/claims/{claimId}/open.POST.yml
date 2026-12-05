@@ -1,4 +1,7 @@
 # Move a claim to OPEN; refused (409, nothing written) when its status does not allow it.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
   govern: [ transaction ]

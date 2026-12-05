@@ -1,4 +1,7 @@
 # A steward rejects a PENDING claim with a reason: it goes back to OPEN; refused (400/409, nothing written) otherwise.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateReject
   govern: [ transaction ]

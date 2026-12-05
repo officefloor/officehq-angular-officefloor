@@ -1,5 +1,8 @@
 # Set a grade's own terms in days (blank: none, the grade uses the sheet's terms). Validate first so a bad
 # value is a 400 before anything is written. A claim's due-by is fixed when it is created, so no figure moves.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.setting.ValidateGradeTerms
   next: sheet

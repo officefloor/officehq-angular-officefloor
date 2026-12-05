@@ -1,4 +1,7 @@
 # Edit a DRAFT claim's amount, date and note (any other status is refused, 409). Validate first so an invalid body is a 400, not masked by a 404.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaim
   next: sheet

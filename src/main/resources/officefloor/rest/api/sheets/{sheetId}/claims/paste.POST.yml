@@ -1,5 +1,8 @@
 # Paste lines of name,amount,date,note: every line is checked first with the claim form's rules; when any
 # fails, nothing is added (refused). Otherwise a DRAFT claim is added per line, in order.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaimPaste
   next: sheet

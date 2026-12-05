@@ -1,4 +1,7 @@
 # Set the sheet's clerk limit (blank: no limit). Validate first so a bad value is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.setting.ValidateClerkLimit
   next: sheet

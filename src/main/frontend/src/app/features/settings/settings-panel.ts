@@ -18,7 +18,7 @@ import {
 } from '../../core/settings';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
-// and the role assigned to each user name (clerk by default, or steward).
+// and the role assigned to each user name (clerk by default, steward, or viewer — who sees everything and changes nothing).
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -260,7 +260,7 @@ import {
           [value]="roleUser()"
           (input)="roleUser.set(value($event)); roleError.set('')"
         />
-        <label for="role-role">Role (clerk or steward)</label>
+        <label for="role-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-role"
           list="role-options"
@@ -540,7 +540,7 @@ export class SettingsPanel {
       return;
     }
     if (!(ROLES as readonly string[]).includes(role)) {
-      this.roleError.set('The role must be clerk or steward.');
+      this.roleError.set('The role must be clerk, steward or viewer.');
       return;
     }
     this.busy.set(true);

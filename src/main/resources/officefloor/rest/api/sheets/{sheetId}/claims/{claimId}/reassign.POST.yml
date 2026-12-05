@@ -1,4 +1,7 @@
 # A steward moves a DRAFT, OPEN or PENDING claim to another person; refused (400/409, nothing written) otherwise.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateReassign
   govern: [ transaction ]

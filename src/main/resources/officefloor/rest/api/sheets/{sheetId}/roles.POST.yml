@@ -1,4 +1,7 @@
 # Assign a role (clerk or steward) to a user name. Validate first so a bad role is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.setting.ValidateRole
   next: sheet

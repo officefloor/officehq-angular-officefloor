@@ -1,4 +1,7 @@
 # A steward approves a PENDING claim: it becomes SETTLED, its due frozen now; refused (409, nothing written) otherwise.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
   govern: [ transaction ]

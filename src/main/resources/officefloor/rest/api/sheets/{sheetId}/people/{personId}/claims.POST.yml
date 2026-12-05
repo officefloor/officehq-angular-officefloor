@@ -1,4 +1,7 @@
 # Add a claim to a person. Validate first so a bad amount or date is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaim
   next: sheet

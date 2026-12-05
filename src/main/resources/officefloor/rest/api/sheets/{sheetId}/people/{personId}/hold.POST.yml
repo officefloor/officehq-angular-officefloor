@@ -1,5 +1,8 @@
 # Add a hold to a person from a from-date (blank = the sheet's today) to an optional to-date; 404 when not on the
 # sheet. Validate first so a bad date is a 400 before anything is written. Audits what the hold moved.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.person.ValidateHold
   next: sheet

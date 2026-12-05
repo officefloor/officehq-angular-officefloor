@@ -1,5 +1,8 @@
 # Name another person on the sheet as the person's patron. Validate first so a bad body is a 400 before anything is written;
 # refused (400) for the person themselves, someone not on the sheet, or a patron already named.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.person.ValidatePatron
   next: load

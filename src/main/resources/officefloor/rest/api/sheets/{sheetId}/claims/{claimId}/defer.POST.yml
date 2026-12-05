@@ -1,4 +1,7 @@
 # Defer an OPEN claim to a date after the sheet's today; refused (400/409, nothing written) otherwise, or when it is in a closed period.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
 validate:
   class: net.officefloor.hq.app.claim.ValidateDefer
   govern: [ transaction ]

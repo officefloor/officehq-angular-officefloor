@@ -39,6 +39,14 @@ public class SettingsRepository {
         return found.isEmpty() ? DEFAULT_ROLE : found.get(0);
     }
 
+    /** The role that may see every screen and figure but change nothing. */
+    public static final String VIEWER = "viewer";
+
+    /** Whether the user is a viewer on the sheet: every change they ask for is refused. */
+    public boolean isViewer(String sheetId, String user) {
+        return VIEWER.equals(role(sheetId, user));
+    }
+
     /** Assigns a role to a user name on the sheet, replacing the one it had. */
     public void setRole(String sheetId, String user, String role) {
         jdbc.update("MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)",

@@ -40,6 +40,9 @@ public class SettleSelectedClaims {
                 refused++;
             }
         }
+        if (settings.isViewer(sheet, user)) {
+            return new BulkSettleResponse(0, refused + selected.size()); // a viewer changes nothing: every selected claim refused
+        }
         List<Claim> all = claims.list(sheet);
         int settled = 0;
         int found = 0;
