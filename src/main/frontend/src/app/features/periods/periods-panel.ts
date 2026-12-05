@@ -4,6 +4,7 @@ import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
 // closed) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
@@ -63,6 +64,17 @@ import { Session } from '../../core/session';
           Made <span data-testid="period-generated">{{ generated() }}</span>
         }
       </form>
+      <form (submit)="generateFy($event)">
+        <label for="period-generate-fy-year">Generate fiscal year</label>
+        <input
+          id="period-generate-fy-year"
+          inputmode="numeric"
+          data-testid="period-generate-fy-year"
+          [value]="fyYear()"
+          (input)="fyYear.set(value($event)); genError.set('')"
+        />
+        <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+      </form>
       @if (genError()) {
         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
       }
@@ -72,6 +84,7 @@ import { Session } from '../../core/session';
             <span data-testid="period-name">{{ p.name }}</span>:
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
+            (<span data-testid="period-fy">{{ settings.fiscalYearOf(p.from) }}</span>)
             — due <span data-testid="period-due-total">{{ p.closed ? p.closedTotal : money(dueTotals().get(p.id) ?? 0) }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</span>
             @if (!p.closed || p.soft) {
@@ -94,6 +107,7 @@ import { Session } from '../../core/session';
 export class PeriodsPanel {
   protected readonly periods = inject(Periods);
   private readonly session = inject(Session);
+  protected readonly settings = inject(Settings);
   protected readonly money = money;
   protected readonly name = signal('');
   protected readonly from = signal('');
@@ -110,6 +124,7 @@ export class PeriodsPanel {
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
   protected readonly generating = signal(false);
+  protected readonly fyYear = signal('');
 
   /** Each period's live due-total in cents, by period id. */
   protected readonly dueTotals = inject(Figures).periodDues;
@@ -177,6 +192,30 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.genError.set(reason || 'The periods could not be generated.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  /** Generates the fiscal year's twelve monthly periods as the period generator does; shows how many were made. */
+  protected async generateFy(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set('');
+    this.generated.set(null);
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('The fiscal year must be a year (yyyy).');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generateFiscalYear(sheet.id, this.session.user() ?? '', year));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.genError.set(reason || 'The fiscal year could not be generated.');
     } finally {
       this.generating.set(false);
     }

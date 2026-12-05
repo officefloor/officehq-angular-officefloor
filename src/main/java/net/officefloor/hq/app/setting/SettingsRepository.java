@@ -430,6 +430,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET pot_cents = ? WHERE id = ?", cents, sheetId);
     }
 
+    /** The month (1 to 12, not dated) the sheet's fiscal year starts in; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT fiscal_start_month FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? 1 : found.get(0);
+    }
+
+    /** Sets the month the sheet's fiscal year starts in. */
+    public void setFiscalStartMonth(String sheetId, int month) {
+        jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
+    }
+
     /** Cents as money with two decimals ("" for none). */
     public static String money(Long cents) {
         if (cents == null) return "";

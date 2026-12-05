@@ -57,6 +57,8 @@ export interface SheetSettings {
   pot?: string;
   /** The parent sheet's id (not dated): a grade with no rate of its own on a date takes the parent's; "" for none. */
   parent?: string;
+  /** The month (1 to 12, not dated) the sheet's fiscal year starts in; "" (as of a past date) reads as 1. */
+  fiscalStartMonth?: string;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -138,7 +140,11 @@ const EMPTY: SheetSettings = {
   entryDate: '',
   pot: '',
   parent: '',
+  fiscalStartMonth: '1',
 };
+
+/** The fiscal year start month: a whole month from 1 to 12. */
+export const FISCAL_START_MONTH_PATTERN = /^(0?[1-9]|1[0-2])$/;
 
 /** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const POT_PATTERN = LIMIT_PATTERN;
@@ -383,6 +389,32 @@ export class Settings {
         ),
       ),
     );
+  }
+
+  /** Sets the fiscal year start month (1 to 12); rejects (and changes nothing) when refused. */
+  async setFiscalStartMonth(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/fiscal-start-month`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The month (1 to 12) the sheet's fiscal year starts in. */
+  readonly fiscalStartMonth = computed(() => {
+    const m = Number(this.current().fiscalStartMonth);
+    return Number.isInteger(m) && m >= 1 && m <= 12 ? m : 1;
+  });
+
+  /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */
+  fiscalYearOf(date: string): string {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    return 'FY' + String(month >= this.fiscalStartMonth() ? year : year - 1).padStart(4, '0');
   }
 
   /** Sets the pot ("" none); rejects (and changes nothing) when refused. */

@@ -6,6 +6,7 @@ import { Session } from '../../core/session';
 import {
   CAP_PATTERN,
   POT_PATTERN,
+  FISCAL_START_MONTH_PATTERN,
   FLOOR_PATTERN,
   GRACE_DAYS_PATTERN,
   LATE_PCT_PATTERN,
@@ -99,6 +100,10 @@ import {
         @if (!settings.current().parent) {
           <span>(none)</span>
         }
+      </p>
+      <p>
+        Fiscal year starts in month:
+        <span data-testid="setting-fiscal-start-month-current">{{ settings.current().fiscalStartMonth || '1' }}</span>
       </p>
       <p>
         Pot:
@@ -306,6 +311,15 @@ import {
           [value]="parent()"
           (input)="parent.set(value($event)); parentTouched.set(true); settingsError.set('')"
           (focus)="parentTouched.set(true)"
+        />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          inputmode="numeric"
+          data-testid="setting-fiscal-start-month"
+          [value]="fiscalStartMonth()"
+          (input)="fiscalStartMonth.set(value($event)); fiscalStartMonthTouched.set(true); settingsError.set('')"
+          (focus)="fiscalStartMonthTouched.set(true)"
         />
         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
         <input
@@ -524,6 +538,9 @@ export class SettingsPanel {
   protected readonly parent = signal('');
   /** The parent sheet was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly parentTouched = signal(false);
+  protected readonly fiscalStartMonth = signal('');
+  /** The fiscal year start month was typed into, or focused. */
+  protected readonly fiscalStartMonthTouched = signal(false);
   protected readonly pot = signal('');
   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
   protected readonly potTouched = signal(false);
@@ -649,6 +666,8 @@ export class SettingsPanel {
     const saveParent = this.parentTouched();
     const pot = this.pot().trim();
     const savePot = this.potTouched();
+    const fiscalStartMonth = this.fiscalStartMonth().trim();
+    const saveFiscalStartMonth = this.fiscalStartMonthTouched();
     const cap = this.cap().trim();
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
@@ -671,6 +690,7 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveParent &&
         !savePot &&
+        !saveFiscalStartMonth &&
         !saveCap &&
         !saveProofThreshold &&
         !saveNoteThreshold));
@@ -740,6 +760,10 @@ export class SettingsPanel {
     }
     if (saveGraceDays && !GRACE_DAYS_PATTERN.test(graceDays)) {
       this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveFiscalStartMonth && !FISCAL_START_MONTH_PATTERN.test(fiscalStartMonth)) {
+      this.settingsError.set('The fiscal year start month must be a month from 1 to 12.');
       return;
     }
     if (savePot && !POT_PATTERN.test(pot)) {
@@ -833,6 +857,11 @@ export class SettingsPanel {
         this.rates.inherited.set(await this.rates.fetchInherited(sheet.id, user));
         this.parent.set('');
         this.parentTouched.set(false);
+      }
+      if (saveFiscalStartMonth) {
+        await this.settings.setFiscalStartMonth(sheet.id, user, fiscalStartMonth);
+        this.fiscalStartMonth.set('');
+        this.fiscalStartMonthTouched.set(false);
       }
       if (savePot) {
         await this.settings.setPot(sheet.id, user, pot);

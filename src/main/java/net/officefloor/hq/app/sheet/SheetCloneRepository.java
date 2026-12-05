@@ -37,9 +37,9 @@ public class SheetCloneRepository {
     public void copy(String from, String to, String user) {
         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
-                + " cap_cents, pot_cents, parent_id)"
+                + " cap_cents, pot_cents, parent_id, fiscal_start_month)"
                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id"
+                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month"
                 + " FROM sheet WHERE id = ?", to, user, from);
 
         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
