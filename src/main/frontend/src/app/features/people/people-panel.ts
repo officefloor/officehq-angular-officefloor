@@ -65,6 +65,9 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
       }
       <app-quick-add-bar />
       <p>
+        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+      </p>
+      <p>
         <input
           id="show-retired"
           type="checkbox"
@@ -415,6 +418,26 @@ export class PeoplePanel {
     });
   }
 
+  /**
+   * Downloads the people as CSV: a header line, then one line per person in list order (retired people
+   * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
+   */
+  protected exportCsv(): void {
+    const lines = [['name', 'grade', 'retired-from', 'due-total']];
+    for (const p of this.people.list()) {
+      lines.push([p.name, this.gradeToday(p), p.retired ? p.retiredFrom : '', this.shown(this.personDue(p))]);
+    }
+    const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   protected shown(c: number | null): string {
     return c === null ? 'n/a' : money(c);
   }
@@ -493,4 +516,9 @@ export class PeoplePanel {
       // the error below still tells the user the save was refused
     }
   }
+}
+
+/** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a quote or a line break. */
+function csvValue(v: string): string {
+  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
