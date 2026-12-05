@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/app/core/rates.ts b/src/main/frontend/src/app/core/rates.ts
+index 1e474635e..70e4edb8b 100644
+--- a/src/main/frontend/src/app/core/rates.ts
++++ b/src/main/frontend/src/app/core/rates.ts
+@@ -64,7 +64,10 @@ export class Rates {
+ 
+   readonly list = signal<Rate[]>([]);
+ 
+-  /** The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up). */
++  /**
++   * The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up); then, for
++   * a cloned sheet, the sheet it was cloned from and, in the same way, that sheet's parents and source.
++   */
+   readonly inherited = signal<Rate[][]>([]);
+ 
+   /** The rates, by grade then from-date (the one from the beginning of time first). */
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateChain.java b/src/main/java/net/officefloor/hq/app/rate/RateChain.java
+index ea08e79a0..19561a190 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateChain.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateChain.java
+@@ -5,8 +5,9 @@ import java.util.Collection;
+ import java.util.List;
+ 
+ /**
+- * A sheet's own rates, carrying the rates of its parent sheets (nearest first, up to three levels up): Rate.inForce
+- * falls back to them, level by level, when none of the sheet's own is in force.
++ * A sheet's own rates, carrying the rates of its parent sheets (nearest first, up to three levels up) and then, for a
++ * cloned sheet, those of the sheet it was cloned from and that sheet's parents and source: Rate.inForce falls back to
++ * them, level by level, when none of the sheet's own is in force.
+  */
+ public class RateChain extends ArrayList<Rate> {
+ 
+@@ -17,7 +18,7 @@ public class RateChain extends ArrayList<Rate> {
+         this.inherited = List.copyOf(inherited);
+     }
+ 
+-    /** The rates of each parent sheet, nearest first. */
++    /** The rates of each parent sheet, nearest first, then of the clone source and its parents and source. */
+     public List<List<Rate>> inherited() {
+         return inherited;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index d9d33419c..3ac377fff 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -108,18 +108,36 @@ public class RateRepository {
+         return inherited(sheetId, this::list);
+     }
+ 
+-    /** The parent sheets' rates as read by `rates` (by sheet id), nearest first, up to three levels up. */
++    /**
++     * The parent sheets' rates as read by `rates` (by sheet id), nearest first, up to three levels up; then, when the
++     * sheet was cloned, the rates of the sheet it was cloned from, followed in the same way by that sheet's parents
++     * and source.
++     */
+     public List<List<Rate>> inherited(String sheetId, java.util.function.Function<String, List<Rate>> rates) {
+         List<List<Rate>> out = new java.util.ArrayList<>();
+-        java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
+-        String at = parent(sheetId);
+-        while (at != null && out.size() < PARENT_LEVELS && seen.add(at)) {
+-            out.add(rates.apply(at));
+-            at = parent(at);
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        String sheet = sheetId;
++        boolean first = true;
++        while (sheet != null && seen.add(sheet)) {
++            if (!first) out.add(rates.apply(sheet));
++            first = false;
++            String at = parent(sheet);
++            java.util.Set<String> visited = new java.util.HashSet<>(List.of(sheet));
++            int levels = 0;
++            while (at != null && levels < PARENT_LEVELS && visited.add(at)) {
++                out.add(rates.apply(at));
++                levels++;
++                at = parent(at);
++            }
++            sheet = source(sheet);
+         }
+         return out;
+     }
+ 
++    private String source(String sheetId) {
++        return jdbc.query("SELECT cloned_from FROM sheet WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, sheetId);
++    }
++
+     private String parent(String sheetId) {
+         return jdbc.query("SELECT parent_id FROM sheet WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, sheetId);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 8ec5ba23e..177042f3d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -37,10 +37,10 @@ public class SheetCloneRepository {
+     public void copy(String from, String to, String user) {
+         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
+                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
+-                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds)"
++                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, cloned_from)"
+                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
+-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds"
+-                + " FROM sheet WHERE id = ?", to, user, from);
++                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, ?"
++                + " FROM sheet WHERE id = ?", to, user, from, from);
+ 
+         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
+                 + " SELECT ?, setting_key, from_date, value_num FROM setting_value WHERE sheet_id = ?", to, from);
+diff --git a/src/main/resources/db/migration/V101__sheet_cloned_from.sql b/src/main/resources/db/migration/V101__sheet_cloned_from.sql
+new file mode 100644
+index 000000000..175475f46
+--- /dev/null
++++ b/src/main/resources/db/migration/V101__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (NULL: not a clone): a grade with no rate in force on a date on the sheet nor
++-- on its parents uses the rate of the sheet it was cloned from (and so on up that sheet's parents and source).
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
