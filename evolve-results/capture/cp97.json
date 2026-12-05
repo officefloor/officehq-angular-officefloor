@@ -1,0 +1,64 @@
+{
+  "checkpoint": 97,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp97_monthly-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1c8e9cd98876c0774fa2832bf930737ddf7bbfa1",
+  "reset_sha": "",
+  "preagent_sha": "e0bf37ff17a1121548909563c0a9114d15999dc3",
+  "prev_sha": "e0bf37ff17a1121548909563c0a9114d15999dc3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4252913999999999,
+    "input_tokens": 8,
+    "output_tokens": 546,
+    "cache_read_tokens": 135530,
+    "cache_creation_tokens": 1500,
+    "num_turns": 3,
+    "duration_ms": 8108,
+    "duration_api_ms": 36535,
+    "model": "claude-opus-5-5",
+    "session_id": "bb14de54-ac06-4a08-a8f7-c95dacec2c1a",
+    "stop_reason": "success",
+    "result_text": "The sheet now shows a due-total for each calendar month, and all 4 tests in `bin/e2e` pass.\n\n**What it shows:** every month (yyyy-mm) that has at least one claim dated in it gets a line, oldest month first. Each line adds up the due of the claims in that month that count. A month whose claims don't count (draft, void, or a held person's) still appears and shows `0.00`. Each total is labelled `month-<yyyy-mm>-due-total`.\n\n**How the dues are worked out:** the same way as the existing per-tag totals. Settled claims use their fixed figure, overdue claims include the late charge, and the per-person cap is not applied.\n\n**Where:**\n- `core/figures.ts`: a new `monthDues` calculation, next to `tagDues`.\n- `features/people/people-panel.ts`: the \"Due total by month\" list, under the tag totals.\n\nThis needed no change to the stored data or the server, because the totals are worked out from the claims the screen already loads.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4252913999999999,
+        "num_turns": 3,
+        "duration_ms": 8108,
+        "duration_api_ms": 36535,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp97.agent.jsonl",
+  "agent_diff_file": "cp97.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
