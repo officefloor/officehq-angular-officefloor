@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index d0694dcd4..157f17d83 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -283,10 +283,10 @@ export class Claims {
+     return !this.leftOut(c, today);
+   }
+ 
+-  /** Each person's claimed (counted claims only), in cents, by person id. */
++  /** Each person's claimed (counted claims only, leaving out claims that correct another), in cents, by person id. */
+   readonly claimedByPerson = computed(() => {
+     const out = new Map<string, number>();
+-    for (const c of this.counted()) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
++    for (const c of this.counted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
+     return out;
+   });
+ 
+@@ -297,8 +297,8 @@ export class Claims {
+     return out;
+   });
+ 
+-  /** Everyone's claimed (counted claims only) added up, in cents. */
+-  readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
++  /** Everyone's claimed (counted claims only, leaving out claims that correct another) added up, in cents. */
++  readonly total = computed(() => this.counted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
+ 
+   /**
+    * Whether a claim's live figures (the rate step and the late charge) round half up: the date that
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 3b84f7ff5..55e84e3a2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -75,6 +75,11 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+         return amountCents < 0;
+     }
+ 
++    /** Whether the claim corrects another (names the claim it corrects): it adds nothing to claimed. */
++    public boolean correctsAnother() {
++        return corrects != null && !corrects.isBlank();
++    }
++
+     /** Whether the claim counts toward claimed, due and every total: OPEN, PENDING and SETTLED do. */
+     public boolean counts() {
+         return status.isOpen() || status == ClaimStatus.SETTLED;
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index a7b6f5c98..9651839b3 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+- * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
++ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
+  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
+  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
+  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
+@@ -65,7 +65,7 @@ public class Rollup {
+             boolean kept = false;
+             for (Claim c : claimList) {
+                 if (c.personId() != p.id() || !p.countsLive(c, today)) continue;
+-                claimed += c.amountCents();
++                if (!c.correctsAnother()) claimed += c.amountCents();
+                 boolean halfUp = c.roundsHalfUp(claimList, policy);
+                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);

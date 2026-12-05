@@ -1,0 +1,78 @@
+{
+  "checkpoint": 148,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp148_claimed-without-corrections",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    32,
+    36,
+    51,
+    56,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year",
+    "cp30_corrections.spec.ts::corrections",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date",
+    "cp36_approvals.spec.ts::approvals scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1",
+    "cp56_late-per-boundary.spec.ts::late per boundary scenario 1"
+  ],
+  "request": {
+    "spec": "A person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3a3c9de15b14e5e58e4b80f20e2e8a82d44be85e",
+  "reset_sha": "",
+  "preagent_sha": "e7cad47e5cfcf5e38e68c0bd9009b6bff92a860f",
+  "prev_sha": "e7cad47e5cfcf5e38e68c0bd9009b6bff92a860f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.45417559999999996,
+    "input_tokens": 26,
+    "output_tokens": 3772,
+    "cache_read_tokens": 430278,
+    "cache_creation_tokens": 36572,
+    "num_turns": 13,
+    "duration_ms": 300654,
+    "duration_api_ms": 39986,
+    "model": "claude-opus-5-5",
+    "session_id": "45fa2982-fc88-41a4-ba7d-8d05ae9dbda9",
+    "stop_reason": "success",
+    "result_text": "Claimed figures no longer include corrections, and all 4 tests in `bin/e2e` pass.\n\nA claim counts as a correction if it names another claim it corrects. The server only allows that on negative amounts, so it's the same as the existing \"negative amount\" rule.\n\n- **Server:** I added `Claim.correctsAnother()` in `Claim.java`. `Rollup.figures` in `Rollup.java` now skips corrections when adding up each person's claimed. That flows through to everything that reads claimed: the sheet's claimed-total, the `ROLLUP` and `TOTALS` audit lines, and the figures audited when a sheet is cloned.\n- **Front end:** in `core/claims.ts`, `claimedByPerson` and `total` also skip corrections. These feed `person-claimed` and `rollup-claimed-total`.\n- **Due figures:** unchanged. A correction still lowers due as it did before (e.g. a \u221220.00 correction still takes 2.00 off the due-total).\n\nI made no database or schema changes; the existing stored data already says which claims are corrections.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.45417559999999996,
+        "num_turns": 13,
+        "duration_ms": 300654,
+        "duration_api_ms": 39986,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp148.agent.jsonl",
+  "agent_diff_file": "cp148.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
