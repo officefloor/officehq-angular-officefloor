@@ -6,6 +6,7 @@ import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
 import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
+import { PoolsPanel } from '../pools/pools-panel';
 import { TemplatesPanel } from '../templates/templates-panel';
 import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
@@ -15,7 +16,7 @@ import { SummaryPanel } from '../summary/summary-panel';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
+  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -77,6 +78,7 @@ import { SummaryPanel } from '../summary/summary-panel';
         <app-templates-panel />
         <app-summary-panel />
         <app-people-panel />
+        <app-pools-panel />
         <app-audit-viewer />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>

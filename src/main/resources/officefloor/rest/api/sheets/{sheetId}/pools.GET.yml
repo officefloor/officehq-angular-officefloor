@@ -1,0 +1,4 @@
+# The sheet's pools and their members, in the order added (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ readonly-transaction ]

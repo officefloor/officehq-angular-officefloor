@@ -601,6 +601,15 @@ export class PersonClaims {
     const sheet = this.session.sheet();
     if (!sheet) return;
     const user = this.session.user() ?? '';
+    // a viewer (with no steward delegation) is refused at once, as the store would refuse the lock
+    const current = this.settings.current();
+    if (
+      current.roles.some((r) => r.user === user && r.role === 'viewer') &&
+      !(current.delegations ?? []).some((d) => d.user === user)
+    ) {
+      this.setRowError(c.id, 'A viewer cannot change anything on this sheet.');
+      return;
+    }
     let locked: Claim;
     try {
       locked = await this.store.lock(sheet.id, user, c.id);
