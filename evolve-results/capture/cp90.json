@@ -1,0 +1,64 @@
+{
+  "checkpoint": 90,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp90_void-reasons",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a list of void reasons (a text entry and an add button; VOID_REASON_ADDED\nreason=<text>; blank or repeated is refused with an error beside the entry). While the list is not\nempty, voiding a claim needs a reason chosen from it (a select on the claim): a void without one is\nrefused with an error on the claim. CLAIM_VOIDED gains reason=<reason> at its end when one was\ngiven. The summary shows, per reason on the list, the count of VOID claims voided with it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a list of void reasons (a text entry and an add button; VOID_REASON_ADDED\nreason=<text>; blank or repeated is refused with an error beside the entry). While the list is not\nempty, voiding a claim needs a reason chosen from it (a select on the claim): a void without one is\nrefused with an error on the claim. CLAIM_VOIDED gains reason=<reason> at its end when one was\ngiven. The summary shows, per reason on the list, the count of VOID claims voided with it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c8b0da6a7e0abdd59ccf6f6d194d385e41d7f13a",
+  "reset_sha": "",
+  "preagent_sha": "d62b9e11fd864d07fd3286c6be1fae834bec3207",
+  "prev_sha": "d62b9e11fd864d07fd3286c6be1fae834bec3207",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3103184,
+    "input_tokens": 52,
+    "output_tokens": 19939,
+    "cache_read_tokens": 1392292,
+    "cache_creation_tokens": 79109,
+    "num_turns": 27,
+    "duration_ms": 418456,
+    "duration_api_ms": 163327,
+    "model": "claude-opus-5-5",
+    "session_id": "d2877271-0791-40a1-9350-a725dee8a8d3",
+    "stop_reason": "success",
+    "result_text": "The void reasons change is in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does now**\n- **The list:** there is a new \"Void reasons\" section with a text box and an add button. Text is trimmed before it's checked. A blank or repeated reason is refused with an error beside the box and nothing is saved. An accepted one writes `VOID_REASON_ADDED sheet=\u2026 by=\u2026 reason=<text>` to the audit file.\n- **Voiding:** once the list has at least one reason, each claim shows a reason dropdown. Voiding without choosing one, or with a reason not on the list, is refused with the error on the claim. Nothing is saved and no audit line is written. A successful void keeps the reason on the claim and adds `reason=<reason>` to the end of `CLAIM_VOIDED` (after `reversed=` when the claim was settled). While the list is empty, voiding works as it did before.\n- **Summary:** a \"Voided by reason\" table shows, for each reason on the list, how many VOID claims were voided with it.\n\n**How it's stored**\n- A new migration, `V55__void_reason.sql`, adds a per-sheet `void_reason` table and a `void_reason` column on `claim`.\n- New endpoints `GET` and `POST /api/sheets/{sheetId}/void-reasons` live in a new `voidreason` package.\n- The existing void endpoint gained a first step, `ValidateVoid`, that reads the reason. `VoidClaim` checks it against the sheet's list.\n- Claims now come back from the server with a `voidReason` field, and the summary counts are worked out in the browser from that.\n\n**Choices you may want to revisit**\n- When the sheet is viewed at an earlier \"as-of\" date, the per-reason counts show 0. The saved snapshots of past claims don't include the reason. The live view is correct.\n- If a reason is sent while the sheet's list is empty, the server ignores it rather than refusing the void.\n\nThe new screens are `features/void-reasons/void-reasons-panel.ts` and `core/void-reasons.ts`. The claim dropdown is in `features/claims/person-claims.ts` and the summary table in `features/summary/summary-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3103184,
+        "num_turns": 27,
+        "duration_ms": 418456,
+        "duration_api_ms": 163327,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp90.agent.jsonl",
+  "agent_diff_file": "cp90.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
