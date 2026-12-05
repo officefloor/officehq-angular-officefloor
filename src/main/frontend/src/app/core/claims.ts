@@ -411,6 +411,21 @@ export class Claims {
   }
 
   /**
+   * A steward re-dates an OPEN or PENDING claim; rejects (and changes nothing) when refused. Re-reads the claims
+   * so its new date, period and number show.
+   */
+  async redate(sheetId: string, user: string, id: string, date: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/redate`,
+        { date },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
    * Adds a proof to a claim (not a SETTLED or VOID one, nor one in a closed period); rejects (and changes nothing)
    * when refused.
    */

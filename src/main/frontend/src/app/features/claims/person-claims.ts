@@ -100,6 +100,16 @@ import { Settings } from '../../core/settings';
           />
           <button type="button" data-testid="claim-defer" (click)="defer(c)"
             [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+          <label [for]="'claim-date-new-' + c.id">New date</label>
+          <input
+            [id]="'claim-date-new-' + c.id"
+            type="date"
+            data-testid="claim-date-new"
+            [value]="newDate()[c.id] ?? ''"
+            (input)="setNewDate(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-redate" (click)="redate(c)"
+            [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date">Re-date</button>
           <label [for]="'claim-split-amount-' + c.id">Split off</label>
           <input
             [id]="'claim-split-amount-' + c.id"
@@ -186,6 +196,8 @@ export class PersonClaims {
   protected readonly rowError = signal<Record<string, string>>({});
   /** The date typed to defer a claim until, by claim id. */
   protected readonly deferDate = signal<Record<string, string>>({});
+  /** The new date typed to re-date a claim to, by claim id. */
+  protected readonly newDate = signal<Record<string, string>>({});
   /** The amount typed to split off a claim, by claim id. */
   protected readonly splitAmount = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
@@ -236,6 +248,34 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The claim could not be deferred.');
+    }
+  }
+
+  protected setNewDate(id: string, date: string): void {
+    this.newDate.update((m) => ({ ...m, [id]: date }));
+    this.setRowError(id, '');
+  }
+
+  /** Re-dates a claim to the date typed for it; a refusal shows the error on its row. */
+  protected async redate(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const date = (this.newDate()[c.id] ?? '').trim();
+    if (!date) {
+      this.setRowError(c.id, 'Choose the new date for the claim.');
+      return;
+    }
+    try {
+      await this.store.redate(sheet.id, this.session.user() ?? '', c.id, date);
+      this.newDate.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be re-dated.');
     }
   }
 

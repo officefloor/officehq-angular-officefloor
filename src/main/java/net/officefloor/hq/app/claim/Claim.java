@@ -42,6 +42,11 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
+    /** The same claim on another date (its due-by stays as it was fixed). */
+    public Claim withDate(LocalDate next) {
+        return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom);
+    }
+
     /** The same claim with another proofs count. */
     public Claim withProofs(int next) {
         return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom);

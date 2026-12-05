@@ -111,6 +111,15 @@ public class ClaimRepository {
         return label;
     }
 
+    /**
+     * Moves a claim (still in the status and on the date it was) to another date, leaving its due-by and any
+     * statement binding as they are; false (and nothing changed) when it changed meanwhile.
+     */
+    public boolean redate(Claim claim, LocalDate date) {
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND status = ? AND claim_date = ?",
+                Date.valueOf(date), claim.id(), claim.status().name(), Date.valueOf(claim.date())) == 1;
+    }
+
     /** Fixes the due a claim had when it was settled (null to keep it live). */
     public void setSettledDue(long id, Long dueCents) {
         jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
