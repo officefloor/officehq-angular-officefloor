@@ -6,6 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,14 +26,26 @@ import org.springframework.stereotype.Service;
 @Service
 public class Audit {
 
+    /** Lines that only report figures: never marked as made for a delegating steward. */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    private static final Pattern HEAD = Pattern.compile("^(\\S+) sheet=(\\S+) by=(\\S+)");
+
     private final Path file;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final ObjectProvider<SettingsRepository> settings;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsRepository> settings) {
         this.file = Path.of(path);
+        this.settings = settings;
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user acting as a
+     * steward by a delegation in force on the sheet's today ends with for=<the steward who delegated>.
+     */
     public synchronized void record(String entry) {
+        entry = withDelegator(entry);
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {
@@ -39,6 +56,15 @@ public class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private String withDelegator(String entry) {
+        Matcher m = HEAD.matcher(entry);
+        if (!m.find() || FIGURES_ONLY.contains(m.group(1))) return entry;
+        SettingsRepository repository = settings.getIfAvailable();
+        if (repository == null) return entry;
+        String delegator = repository.delegator(m.group(2), m.group(3));
+        return delegator == null ? entry : entry + " for=" + delegator;
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */

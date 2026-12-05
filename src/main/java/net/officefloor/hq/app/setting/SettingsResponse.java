@@ -11,12 +11,13 @@ import java.util.List;
  * recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold), oldest from-date first,
  * and the proof threshold in force on the sheet's today (two decimals; "" for none), and the permission matrix as
  * set: by action, its roles comma separated (an action left blank, keeping the standing rule, is left out),
- * and the grace days ("" when off).
+ * and the grace days ("" when off), and the delegations of the steward role, oldest first.
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<DatedValue>> dated, String proofThreshold,
-        java.util.Map<String, String> permissions, String graceDays) {
+        java.util.Map<String, String> permissions, String graceDays,
+        List<DelegationResponse> delegations) {
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
     public record DatedValue(String from, String value) {
@@ -30,7 +31,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 policyDateText(repository.periodNumberingFrom(sheetId)), gradeTerms(sheetId, repository),
                 SettingsRepository.money(repository.cap(sheetId)), dated(sheetId, repository),
                 SettingsRepository.money(repository.proofThreshold(sheetId)), repository.permissions(sheetId),
-                repository.graceDays(sheetId) == null ? "" : String.valueOf(repository.graceDays(sheetId)));
+                repository.graceDays(sheetId) == null ? "" : String.valueOf(repository.graceDays(sheetId)),
+                repository.delegations(sheetId));
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {

@@ -305,6 +305,44 @@ import {
           </li>
         }
       </ul>
+
+      <h3>Delegate the steward role</h3>
+      <form (submit)="saveDelegation($event)">
+        <label for="delegate-user">User name</label>
+        <input
+          id="delegate-user"
+          data-testid="delegate-user"
+          [value]="delegateUser()"
+          (input)="delegateUser.set(value($event)); delegateError.set('')"
+        />
+        <label for="delegate-from">From (blank: today)</label>
+        <input
+          id="delegate-from"
+          type="date"
+          data-testid="delegate-from"
+          [value]="delegateFrom()"
+          (input)="delegateFrom.set(value($event)); delegateError.set('')"
+        />
+        <label for="delegate-to">To (blank: today)</label>
+        <input
+          id="delegate-to"
+          type="date"
+          data-testid="delegate-to"
+          [value]="delegateTo()"
+          (input)="delegateTo.set(value($event)); delegateError.set('')"
+        />
+        <button type="submit" data-testid="delegate-submit">Delegate</button>
+      </form>
+      @if (delegateError()) {
+        <p role="alert" data-testid="delegate-error">{{ delegateError() }}</p>
+      }
+      <ul data-testid="delegate-list">
+        @for (d of settings.current().delegations ?? []; track $index) {
+          <li data-testid="delegate-line">
+            {{ d.user }} acts as steward from {{ d.from }} to {{ d.to }} for {{ d.by }}
+          </li>
+        }
+      </ul>
     </section>
   `,
 })
@@ -354,6 +392,10 @@ export class SettingsPanel {
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly roleError = signal('');
+  protected readonly delegateUser = signal('');
+  protected readonly delegateFrom = signal('');
+  protected readonly delegateTo = signal('');
+  protected readonly delegateError = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
 
@@ -584,6 +626,36 @@ export class SettingsPanel {
       this.role.set('');
     } catch (err) {
       this.roleError.set(reason(err) || 'The role could not be set.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async saveDelegation(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.delegateError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.delegateUser().trim();
+    if (!user) {
+      this.delegateError.set('The user name must not be blank.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.settings.delegate(
+        sheet.id,
+        this.session.user() ?? '',
+        user,
+        this.delegateFrom().trim(),
+        this.delegateTo().trim(),
+      );
+      this.delegateUser.set('');
+      this.delegateFrom.set('');
+      this.delegateTo.set('');
+    } catch (err) {
+      this.delegateError.set(reason(err) || 'The steward role could not be delegated.');
     } finally {
       this.busy.set(false);
     }

@@ -40,6 +40,17 @@ export interface SheetSettings {
   permissions?: Record<string, string>;
   /** The grace days (a whole number, not dated); "" when off. */
   graceDays?: string;
+  /** The delegations of the steward role, oldest first. */
+  delegations?: Delegation[];
+}
+
+/** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
+export interface Delegation {
+  user: string;
+  from: string;
+  to: string;
+  /** The steward who delegated. */
+  by: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -105,6 +116,7 @@ const EMPTY: SheetSettings = {
   proofThreshold: '',
   permissions: {},
   graceDays: '',
+  delegations: [],
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -319,6 +331,19 @@ export class Settings {
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/permissions/${encodeURIComponent(action)}`,
           { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Delegates the steward role to a user for a from-date to a to-date ("" the sheet's today); rejects (and changes nothing) when refused. */
+  async delegate(sheetId: string, user: string, name: string, from: string, to: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.post<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/delegations`,
+          { user: name, from, to },
           { headers: headers(user) },
         ),
       ),

@@ -32,11 +32,46 @@ public class SettingsRepository {
                 (rs, i) -> new RoleResponse(rs.getString("user_name"), rs.getString("role")), sheetId);
     }
 
-    /** The user's role on the sheet: clerk unless assigned otherwise. */
+    /**
+     * The role the user acts in on the sheet: steward while a delegation of the steward role to them is in force
+     * on the sheet's today, else their own role.
+     */
     public String role(String sheetId, String user) {
+        return delegator(sheetId, user) != null ? "steward" : ownRole(sheetId, user);
+    }
+
+    /** The user's own role on the sheet, leaving delegations aside: clerk unless assigned otherwise. */
+    public String ownRole(String sheetId, String user) {
         List<String> found = jdbc.queryForList(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
         return found.isEmpty() ? DEFAULT_ROLE : found.get(0);
+    }
+
+    /**
+     * The steward who delegated the steward role to the user by a delegation in force on the sheet's today (the
+     * oldest such one); null when none is.
+     */
+    public String delegator(String sheetId, String user) {
+        if (user == null || user.isEmpty()) return null;
+        List<String> found = jdbc.queryForList("SELECT d.delegator FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
+                + " WHERE d.sheet_id = ? AND d.user_name = ? AND s.today BETWEEN d.from_date AND d.to_date ORDER BY d.id",
+                String.class, sheetId, user);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Delegates the steward role to a user from a date to a date, both inclusive. */
+    public void addDelegation(String sheetId, String user, java.time.LocalDate from, java.time.LocalDate to,
+            String delegator) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegator) VALUES (?, ?, ?, ?, ?)",
+                sheetId, user, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to), delegator);
+    }
+
+    /** The sheet's delegations of the steward role, oldest first. */
+    public List<DelegationResponse> delegations(String sheetId) {
+        return jdbc.query("SELECT user_name, from_date, to_date, delegator FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> new DelegationResponse(rs.getString("user_name"), rs.getDate("from_date").toLocalDate().toString(),
+                        rs.getDate("to_date").toLocalDate().toString(), rs.getString("delegator")),
+                sheetId);
     }
 
     /** The role that may see every screen and figure but change nothing. */
