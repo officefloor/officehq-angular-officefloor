@@ -1,0 +1,190 @@
+diff --git a/src/main/frontend/src/app/core/audit-log.ts b/src/main/frontend/src/app/core/audit-log.ts
+index 8ff40b90d..17bd84254 100644
+--- a/src/main/frontend/src/app/core/audit-log.ts
++++ b/src/main/frontend/src/app/core/audit-log.ts
+@@ -28,4 +28,13 @@ export class AuditLog {
+       ),
+     );
+   }
++
++  /** The sheet's activity: "<user> <EVENT> <count>" lines, sorted by user then event. */
++  activity(sheetId: string, user: string): Promise<string[]> {
++    return firstValueFrom(
++      this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`, {
++        headers: new HttpHeaders({ 'X-User': user }),
++      }),
++    );
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/audit/activity-panel.ts b/src/main/frontend/src/app/features/audit/activity-panel.ts
+new file mode 100644
+index 000000000..720c55375
+--- /dev/null
++++ b/src/main/frontend/src/app/features/audit/activity-panel.ts
+@@ -0,0 +1,44 @@
++import { Component, inject, signal } from '@angular/core';
++import { AuditLog } from '../../core/audit-log';
++import { Session } from '../../core/session';
++
++// The sheet's activity: a show button and one "<user> <EVENT> <count>" line per user and event.
++@Component({
++  selector: 'app-activity-panel',
++  template: `
++    <section aria-labelledby="activity-heading">
++      <h2 id="activity-heading">Activity</h2>
++      <button type="button" data-testid="activity-show" (click)="show()">Show activity</button>
++      @if (error()) {
++        <p role="alert" data-testid="activity-error">{{ error() }}</p>
++      }
++      <ul data-testid="activity-list">
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class ActivityPanel {
++  private readonly audit = inject(AuditLog);
++  private readonly session = inject(Session);
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal('');
++  /** Counts presses, so only the latest press's answer is shown. */
++  private seq = 0;
++
++  protected async show(): Promise<void> {
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const mine = ++this.seq;
++    this.lines.set([]);
++    try {
++      const lines = await this.audit.activity(sheet.id, this.session.user() ?? '');
++      if (mine === this.seq) this.lines.set(lines);
++    } catch {
++      if (mine === this.seq) this.error.set('The activity could not be read.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c8f00ef7d..c3960d002 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+ import { LOCALES, UserLocale } from '../../core/user-locale';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { ActivityPanel } from '../audit/activity-panel';
+ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
+ import { HolidaysPanel } from '../holidays/holidays-panel';
+@@ -22,7 +23,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, ClassicSummaryPanel, CrewsPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
++  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -122,6 +123,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+         <app-pools-panel />
+         <app-crews-panel />
+         <app-audit-viewer />
++        <app-activity-panel />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 799b185db..d386cabb9 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -149,6 +149,22 @@ public class Audit {
+         return out;
+     }
+ 
++    /**
++     * The sheet's activity: for every user and every event in the sheet's audit lines, one line
++     * "<user> <EVENT> <count>", sorted by user then event. Reads the file; it keeps no record of its own.
++     */
++    public synchronized List<String> activity(String sheetId) {
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : lines(sheetId, null)) {
++            Matcher m = HEAD.matcher(line);
++            if (!m.find()) continue;
++            counts.computeIfAbsent(m.group(3), k -> new java.util.TreeMap<>()).merge(m.group(1), 1, Integer::sum);
++        }
++        List<String> out = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        return out;
++    }
++
+     /**
+      * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the lines carrying
+      * number=<the number>; without one, the lines naming its person, amount and date together (person=<name>
+diff --git a/src/main/java/net/officefloor/hq/app/audit/RespondWithActivity.java b/src/main/java/net/officefloor/hq/app/audit/RespondWithActivity.java
+new file mode 100644
+index 000000000..a26d50599
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/RespondWithActivity.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the sheet's activity: one "<user> <EVENT> <count>" line per user and event, sorted by user then event. */
++public class RespondWithActivity {
++    public void respond(@PathVariable("sheetId") String sheetId, Audit audit, ObjectResponse<List<String>> response) {
++        response.send(audit.activity(sheetId));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+index 1bac0ecfe..721a0e778 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+@@ -21,13 +21,17 @@ import net.officefloor.plugin.variable.Val;
+  * plan date (the start, then every N days; or for a monthly plan its day in every month from the start's month,
+  * on the month's last day when the month is shorter, dates before the start left out) up to the end and the sheet's today that has none yet, dated that day
+  * with an empty note, by the claim form's rules: a date the form refuses is skipped and tried again next time.
+- * How many were made goes on.
++ * How many were made goes on. A viewer, or an archived sheet, makes nothing: 0, nothing written, as the bulk actions.
+  */
+ public class GeneratePlanClaims {
+     public PlanGenerateResponse generate(@Val Sheet sheet, PlanRepository plans, PersonRepository people,
+             ClaimRepository claims, SettingsRepository settings, HolidayRepository holidays, PeriodRepository periods,
+-            ClaimLog log, Audit audit, HttpServletRequest request) {
++            ClaimLog log, Audit audit, HttpServletRequest request,
++            net.officefloor.hq.app.sheet.SheetRepository sheets) {
+         String user = AuditLine.user(request);
++        if (settings.isViewer(sheet.id(), user) || sheets.isArchived(sheet.id())) {
++            return new PlanGenerateResponse(0);
++        }
+         plans.lockSheet(sheet.id());
+         LocalDate today = sheet.todayDate();
+         int made = 0;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 000000000..ed0de5361
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,3 @@
++# The sheet's activity: one line "<user> <EVENT> <count>" per user and event in its audit lines, sorted by user then event.
++respond:
++  class: net.officefloor.hq.app.audit.RespondWithActivity
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml
+index 4fea42dc7..63a0ff590 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml
+@@ -1,8 +1,6 @@
+ # Make, for every plan on the sheet in the order they were added, a DRAFT claim for every plan date up to its end
+ # and the sheet's today that has none yet, by the claim form's rules (a refused date is skipped and tried next time).
+-viewer:
+-  class: net.officefloor.hq.app.setting.ViewerGuard
+-  next: sheet
++# A viewer, or an archived sheet, makes nothing: 0, nothing written, as the bulk actions.
+ sheet:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
