@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { People } from '../../core/people';
-import { Pool, Pools } from '../../core/pools';
+import { Pool, PoolMember, Pools } from '../../core/pools';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 
@@ -28,24 +28,36 @@ function cutOf(pot: bigint, share: number): bigint {
   return q;
 }
 
+/** A member's key: the person's id, or "pool:<name>" for a member pool. */
+export function memberKey(m: PoolMember): string {
+  return m.memberPool !== null ? `pool:${m.memberPool}` : (m.personId ?? '');
+}
+
 /**
- * Each member's cut of the pot, by person id, as money: their share of it rounded half to even (a retired
+ * Each member's cut of the pot, by member key, as money: their share of it rounded half to even (a retired
  * member's is 0.00), with the remainder going to the member with the largest share (the earliest added on a
  * tie) so the cuts total exactly the pot.
  */
-function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, string> {
+function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, bigint> {
   const out: Record<string, bigint> = {};
   let total = 0n;
   let top: { id: string; share: number } | null = null;
   for (const m of pool.members) {
-    const share = retired.has(m.personId) ? 0 : (cents(m.share) ?? 0);
+    const key = memberKey(m);
+    const gone = isRetired(m, retired);
+    const share = gone ? 0 : (cents(m.share) ?? 0);
     const cut = share === 0 ? 0n : cutOf(pot, share);
-    out[m.personId] = cut;
+    out[key] = cut;
     total += cut;
-    if (!retired.has(m.personId) && (top === null || share > top.share)) top = { id: m.personId, share };
+    if (!gone && (top === null || share > top.share)) top = { id: key, share };
   }
   if (top) out[top.id] += pot - total;
-  return Object.fromEntries(Object.entries(out).map(([id, c]) => [id, money(c)]));
+  return out;
+}
+
+/** A person member who is retired (a member pool never is). */
+function isRetired(m: PoolMember, retired: Set<string>): boolean {
+  return m.personId !== null && retired.has(m.personId);
 }
 
 function percent(c: number): string {
@@ -78,11 +90,11 @@ function percent(c: number): string {
             — total share <span data-testid="pool-total-share">{{ p.total }}</span>
             — balanced <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
             <ul>
-              @for (m of p.pool.members; track m.personId) {
-                <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + m.personId">
-                  <span data-testid="pool-member-name">{{ m.name }}</span>
+              @for (m of p.pool.members; track key(m)) {
+                <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + (m.memberPool !== null ? 'pool-' + m.memberPool : m.personId)">
+                  <span data-testid="pool-member-name">{{ m.memberPool !== null ? 'pool:' + m.memberPool : m.name }}</span>
                   share <span data-testid="pool-share">{{ m.share }}</span>
-                  cut <span data-testid="pool-cut">{{ p.cuts[m.personId] ?? '' }}</span>
+                  cut <span data-testid="pool-cut">{{ p.cuts[key(m)] ?? '' }}</span>
                 </li>
               }
             </ul>
@@ -92,9 +104,12 @@ function percent(c: number): string {
               data-testid="pool-member-select"
               (change)="setChoice(p.pool.name, 'person', value($event))"
             >
-              <option value="" [selected]="!choice(p.pool.name).person">Choose a person</option>
+              <option value="" [selected]="!choice(p.pool.name).person">Choose a person or pool</option>
               @for (o of people.list(); track o.id) {
                 <option [value]="o.id" [selected]="choice(p.pool.name).person === o.id">{{ o.name }}</option>
+              }
+              @for (o of pools.list(); track o.name) {
+                <option [value]="'pool:' + o.name" [selected]="choice(p.pool.name).person === 'pool:' + o.name">pool:{{ o.name }}</option>
               }
             </select>
             <label [for]="'pool-member-share-' + $index">Share %</label>
@@ -132,14 +147,43 @@ export class PoolsPanel {
    */
   protected readonly rows = computed(() => {
     const retired = new Set(this.people.list().filter((p) => p.retired).map((p) => p.id));
-    const pot = this.settings.potCents();
-    return this.pools.list().map((pool: Pool) => {
-      const total = pool.members.reduce((s, m) => s + (retired.has(m.personId) ? 0 : (cents(m.share) ?? 0)), 0);
-      const balanced = total === 10000;
-      const cut: Record<string, string> = balanced && pot !== null ? cuts(pool, BigInt(pot), retired) : {};
-      return { pool, total: percent(total), balanced, cuts: cut };
+    const sheetPot = this.settings.potCents();
+    const list = this.pools.list();
+    const byName = new Map(list.map((p) => [p.name, p]));
+    const totals = new Map(
+      list.map((pool) => [
+        pool.name,
+        pool.members.reduce((s, m) => s + (isRetired(m, retired) ? 0 : (cents(m.share) ?? 0)), 0),
+      ]),
+    );
+    // A pool that is a member of another has no pot of its own: its pot is its cut in the pool above.
+    const cutsOf = new Map<string, Record<string, bigint>>();
+    const walk = (pool: Pool, pot: bigint | null, seen: Set<string>): void => {
+      if (seen.has(pool.name)) return;
+      seen.add(pool.name);
+      const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired) : {};
+      cutsOf.set(pool.name, c);
+      for (const m of pool.members) {
+        const sub = m.memberPool !== null ? byName.get(m.memberPool) : undefined;
+        if (sub) walk(sub, c[memberKey(m)] ?? null, seen);
+      }
+    };
+    const inner = new Set(list.flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
+    const seen = new Set<string>();
+    for (const pool of list) {
+      if (!inner.has(pool.name)) walk(pool, sheetPot === null ? null : BigInt(sheetPot), seen);
+    }
+    return list.map((pool: Pool) => {
+      const total = totals.get(pool.name) ?? 0;
+      const raw = cutsOf.get(pool.name) ?? {};
+      const cut: Record<string, string> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, money(v)]));
+      return { pool, total: percent(total), balanced: total === 10000, cuts: cut };
     });
   });
+
+  protected key(m: PoolMember): string {
+    return memberKey(m);
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -195,7 +239,7 @@ export class PoolsPanel {
     if (!sheet) return;
     const { person, share } = this.choice(pool);
     if (!person) {
-      this.setRowError(pool, 'Choose a person.');
+      this.setRowError(pool, 'Choose a person or a pool.');
       return;
     }
     const c = cents(share);
@@ -203,8 +247,8 @@ export class PoolsPanel {
       this.setRowError(pool, 'A share is more than 0.00 and at most 100.00, with at most two decimals.');
       return;
     }
-    if (this.pools.list().find((p) => p.name === pool)?.members.some((m) => m.personId === person)) {
-      this.setRowError(pool, 'That person is already in the pool.');
+    if (this.pools.list().find((p) => p.name === pool)?.members.some((m) => memberKey(m) === person)) {
+      this.setRowError(pool, 'That member is already in the pool.');
       return;
     }
     this.busy.set(true);

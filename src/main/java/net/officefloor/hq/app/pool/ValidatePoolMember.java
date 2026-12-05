@@ -4,7 +4,7 @@ import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Reads a pool member; refuses a missing pool or person, or a share that is not more than 0.00 and at most 100.00 with two decimals. */
+/** Reads a pool member (a person, or another pool); refuses a missing pool or member, or a share that is not more than 0.00 and at most 100.00 with two decimals. */
 public class ValidatePoolMember {
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
 
@@ -12,11 +12,14 @@ public class ValidatePoolMember {
             throws InvalidPoolException {
         String pool = request == null || request.pool() == null ? "" : request.pool().trim();
         if (pool.isEmpty()) throw new InvalidPoolException("Choose a pool.");
-        long personId;
-        try {
-            personId = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
-        } catch (NumberFormatException e) {
-            throw new InvalidPoolException("Choose a person.");
+        String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
+        long personId = 0;
+        if (memberPool.isEmpty()) {
+            try {
+                personId = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
+            } catch (NumberFormatException e) {
+                throw new InvalidPoolException("Choose a person or a pool.");
+            }
         }
         String share = request.share() == null ? "" : request.share().trim();
         if (!SHARE.matcher(share).matches()) {
@@ -28,6 +31,6 @@ public class ValidatePoolMember {
         if (cents <= 0 || cents > 10000) {
             throw new InvalidPoolException("A share is more than 0.00 and at most 100.00.");
         }
-        body.set(new ValidPoolMember(pool, personId, cents));
+        body.set(new ValidPoolMember(pool, personId, memberPool.isEmpty() ? null : memberPool, cents));
     }
 }
