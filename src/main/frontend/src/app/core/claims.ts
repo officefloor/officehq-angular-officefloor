@@ -452,8 +452,9 @@ export class Claims {
   }
 
   /**
-   * Pastes lines of name,amount,date,note: a DRAFT claim per line for the named person, all or none; rejects
-   * (and changes nothing) when any line is refused. Shows the claims and gives back how many were added.
+   * Pastes lines of name,amount,date,note: per line an OPEN claim for the named person (a matching DRAFT is
+   * updated and opened instead), all or none; rejects (and changes nothing) when any line or opening is refused.
+   * Shows the claims and gives back how many lines went through.
    */
   async paste(sheetId: string, user: string, text: string): Promise<number> {
     const result = await firstValueFrom(

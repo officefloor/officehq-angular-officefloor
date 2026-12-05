@@ -1,5 +1,6 @@
 # Paste lines of name,amount,date,note: every line is checked first with the claim form's rules; when any
-# fails, nothing is added (refused). Otherwise a DRAFT claim is added per line, in order.
+# fails, nothing is changed (refused). Otherwise each line, in order, adds a claim (or updates the DRAFT of its
+# person with the same date and note) and opens it as the open button would; a refused opening refuses the paste.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate
@@ -13,17 +14,9 @@ sheet:
 check:
   class: net.officefloor.hq.app.claim.CheckClaimPaste
   govern: [ transaction ]
-  next: figures
-figures:
-  class: net.officefloor.hq.app.rollup.TakeFigures
-  govern: [ transaction ]
   next: add
 add:
   class: net.officefloor.hq.app.claim.AddPastedClaims
-  govern: [ transaction ]
-  next: rollup
-rollup:
-  class: net.officefloor.hq.app.claim.RecordClaimPasteRollup
   govern: [ transaction ]
   next: respond
 respond:

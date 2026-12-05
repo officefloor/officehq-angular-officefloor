@@ -37,6 +37,9 @@ public class Audit {
 
     private final Path file;
 
+    /** Records held back on this thread while a change of several steps is under way; null when not holding. */
+    private final ThreadLocal<List<String>> held = new ThreadLocal<>();
+
     private final ObjectProvider<SettingsRepository> settings;
 
     private final ObjectProvider<SheetHistory> history;
@@ -54,10 +57,35 @@ public class Audit {
      * change is audited, so the sheet's history takes its snapshot of the sheet here, as the change stands.
      */
     public void record(String entry) {
+        List<String> holding = held.get();
+        if (holding != null) {
+            holding.add(entry);
+            return;
+        }
         write(entry);
         Matcher m = HEAD.matcher(entry);
         SheetHistory sheets = history.getIfAvailable();
         if (m.find() && sheets != null) sheets.capture(m.group(2));
+    }
+
+    /**
+     * Holds this thread's records back from now on, for a change made of several steps that is refused whole when
+     * any step is: {@link #release} then writes them in order, {@link #discard} drops them.
+     */
+    public void hold() {
+        held.set(new ArrayList<>());
+    }
+
+    /** Writes the records held back since {@link #hold}, in order, and stops holding. */
+    public void release() {
+        List<String> holding = held.get();
+        held.remove();
+        if (holding != null) holding.forEach(this::record);
+    }
+
+    /** Drops the records held back since {@link #hold} (the change was refused) and stops holding. */
+    public void discard() {
+        held.remove();
     }
 
     private synchronized void write(String entry) {

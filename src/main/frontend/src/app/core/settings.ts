@@ -57,7 +57,7 @@ export interface SheetSettings {
   pot?: string;
   /** The parent sheet's id (not dated): a grade with no rate of its own on a date takes the parent's; "" for none. */
   parent?: string;
-  /** The month (1 to 12, not dated) the sheet's fiscal year starts in; "" (as of a past date) reads as 1. */
+  /** The month (1 to 12) the sheet's fiscal year starts in; not dated, so an as-of view shows the sheet's own. */
   fiscalStartMonth?: string;
   /** The alert threshold with two decimals (not dated): a due-total crossing above it is alerted; "" when off. */
   alertThreshold?: string;

@@ -16,7 +16,9 @@ public class RespondWithSettings {
             SettingsRepository repository, SheetHistory history, net.officefloor.hq.app.sheet.SheetRepository sheets, ObjectResponse<SettingsResponse> response) {
         String sheet = sheetId.trim();
         LocalDate asOf = AsOfView.of(request);
-        response.send((asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+        response.send((asOf != null
+                ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+                        .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }

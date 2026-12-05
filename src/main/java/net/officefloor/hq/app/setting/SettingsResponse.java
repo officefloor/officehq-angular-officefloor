@@ -35,6 +35,13 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 rounding);
     }
 
+    /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
+    public SettingsResponse withFiscalStartMonth(int month) {
+        return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding);
+    }
+
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
     public record DatedValue(String from, String value) {
     }

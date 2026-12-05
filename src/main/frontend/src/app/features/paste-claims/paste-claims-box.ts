@@ -4,8 +4,9 @@ import { Claims } from '../../core/claims';
 import { Session } from '../../core/session';
 
 // The paste box: lines of name,amount,date,note (the note may hold commas; a blank date is the sheet's
-// entry date while set, else its today) each add a DRAFT claim for the named person. Every line is checked first; if any fails,
-// nothing is added and the box shows why.
+// entry date while set, else its today) each add a claim for the named person and open it — or, when the person
+// already has a DRAFT with that date and note, update its amount and open it. Every line is checked first; if any
+// fails, or any opening is refused, nothing changes and the box shows why. It shows how many lines went through.
 @Component({
   selector: 'app-paste-claims-box',
   template: `
@@ -18,10 +19,10 @@ import { Session } from '../../core/session';
         [value]="text()"
         (input)="text.set(value($event)); error.set('')"
       ></textarea>
-      <button type="submit" data-testid="paste-submit" [attr.aria-busy]="busy()">Add pasted claims</button>
+      <button type="submit" data-testid="paste-submit" [attr.aria-busy]="busy()">Add and open pasted claims</button>
       <span aria-live="polite">
         @if (added() !== null) {
-          added <strong data-testid="paste-added">{{ added() }}</strong>
+          went through <strong data-testid="paste-added">{{ added() }}</strong>
         }
       </span>
     </form>
@@ -34,7 +35,7 @@ export class PasteClaimsBox {
   private readonly claims = inject(Claims);
   private readonly session = inject(Session);
   protected readonly text = signal('');
-  /** How many the last paste added; null while a paste runs or before any. */
+  /** How many lines the last paste put through; null while a paste runs or before any. */
   protected readonly added = signal<number | null>(null);
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);

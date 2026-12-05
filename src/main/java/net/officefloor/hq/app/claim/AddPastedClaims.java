@@ -4,36 +4,88 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.holiday.HolidayRepository;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.rollup.Figures;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Adds a DRAFT claim per checked line, in order, exactly as the claim form adds one (due by its date plus the
- * terms of the person's grade on that date), auditing each (CLAIM_ADDED); how many were added goes on.
+ * Takes each checked line in paste order: a line that adds a claim adds it exactly as the claim form does (due by
+ * its date plus the terms of the person's grade on that date; CLAIM_ADDED), a line that updates a DRAFT edits it to
+ * the line's amount (CLAIM_EDITED when that changes it); then the claim is opened by the signed-in user exactly as
+ * the open button would (numbered, CLAIM_OPENED, then the figures it moved: ROLLUP, TOTALS). Any refusal the open
+ * button would give (a closed period, a note required, a period's cap, a permission) refuses the whole paste: the
+ * transaction is undone and the audit records held back are dropped. How many lines went through goes on.
  */
 public class AddPastedClaims {
     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
-            Audit audit, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
+            Audit audit, HolidayRepository holidays, PeriodRepository periods, SheetRepository sheets,
+            RateRepository rates, Rollup rollup, ClaimLocks locks)
+            throws InvalidClaimStatusException, ClaimInClosedPeriodException {
         String user = AuditLine.user(request);
-        for (PastedClaim line : pasted.lines()) {
-            ValidClaim valid = line.claim();
-            Person person = line.person();
-            LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
-            int terms = person.termsOn(settings, date);
-            LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
-            Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
-                    valid.corrects(), dueBy, terms);
-            if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
-            log.record(claim, user);
-            ClaimAudit.recordAdded(audit, claim, user, people);
-            if (claim.lateEntry()) {
-                ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
+        audit.hold();
+        try {
+            for (PastedClaim line : pasted.lines()) {
+                Figures before = rollup.figures(sheet.id());
+                Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people, audit,
+                        holidays) : edit(line, repository, user, people, audit, locks);
+                ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
+                NoteCheck.check(claim, repository, people, rates, settings, sheets);
+                Claim opened = OpenClaim.open(claim, repository, user, sheets, settings, periods);
+                log.record(opened, user);
+                ClaimAudit.record(audit, "CLAIM_OPENED", opened, user, people);
+                rollup.record(sheet.id(), user, before);
             }
+        } catch (InvalidClaimStatusException | ClaimInClosedPeriodException | RuntimeException e) {
+            audit.discard();
+            throw e;
         }
+        audit.release();
         return new ClaimPasteResponse(pasted.lines().size());
+    }
+
+    private static Claim add(PastedClaim line, Sheet sheet, ClaimRepository repository, SettingsRepository settings,
+            String user, ClaimLog log, PersonRepository people, Audit audit, HolidayRepository holidays) {
+        ValidClaim valid = line.claim();
+        Person person = line.person();
+        LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
+        int terms = person.termsOn(settings, date);
+        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+        Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+                valid.corrects(), dueBy, terms);
+        if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
+        log.record(claim, user);
+        ClaimAudit.recordAdded(audit, claim, user, people);
+        if (claim.lateEntry()) {
+            ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
+        }
+        return claim;
+    }
+
+    /** Edits the matched DRAFT to the line's amount (and its reference, when the line gives one), as the editor saves it. */
+    private static Claim edit(PastedClaim line, ClaimRepository repository, String user, PersonRepository people,
+            Audit audit, ClaimLocks locks) {
+        Claim c = line.draft();
+        ValidClaim valid = line.claim();
+        String ref = valid.ref() != null ? valid.ref() : c.ref();
+        boolean changed = valid.amountCents() != c.amountCents();
+        if (!changed && java.util.Objects.equals(ref, c.ref())) return c;
+        Claim updated = new Claim(c.id(), c.sheetId(), c.personId(), valid.amountCents(), c.date(), c.note(),
+                c.status(), c.number(), c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(),
+                c.corrects(), c.dueBy(), c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(),
+                ref, c.tags());
+        repository.update(updated);
+        repository.setEditedBy(c.id(), user);
+        locks.release(c.sheetId(), c.id());
+        if (changed) ClaimAudit.record(audit, "CLAIM_EDITED", updated, user, people);
+        return updated;
     }
 }

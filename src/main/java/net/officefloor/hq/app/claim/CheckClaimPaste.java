@@ -15,14 +15,23 @@ import net.officefloor.plugin.variable.Val;
  * the due-by (the date — blank = the sheet's entry date, else its today — plus the terms it would get) must be in no
  * closed period, and the date not after the person's retirement. A note ending in " #<reference>" gives the claim
  * that reference (not part of its note), which must be free on the sheet and not given twice in the paste.
+ * A line whose person, date and note match one of that person's claims as they stood before the paste (never one
+ * the paste adds, never a VOID or DELETED one) updates that claim: the newest matching DRAFT no earlier line
+ * already updates, which must not be locked to another user nor have lines when the amount differs; a line whose
+ * matches hold no such DRAFT is refused.
  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
  */
 public class CheckClaimPaste {
     public void check(@Val ClaimPasteRequest request, @Val Sheet sheet, PersonRepository people,
             PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings,
             net.officefloor.hq.app.holiday.HolidayRepository holidays, ClaimRepository repository,
+            ClaimLocks locks, ClaimLines claimLines, jakarta.servlet.http.HttpServletRequest http,
             Out<PastedClaims> checked)
-            throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException {
+            throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException,
+            ClaimLockedException {
+        String user = net.officefloor.hq.app.AuditLine.user(http);
+        List<Claim> before = repository.list(sheet.id()); // newest first
+        java.util.Set<Long> taken = new java.util.HashSet<>();
         List<PastedClaim> lines = new ArrayList<>();
         java.util.Set<String> refs = new java.util.HashSet<>();
         String[] raw = request.text().split("\\r?\\n", -1);
@@ -47,9 +56,38 @@ public class CheckClaimPaste {
                 note = note.substring(0, hash);
             }
             ValidClaim claim;
+            Claim draft = null;
             try {
                 claim = ClaimFieldsCheck.check(f[1], f.length > 2 ? f[2] : "", note, null, ref);
-                RefGuard.check(sheet.id(), claim.ref(), null, repository);
+                java.time.LocalDate on = claim.dateOr(settings.newClaimDate(sheet));
+                String text = claim.note() == null ? "" : claim.note();
+                boolean matched = false;
+                for (Claim c : before) {
+                    if (c.personId() != person.id() || !on.equals(c.date())
+                            || !text.equals(c.note() == null ? "" : c.note())
+                            || c.status() == ClaimStatus.VOID || c.status() == ClaimStatus.DELETED) continue;
+                    matched = true;
+                    if (c.status() == ClaimStatus.DRAFT && !taken.contains(c.id())) {
+                        draft = c;
+                        break;
+                    }
+                }
+                if (matched && draft == null) {
+                    throw new InvalidClaimException("the claim of " + person.name() + " on " + on
+                            + " with this note is not a DRAFT, so it cannot be updated.");
+                }
+                RefGuard.check(sheet.id(), claim.ref(), draft == null ? null : draft.id(), repository);
+                if (draft != null) {
+                    taken.add(draft.id());
+                    if (claim.amountCents() != draft.amountCents() && claimLines.has(draft.id())) {
+                        throw new InvalidClaimException("the claim's amount is the sum of its lines; it cannot be typed.");
+                    }
+                    String holder = locks.lockedBy(sheet.id(), draft.id());
+                    if (holder != null && !holder.equals(user)) {
+                        throw new ClaimLockedException(at + "the claim is being edited by " + holder
+                                + "; try again once they are done.");
+                    }
+                }
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException(at + e.getMessage());
             }
@@ -58,7 +96,8 @@ public class CheckClaimPaste {
             }
             try {
                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
-                ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+                ClosedPeriodGuard.check(sheet.id(), draft != null ? draft.dueBy()
+                        : holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
             } catch (ClaimInClosedPeriodException e) {
                 throw new ClaimInClosedPeriodException(at + e.getMessage());
             }
@@ -67,7 +106,7 @@ public class CheckClaimPaste {
             } catch (ClaimAfterRetirementException e) {
                 throw new ClaimAfterRetirementException(at + e.getMessage());
             }
-            lines.add(new PastedClaim(person, claim));
+            lines.add(new PastedClaim(person, claim, draft));
         }
         if (lines.isEmpty()) {
             throw new InvalidClaimException("Paste at least one line of name,amount,date,note.");
