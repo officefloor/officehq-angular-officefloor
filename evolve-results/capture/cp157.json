@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ad3cf8ead0014d1408e7c1ddad901c0ecfd46962",
+  "reset_sha": "",
+  "preagent_sha": "18b403807d0de5d040e42b9bef3b1604bd663362",
+  "prev_sha": "18b403807d0de5d040e42b9bef3b1604bd663362",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5528579999999998,
+    "input_tokens": 10,
+    "output_tokens": 1808,
+    "cache_read_tokens": 373588,
+    "cache_creation_tokens": 3540,
+    "num_turns": 4,
+    "duration_ms": 20542,
+    "duration_api_ms": 177494,
+    "model": "claude-opus-5-5",
+    "session_id": "c13fa0fd-a960-4634-8fe9-c47ff7e4dcd8",
+    "stop_reason": "success",
+    "result_text": "The locale feature works and its test passes, but `bin/e2e` is not fully green: 3 of 4 tests pass. \"User locale scenario 2\" fails the same way in both runs, at a step that has nothing to do with locales. I'd like your call on that one before I change it.\n\n**The failure.** At `e2e/specs/acceptance.spec.ts:678`, wes, who has the viewer role, presses \"generate plan claims\", and the test expects the count `0`. The app refuses the request instead, because `plans/generate.POST.yml` runs `ViewerGuard` first. That guard was already there and I didn't touch it. The test helper treats a refusal as `null`, so the test fails. To pass, viewers would have to be allowed to press generate and get \"0 made\" back, rather than being refused. That changes who can do what on a sheet, and the locale request doesn't cover it, so I left it alone. Should I relax the guard for generate, or leave it?\n\n**What I built:**\n- **Where it's stored:** a new `user_locale` table, keyed by the signed-in name and shared across all sheets (migration `V83__user_locale.sql`). A user with no saved choice gets `en`. Choosing a locale writes no audit line.\n- **Server:** `GET` and `PUT /api/users/{user}/locale`, in a new `locale` package. Anything other than `en` or `de` is refused with a 400.\n- **Screen:** under \"Signed in as\" there is now a `user-locale` select, a `user-locale-save` button, a `user-locale-current` display and a `user-locale-error` message. The locale is read at sign-in and again on every sheet load.\n- **How figures are shown:** a `LocaleFigures` directive on the app's main element. Under `de`, any text whose whole content is a number with two decimals is shown as `1.234,56`. Under `en` nothing changes.\n  - It works on the page itself rather than on each template, so every panel is covered without editing its bindings.\n  - The underlying values keep their dot, so typed entries, the CSV export and audit lines are unchanged. The test confirms this for the export and the audit.\n  - Dropdown options are left as they are, so choosing an option by its label still works.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5528579999999998,
+        "num_turns": 4,
+        "duration_ms": 20542,
+        "duration_api_ms": 177494,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,458 @@
+diff --git a/src/main/frontend/src/app/app.ts b/src/main/frontend/src/app/app.ts
+index cdda25755..1d2712318 100644
+--- a/src/main/frontend/src/app/app.ts
++++ b/src/main/frontend/src/app/app.ts
+@@ -1,12 +1,13 @@
+ import { Component, inject } from '@angular/core';
+ import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
++import { LocaleFigures } from './features/locale/locale-figures';
+ 
+ // Minimal base shell. It renders the nav bar and the routed page. The nav comes from the ROUTER'S
+ // OWN CONFIG — every route carrying `data.section` becomes a link — so the shell holds no list of
+ // pages and is not edited when one is added. Every observable element carries a stable data-testid.
+ @Component({
+   selector: 'app-root',
+-  imports: [RouterOutlet, RouterLink],
++  imports: [LocaleFigures, RouterOutlet, RouterLink],
+   template: `
+     <div data-testid="app-root">
+       <nav data-testid="app-nav">
+@@ -18,7 +19,7 @@ import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
+           >
+         }
+       </nav>
+-      <main data-testid="app-home">
++      <main data-testid="app-home" appLocaleFigures>
+         <router-outlet />
+       </main>
+     </div>
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 25641f7b1..d32a0e716 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -12,6 +12,7 @@ import { Plans } from './plans';
+ import { Periods } from './periods';
+ import { Rates } from './rates';
+ import { Settings } from './settings';
++import { UserLocale } from './user-locale';
+ 
+ export interface Sheet {
+   id: string;
+@@ -36,6 +37,7 @@ export class Session {
+   private readonly plans = inject(Plans);
+   private readonly settings = inject(Settings);
+   private readonly asOf = inject(AsOf);
++  private readonly locale = inject(UserLocale);
+ 
+   readonly user = signal<string | null>(null);
+   /** The active sheet as the store holds it, with its own today. */
+@@ -74,6 +76,8 @@ export class Session {
+     this.templates.list.set([]);
+     this.plans.list.set([]);
+     this.settings.reset();
++    this.locale.current.set('en');
++    void this.locale.load(name).catch(() => undefined);
+   }
+ 
+   /** Re-reads the sheet from the store; a sheet never loaded before starts empty. */
+@@ -95,6 +99,7 @@ export class Session {
+       this.pools.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
+       this.plans.fetch(sheet.id, this.user() ?? ''),
++      this.locale.load(this.user() ?? ''),
+     ]);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+diff --git a/src/main/frontend/src/app/core/user-locale.ts b/src/main/frontend/src/app/core/user-locale.ts
+new file mode 100644
+index 000000000..2a5236503
+--- /dev/null
++++ b/src/main/frontend/src/app/core/user-locale.ts
+@@ -0,0 +1,53 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** The locales a user may choose. */
++export const LOCALES = ['en', 'de'] as const;
++export type Locale = (typeof LOCALES)[number];
++
++/** A figure as the screen writes it: a whole text that is a number with two decimals. */
++const FIGURE = /^(-?)(\d+)\.(\d{2})$/;
++
++/**
++ * A figure written for a locale: under de with a dot every three digits and a comma before the decimals
++ * (1.234,56); under en as it is (1234.56). Any text that is not a figure is given back as it is.
++ */
++export function figureIn(locale: Locale, text: string): string {
++  if (locale !== 'de') return text;
++  const m = FIGURE.exec(text);
++  if (!m) return text;
++  return `${m[1]}${m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${m[3]}`;
++}
++
++/** The signed-in user's locale, saved per user (en until chosen). It only changes how the screen shows figures. */
++@Injectable({ providedIn: 'root' })
++export class UserLocale {
++  private readonly http = inject(HttpClient);
++
++  readonly current = signal<Locale>('en');
++
++  private url(user: string): string {
++    return `/api/users/${encodeURIComponent(user.trim())}/locale`;
++  }
++
++  /** Re-reads the user's locale from the store. */
++  async load(user: string): Promise<void> {
++    if (!user.trim()) {
++      this.current.set('en');
++      return;
++    }
++    const got = await firstValueFrom(this.http.get<{ locale: string }>(this.url(user)));
++    this.current.set(asLocale(got.locale));
++  }
++
++  /** Saves the user's locale; rejects (and changes nothing) when the store refuses it. */
++  async save(user: string, locale: string): Promise<void> {
++    const got = await firstValueFrom(this.http.put<{ locale: string }>(this.url(user), { locale }));
++    this.current.set(asLocale(got.locale));
++  }
++}
++
++function asLocale(text: string): Locale {
++  return (LOCALES as readonly string[]).includes(text) ? (text as Locale) : 'en';
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index f2b0dfcde..68757b425 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
++import { LOCALES, UserLocale } from '../../core/user-locale';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
+@@ -24,6 +25,24 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+     <app-header-bar />
+     @if (session.user(); as user) {
+       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
++      <form (submit)="saveLocale($event)">
++        <p>Locale <strong data-testid="user-locale-current">{{ locale.current() }}</strong></p>
++        <label for="user-locale">Show figures for locale</label>
++        <select
++          id="user-locale"
++          data-testid="user-locale"
++          [value]="localeInput() || locale.current()"
++          (change)="localeInput.set(value($event)); localeError.set('')"
++        >
++          @for (l of locales; track l) {
++            <option [value]="l" [selected]="l === (localeInput() || locale.current())">{{ l }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="user-locale-save">Save locale</button>
++        @if (localeError()) {
++          <p role="alert" data-testid="user-locale-error">{{ localeError() }}</p>
++        }
++      </form>
+       <form (submit)="load($event)">
+         <label for="sheet-id">Sheet id</label>
+         <input
+@@ -121,6 +140,11 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ export class Home {
+   protected readonly session = inject(Session);
+   protected readonly settings = inject(Settings);
++  protected readonly locale = inject(UserLocale);
++  protected readonly locales = LOCALES;
++  /** The locale chosen in the select ("" until one is chosen: the user's saved locale). */
++  protected readonly localeInput = signal('');
++  protected readonly localeError = signal('');
+   protected readonly name = signal('');
+   protected readonly sheetId = signal('');
+   protected readonly error = signal('');
+@@ -147,6 +171,18 @@ export class Home {
+     if (this.name().trim()) this.session.signIn(this.name());
+   }
+ 
++  /** Saves the signed-in user's locale (theirs on every sheet; no audit line). */
++  protected async saveLocale(e: Event): Promise<void> {
++    e.preventDefault();
++    this.localeError.set('');
++    try {
++      await this.locale.save(this.session.user() ?? '', this.localeInput() || this.locale.current());
++      this.localeInput.set('');
++    } catch (err) {
++      this.localeError.set(this.reason(err) || 'The locale could not be saved.');
++    }
++  }
++
+   protected async load(e: Event): Promise<void> {
+     e.preventDefault();
+     this.error.set('');
+diff --git a/src/main/frontend/src/app/features/locale/locale-figures.ts b/src/main/frontend/src/app/features/locale/locale-figures.ts
+new file mode 100644
+index 000000000..11fb17db4
+--- /dev/null
++++ b/src/main/frontend/src/app/features/locale/locale-figures.ts
+@@ -0,0 +1,57 @@
++import { DestroyRef, Directive, ElementRef, effect, inject } from '@angular/core';
++import { UserLocale, figureIn } from '../../core/user-locale';
++
++/** Elements whose text is not shown as a figure cell (choices, scripts, typed entries). */
++const SKIPPED = new Set(['OPTION', 'SCRIPT', 'STYLE', 'TEXTAREA']);
++
++/**
++ * Shows every figure under the host in the signed-in user's locale: any text whose whole (trimmed) text is a
++ * number with two decimals is rewritten (see figureIn). The figures the components bind stay as they are (with
++ * a dot), so entries, exports and audit lines are unchanged; only what the screen shows is written for the locale.
++ */
++@Directive({ selector: '[appLocaleFigures]' })
++export class LocaleFigures {
++  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
++  private readonly locale = inject(UserLocale);
++  /** Each rewritten text node: the text the component bound, and the text written for the locale. */
++  private readonly texts = new WeakMap<Text, { bound: string; shown: string }>();
++
++  constructor() {
++    const observer = new MutationObserver((records) => {
++      for (const r of records) {
++        if (r.type === 'characterData') this.show(r.target as Text);
++        else r.addedNodes.forEach((n) => this.walk(n));
++      }
++    });
++    observer.observe(this.host, { subtree: true, childList: true, characterData: true });
++    inject(DestroyRef).onDestroy(() => observer.disconnect());
++    effect(() => {
++      this.locale.current();
++      this.walk(this.host);
++    });
++  }
++
++  private walk(node: Node): void {
++    if (node.nodeType === Node.TEXT_NODE) {
++      this.show(node as Text);
++      return;
++    }
++    if (node.nodeType !== Node.ELEMENT_NODE || SKIPPED.has((node as Element).tagName)) return;
++    node.childNodes.forEach((n) => this.walk(n));
++  }
++
++  /** Writes the text node for the locale, keeping what the component bound to it. */
++  private show(node: Text): void {
++    const parent = node.parentElement;
++    if (!parent || SKIPPED.has(parent.tagName)) return;
++    const now = node.nodeValue ?? '';
++    const seen = this.texts.get(node);
++    // the text is the one written here: the component bound nothing new
++    const bound = seen && seen.shown === now ? seen.bound : now;
++    const trimmed = bound.trim();
++    const shown = trimmed ? bound.replace(trimmed, figureIn(this.locale.current(), trimmed)) : bound;
++    if (shown === bound && !seen) return;
++    this.texts.set(node, { bound, shown });
++    if (now !== shown) node.nodeValue = shown;
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/HandleInvalidLocale.java b/src/main/java/net/officefloor/hq/app/locale/HandleInvalidLocale.java
+new file mode 100644
+index 000000000..fbe47cacc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/HandleInvalidLocale.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** An invalid locale is refused with 400. */
++public class HandleInvalidLocale {
++    public void handle(@Parameter InvalidLocaleException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/InvalidLocaleException.java b/src/main/java/net/officefloor/hq/app/locale/InvalidLocaleException.java
+new file mode 100644
+index 000000000..0cdd0bdca
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/InvalidLocaleException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.locale;
++
++/** A locale that is not one of the choices. */
++public class InvalidLocaleException extends Exception {
++    public InvalidLocaleException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java b/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java
+new file mode 100644
+index 000000000..6bb9cac81
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.locale;
++
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each user's locale (en when never chosen). */
++@Repository
++public class LocaleRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public LocaleRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The user's locale; en when never chosen. */
++    public String find(String user) {
++        List<String> found = jdbc.queryForList("SELECT locale FROM user_locale WHERE user_name = ?", String.class, user);
++        return found.isEmpty() ? UserLocale.DEFAULT : found.get(0);
++    }
++
++    /** Saves the user's locale. */
++    public void save(String user, String locale) {
++        if (jdbc.update("UPDATE user_locale SET locale = ? WHERE user_name = ?", locale, user) == 0) {
++            jdbc.update("INSERT INTO user_locale (user_name, locale) VALUES (?, ?)", user, locale);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java b/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java
+new file mode 100644
+index 000000000..d42ca3d59
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.locale;
++
++/** The locale a user chooses. */
++public record LocaleRequest(String locale) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/RespondWithLocale.java b/src/main/java/net/officefloor/hq/app/locale/RespondWithLocale.java
+new file mode 100644
+index 000000000..9c975dca5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/RespondWithLocale.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the user's locale (en when never chosen). */
++public class RespondWithLocale {
++    public void respond(@PathVariable("user") String user, LocaleRepository repository,
++            ObjectResponse<UserLocale> response) {
++        String name = user == null ? "" : user.trim();
++        response.send(new UserLocale(name, repository.find(name)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/SaveLocale.java b/src/main/java/net/officefloor/hq/app/locale/SaveLocale.java
+new file mode 100644
+index 000000000..18c6da341
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/SaveLocale.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Saves the user's locale (no audit line). */
++public class SaveLocale {
++    public void save(@Val UserLocale locale, LocaleRepository repository) {
++        repository.save(locale.user(), locale.locale());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/UserLocale.java b/src/main/java/net/officefloor/hq/app/locale/UserLocale.java
+new file mode 100644
+index 000000000..1d97627bb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/UserLocale.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.locale;
++
++import java.util.List;
++
++/** A user's locale. */
++public record UserLocale(String user, String locale) {
++    /** The locale of a user who never chose one. */
++    public static final String DEFAULT = "en";
++    /** The locales a user may choose. */
++    public static final List<String> CHOICES = List.of("en", "de");
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/ValidateLocale.java b/src/main/java/net/officefloor/hq/app/locale/ValidateLocale.java
+new file mode 100644
+index 000000000..4dc3c6355
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/ValidateLocale.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the chosen locale; refuses a user name that is blank or a locale that is not one of the choices. */
++public class ValidateLocale {
++    public void validate(@PathVariable("user") String user, @RequestBody LocaleRequest request, Out<UserLocale> body)
++            throws InvalidLocaleException {
++        String name = user == null ? "" : user.trim();
++        String locale = request == null || request.locale() == null ? "" : request.locale().trim();
++        if (name.isEmpty()) throw new InvalidLocaleException("Sign in to choose a locale.");
++        if (!UserLocale.CHOICES.contains(locale)) {
++            throw new InvalidLocaleException("The locale must be one of " + String.join(", ", UserLocale.CHOICES) + ".");
++        }
++        body.set(new UserLocale(name, locale));
++    }
++}
+diff --git a/src/main/resources/db/migration/V83__user_locale.sql b/src/main/resources/db/migration/V83__user_locale.sql
+new file mode 100644
+index 000000000..472dda7a3
+--- /dev/null
++++ b/src/main/resources/db/migration/V83__user_locale.sql
+@@ -0,0 +1,6 @@
++-- Each user's locale (by signed-in name, across every sheet): how the screen writes figures for them.
++-- A user with no row is en.
++CREATE TABLE user_locale (
++    user_name VARCHAR(200) PRIMARY KEY,
++    locale    VARCHAR(10)  NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.locale.InvalidLocaleException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.locale.InvalidLocaleException.yml
+new file mode 100644
+index 000000000..4eed0929c
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.locale.InvalidLocaleException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.locale.HandleInvalidLocale
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml b/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml
+new file mode 100644
+index 000000000..37aea7305
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml
+@@ -0,0 +1,4 @@
++# The user's locale (en when never chosen).
++respond:
++  class: net.officefloor.hq.app.locale.RespondWithLocale
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/locale.PUT.yml b/src/main/resources/officefloor/rest/api/users/{user}/locale.PUT.yml
+new file mode 100644
+index 000000000..9ff2b3d96
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/locale.PUT.yml
+@@ -0,0 +1,11 @@
++# Choose the user's locale. Validate first so a bad locale is a 400 before anything is written. No audit line.
++validate:
++  class: net.officefloor.hq.app.locale.ValidateLocale
++  next: save
++save:
++  class: net.officefloor.hq.app.locale.SaveLocale
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.locale.RespondWithLocale
++  govern: [ transaction ]
