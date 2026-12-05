@@ -1,0 +1,105 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 84f1b40b8..1178a459e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -1,16 +1,20 @@
+ package net.officefloor.hq.app.claim;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Stores the claim's new amount, date (blank = the sheet's today), note, the number it corrects its reference and its tags (its due-by stays as fixed when it was created); the claim as it now is goes on. */
++/** Stores the claim's new amount, date (blank = the sheet's today), note, the number it corrects its reference and its tags, and records the signed-in user as its last editor (its due-by stays as fixed when it was created); the claim as it now is goes on. */
+ public class ApplyClaim {
+-    public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository) {
++    public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
++            HttpServletRequest http) {
+         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
+                 request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents(),
+                 claim.openedBy(), claim.stated(), claim.statedDueCents(), request.corrects(),
+                 claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), request.ref(), request.tags());
+         repository.update(updated);
++        repository.setEditedBy(claim.id(), AuditLine.user(http));
+         return updated;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+index c1a31a90e..c67e9acb1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its live figure
+  * (a PENDING claim is not bound by a statement) with its late charge on the sheet's today. Refused, changing
+- * nothing, when the claim is not PENDING, the user is not a steward, or the user opened the claim, or it has no proofs
++ * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
+  * and its due is above the sheet's proof threshold in force on its date.
+  */
+ public class ApproveClaim {
+@@ -23,6 +23,9 @@ public class ApproveClaim {
+         if (claim.openedBy() != null && claim.openedBy().equals(user)) {
+             throw new InvalidClaimStatusException("The user who opened a claim cannot approve it.");
+         }
++        if (user.equals(repository.editedBy(claim.id()))) {
++            throw new InvalidClaimStatusException("The user who last edited a claim cannot approve it.");
++        }
+         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
+         ProofCheck.check(claim, due, settings, "approved");
+         if (!repository.changeStatus(claim.id(), ClaimStatus.PENDING, ClaimStatus.SETTLED)) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index c0ff4522b..eba3fab8f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -203,6 +203,17 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
+     }
+ 
++    /** Records the user who last edited a claim. */
++    public void setEditedBy(long id, String user) {
++        jdbc.update("UPDATE claim SET edited_by = ? WHERE id = ?", user, id);
++    }
++
++    /** The user who last edited a claim, or null when it has never been edited. */
++    public String editedBy(long id) {
++        List<String> found = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ?", String.class, id);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     /** The claim on the sheet with this number, or null. */
+     public Claim findByNumber(String sheetId, String number) {
+         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_label = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+index fd4365d6f..7e710a4d3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+@@ -14,7 +14,8 @@ import net.officefloor.plugin.variable.Val;
+  * the sheet's floor (none when the grade has no rate), with its late charge on the sheet's today frozen in; the
+  * claim as it now is goes on.
+  * A claim deferred past the sheet's today cannot be settled: that is refused and nothing changes.
+- * The user who opened the claim may not settle it (four eyes): that is refused and nothing changes.
++ * The user who opened the claim, or who last edited it, may not settle it (four eyes): that is refused and
++ * nothing changes.
+  * A claim with no proofs whose due is above the sheet's proof threshold in force on its date cannot be settled:
+  * that is refused (before the clerk limit is considered) and nothing changes.
+  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
+@@ -39,6 +40,9 @@ public class SettleClaim {
+                 && claim.openedBy().equals(user)) {
+             throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");
+         }
++        if (claim.status() == ClaimStatus.OPEN && user.equals(repository.editedBy(claim.id()))) {
++            throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it.");
++        }
+         if (claim.deferredOn(sheets.today(claim.sheetId()))) {
+             throw new InvalidClaimStatusException("The claim is deferred until " + claim.deferredUntil()
+                     + " and cannot be settled before then.");
+diff --git a/src/main/resources/db/migration/V57__claim_edited_by.sql b/src/main/resources/db/migration/V57__claim_edited_by.sql
+new file mode 100644
+index 000000000..5062b7223
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- The user who last edited the claim (through the claim form or the row's amount entry); NULL while it has
++-- never been edited. Like its opener, that user may not settle or approve it (four eyes).
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(100);
