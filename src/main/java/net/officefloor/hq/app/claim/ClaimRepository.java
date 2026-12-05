@@ -302,7 +302,7 @@ public class ClaimRepository {
         List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 Long.class, sheetId, fromId);
         for (Long id : ids) {
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due_cents = NULL WHERE id = ?", toId, id);
+            jdbc.update("UPDATE claim SET person_id = ? WHERE id = ?", toId, id);
             bumpListOrder(sheetId, id);
         }
     }
@@ -370,7 +370,7 @@ public class ClaimRepository {
                                 : rs.getDate("claim_date").toLocalDate(), rs.getString("tags")),
                 fromSheetId, personId);
         for (Moving m : moving) {
-            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, stated = FALSE, stated_due_cents = NULL,"
+            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL,"
                     + " settle_batch = NULL, claim_number = NULL, claim_label = NULL WHERE id = ?", toSheetId, m.id());
             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());
             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());

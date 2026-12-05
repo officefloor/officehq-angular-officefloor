@@ -8,10 +8,11 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * A steward merges the person into another on the sheet: the person's claims move to the other (numbers and dates
- * kept, listed after the other's in the order they were added, each losing any figure a statement bound), their
+ * kept, listed after the other's in the order they were added, each keeping any figure a statement bound), their
  * name and aliases become the other's aliases, their patrons are added to the other's and anyone naming them as
  * patron names the other instead, and their pool memberships move to the other (shares added when already a
- * member); their statements, holds, watchers and contact are dropped and they leave the sheet. Refused, changing
+ * member); their statement count is added to the other's, whose last statement stays theirs (or, having
+ * none, becomes the person's); their holds, watchers and contact are dropped and they leave the sheet. Refused, changing
  * nothing, for a user who is not a steward, the person themselves, someone not on the sheet, or either retired.
  */
 public class MergePerson {

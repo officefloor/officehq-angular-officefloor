@@ -13,11 +13,12 @@ import net.officefloor.plugin.variable.Val;
 /**
  * A steward transfers the person to another sheet by id: they arrive there with their dated grades, terms,
  * contact, aliases and their claims (status, dates, notes, tags, settled figures and logs kept; each numbered
- * claim takes the other sheet's next number, in the order they were opened; statement figures and references
- * dropped, the statement count back to 0), and leave this sheet entirely (patron links, pool memberships,
+ * claim takes the other sheet's next number, in the order they were opened; statement figures and statements kept,
+ * references dropped), and leave this sheet entirely (patron links, pool memberships,
  * holds and watches dropped). When the other sheet already has a person with the arriving name or one of their
  * aliases (as names are compared), the arriving person is merged into them as a merge does: their claims come after
- * the other's (bound figures lost), their name and aliases join the other's aliases, and the rest is dropped.
+ * the other's (bound figures kept, statement counts added, the other's last
+ * statement kept or, having none, the arriving person's), their name and aliases join the other's aliases, and the rest is dropped.
  * Refused, changing nothing, for a user who is not a steward, a retired person,
  * this sheet's own id, an archived sheet, a retired person to merge into, names matching two people there,
  * a contact already on the other sheet (when not merging), or a name or alias when already used on another sheet of its tree).
