@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/app/core/pool-cuts.ts b/src/main/frontend/src/app/core/pool-cuts.ts
+index b862b8fe0..8339ec392 100644
+--- a/src/main/frontend/src/app/core/pool-cuts.ts
++++ b/src/main/frontend/src/app/core/pool-cuts.ts
+@@ -52,8 +52,9 @@ function current(pool: Pool, today: string): Pool {
+ /**
+  * Each member's cut of the pot, by member key: the pot times their share divided by the shares of the members with a
+  * cut, rounded half to even (a retired member, and a member on hold on the sheet's today, is left out and cuts 0.00,
+- * their share spread over the others in proportion to their shares), with the remainder going to the member with a
+- * cut with the largest share (the earliest added on a tie) so the cuts total exactly the pot. When every member is
++ * their share spread over the others in proportion to their shares), with the remainder going to the member with the
++ * smallest non-zero cut (the latest added on a tie; a pool with no non-zero cut gives it to the last member with a
++ * share) so the cuts total exactly the pot. When every member is
+  * retired there are no cuts; when no member has a cut otherwise (all held, or held and retired), each is 0.00.
+  */
+ function cuts(pool: Pool, pot: bigint, retired: Set<string>, held: Set<string>): Record<string, bigint> {
+@@ -63,16 +64,19 @@ function cuts(pool: Pool, pot: bigint, retired: Set<string>, held: Set<string>):
+     isRetired(m, retired) || (m.personId !== null && held.has(m.personId)) ? 0 : (shareCents(m.share) ?? 0);
+   const of = pool.members.reduce((s, m) => s + shareOf(m), 0);
+   let total = 0n;
+-  let top: { id: string; share: number } | null = null;
++  let smallest: { id: string; cut: bigint } | null = null;
++  let lastShared: string | null = null;
+   for (const m of pool.members) {
+     const key = memberKey(m);
+     const share = shareOf(m);
+     const cut = share === 0 ? 0n : cutOf(pot, share, of);
+     out[key] = cut;
+     total += cut;
+-    if (share > 0 && (top === null || share > top.share)) top = { id: key, share };
++    if (share > 0) lastShared = key;
++    if (cut !== 0n && (smallest === null || cut <= smallest.cut)) smallest = { id: key, cut };
+   }
+-  if (top) out[top.id] += pot - total;
++  const to = smallest?.id ?? lastShared;
++  if (to !== null) out[to] += pot - total;
+   return out;
+ }
+ 
