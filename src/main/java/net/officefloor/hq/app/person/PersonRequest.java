@@ -4,12 +4,18 @@ package net.officefloor.hq.app.person;
  * The body of an add or an edit of a person. On an edit, {@code version} is the version of the
  * person the form loaded; the edit is refused when the person has been saved since. {@code gradeFrom}
  * (yyyy-mm-dd; blank: the sheet's today) is the date an edit's grade is in force from. {@code contact}
- * is trimmed and lower-cased; blank is none.
+ * is trimmed and lower-cased; blank is none. {@code tags} are comma separated, each trimmed and lower-cased,
+ * repeats dropped; blank is none (null on an edit: left as they are).
  */
-public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact) {
+public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact, String tags) {
     /** The terms in days, or null when blank. */
     public Integer termsDays() {
         return terms == null || terms.isBlank() ? null : Integer.valueOf(terms.trim());
+    }
+
+    /** The tags as stored (trimmed, lower-cased, repeats dropped, sorted, comma separated), or null when none. */
+    public String tagsValue() {
+        return tags == null ? null : net.officefloor.hq.app.claim.ClaimFieldsCheck.tags(tags);
     }
 
     /** The contact, trimmed and lower-cased, or null when blank. */

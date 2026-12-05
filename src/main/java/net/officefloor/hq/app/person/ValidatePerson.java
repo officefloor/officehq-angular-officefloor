@@ -42,6 +42,15 @@ public class ValidatePerson {
             terms = String.valueOf(Integer.parseInt(terms));
         }
         String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
-        return new PersonRequest(name, grade, request.version(), from, terms, contact);
+        // tags: null when not sent (an edit leaves them as they are), else as stored ("" for none)
+        String tags = null;
+        if (request.tags() != null) {
+            String stored = net.officefloor.hq.app.claim.ClaimFieldsCheck.tags(request.tags());
+            if (stored != null && stored.length() > 2000) {
+                throw new InvalidPersonException("The tags are too long.");
+            }
+            tags = stored == null ? "" : stored;
+        }
+        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags);
     }
 }

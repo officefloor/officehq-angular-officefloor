@@ -43,6 +43,9 @@ public class ApplyPerson {
         if (contactGiven && !java.util.Objects.equals(request.contactValue(), person.contact())) {
             repository.setContact(person.id(), request.contactValue());
         }
+        if (request.tags() != null && !java.util.Objects.equals(request.tagsValue(), person.tags())) {
+            repository.setTags(person.sheetId(), person.id(), request.tagsValue());
+        }
         return repository.find(person.sheetId(), person.id());
     }
 

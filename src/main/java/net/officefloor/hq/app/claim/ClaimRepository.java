@@ -111,7 +111,7 @@ public class ClaimRepository {
         }
     }
 
-    /** Every tag ever given to a claim on the sheet, sorted. */
+    /** Every tag ever given to a claim or a person on the sheet, sorted. */
     public List<String> usedTags(String sheetId) {
         return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
     }

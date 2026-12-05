@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
-import { Grade, GradeFrom, People, Person, gradeIn, gradeOn } from './people';
+import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Rates, dueCents } from './rates';
 import { Session } from './session';
@@ -240,16 +240,21 @@ export class Figures {
 
   /**
    * For every tag ever used on the sheet, sorted: its due-total in cents — the dues (as in personSum, before the cap,
-   * not trimmed) of the counted claims that carry it; a claim with two tags counts in both.
+   * not trimmed) of the counted claims that carry it, or whose person carries it (once either way); a claim with two
+   * tags counts in both.
    */
   readonly tagDues = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
-    const totals = new Map<string, number>(this.claims.usedTags().map((t) => [t, 0]));
-    for (const p of this.people.list()) {
+    const people = this.people.list();
+    const all = new Set(this.claims.usedTags());
+    for (const p of people) for (const t of personTagsOf(p)) all.add(t);
+    const totals = new Map<string, number>([...all].sort().map((t) => [t, 0]));
+    for (const p of people) {
+      const own = personTagsOf(p);
       for (const c of counted.get(p.id) ?? []) {
-        const tags = tagsOf(c);
+        const tags = [...new Set([...tagsOf(c), ...own])];
         if (tags.length === 0) continue;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));

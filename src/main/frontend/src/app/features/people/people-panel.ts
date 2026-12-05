@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
 import { Claims, cents, money } from '../../core/claims';
-import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
+import { GRADES, Grade, People, Person, gradeOn, personTagsOf } from '../../core/people';
 import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -98,6 +98,15 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
           (input)="contact.set(value($event)); error.set('')"
         />
         <span id="person-contact-hint">Blank: none; must not be another person's on this sheet</span>
+        <label for="person-tags">Tags (comma separated)</label>
+        <input
+          id="person-tags"
+          data-testid="person-form-tags"
+          aria-describedby="person-tags-hint"
+          [value]="tags()"
+          (input)="tags.set(value($event)); error.set('')"
+        />
+        <span id="person-tags-hint">Blank: none</span>
         <button type="submit" data-testid="person-form-submit" [attr.aria-busy]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -275,6 +284,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms }}</span>
             — contact <span data-testid="person-contact">{{ p.contact }}</span>
+            @if (p.tags) {<span> — tags </span>}<span data-testid="person-tags">{{ shownPersonTags(p) }}</span>
             @if (p.origin) { — from sheet }<span data-testid="person-origin">{{ p.origin }}</span>
             <button
               type="button"
@@ -521,6 +531,13 @@ export class PeoplePanel {
   protected readonly terms = signal('');
   /** The person's contact; blank means none. */
   protected readonly contact = signal('');
+  /** The person's tags, comma separated; blank means none. */
+  protected readonly tags = signal('');
+
+  /** A person's tags as shown: sorted, comma and space separated. */
+  protected shownPersonTags(p: Person): string {
+    return personTagsOf(p).join(', ');
+  }
   protected readonly today = computed(() => this.session.sheet()?.today ?? '');
   protected readonly editing = signal<string | null>(null);
   /** The version of the person the editor loaded; a save over a newer one is refused. */
@@ -1267,6 +1284,7 @@ export class PeoplePanel {
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
     this.contact.set(p.contact ?? '');
+    this.tags.set(this.shownPersonTags(p));
     this.error.set('');
   }
 
@@ -1277,6 +1295,7 @@ export class PeoplePanel {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set('');
   }
 
@@ -1291,8 +1310,8 @@ export class PeoplePanel {
       return;
     }
     const fields = this.editing()
-      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() }
-      : { name: this.name(), grade: this.grade(), terms: this.terms().trim(), contact: this.contact().trim() };
+      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() }
+      : { name: this.name(), grade: this.grade(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() };
     const user = this.session.user() ?? '';
     const id = this.editing();
     this.busy.set(true);
@@ -1324,6 +1343,7 @@ export class PeoplePanel {
         this.grade.set(this.gradeToday(current));
         this.terms.set(current.terms ?? '');
         this.contact.set(current.contact ?? '');
+        this.tags.set(this.shownPersonTags(current));
       }
     } catch {
       // the error below still tells the user the save was refused

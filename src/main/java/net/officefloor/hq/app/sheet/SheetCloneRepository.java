@@ -72,8 +72,8 @@ public class SheetCloneRepository {
         Map<Long, Long> people = new HashMap<>();
         for (Long id : ids("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id", from)) {
             people.put(id, insertCopy("INSERT INTO person (sheet_id, name, grade, version, statement_count,"
-                    + " stated_total_cents, statement_date, retired_from, terms, contact, list_position, origin_sheet_id)"
-                    + " SELECT ?, name, grade, 0, 0, NULL, NULL, retired_from, terms, contact, list_position,"
+                    + " stated_total_cents, statement_date, retired_from, terms, contact, tags, list_position, origin_sheet_id)"
+                    + " SELECT ?, name, grade, 0, 0, NULL, NULL, retired_from, terms, contact, tags, list_position,"
                     + " origin_sheet_id FROM person WHERE id = ?", to, id));
         }
         for (Map.Entry<Long, Long> p : people.entrySet()) {

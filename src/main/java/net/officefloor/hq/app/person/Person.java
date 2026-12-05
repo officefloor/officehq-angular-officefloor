@@ -12,16 +12,17 @@ import java.util.List;
  * by a statement, count in no live total), and the ids of
  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
  * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
- * (each from its from-date to the day they were unretired), in the order they ended.
+ * (each from its from-date to the day they were unretired), in the order they ended, and their tags (lower-cased,
+ * sorted, comma separated without spaces; null for none).
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases,
-        String originSheetId, List<Hold> pastRetirements) implements java.io.Serializable {
+        String originSheetId, List<Hold> pastRetirements, String tags) implements java.io.Serializable {
 
     /** A person who has had no statement and is not retired. */
     public Person(long id, String sheetId, String name, String grade, long version) {
-        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of());
+        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null);
     }
 
     /** The grade in force on a date: the one with the latest from-date on or before it. */

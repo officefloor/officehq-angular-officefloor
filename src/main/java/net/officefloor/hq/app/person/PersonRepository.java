@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, origin_sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
+            "id, sheet_id, origin_sheet_id, name, grade, version, terms, contact, tags, statement_count, stated_total_cents, statement_date, retired_from,"
                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',')"
                     + " WITHIN GROUP (ORDER BY pp.named_seq) FROM person_patron pp"
                     + " WHERE pp.person_id = person.id) AS patron_ids,"
@@ -45,7 +45,7 @@ public class PersonRepository {
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
                 rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
-                rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")));
+                rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -246,6 +246,20 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET contact = ? WHERE id = ?", contact, id);
     }
 
+    /** Sets the person's tags (null: none), noting each as used on their sheet. */
+    public void setTags(String sheetId, long id, String tags) {
+        jdbc.update("UPDATE person SET tags = ? WHERE id = ?", tags, id);
+        noteTags(sheetId, tags);
+    }
+
+    /** Notes each of the tags (comma separated; null for none) as used on the sheet. */
+    private void noteTags(String sheetId, String tags) {
+        if (tags == null) return;
+        for (String t : tags.split(",")) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, t);
+        }
+    }
+
     /** Sets the person's own terms in days (null: none). */
     public void setTerms(long id, Integer terms) {
         jdbc.update("UPDATE person SET terms = ? WHERE id = ?", terms, id);
@@ -387,6 +401,7 @@ public class PersonRepository {
                 Long.class, toSheetId);
         jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
                 + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
+        noteTags(toSheetId, person.tags());
     }
 
     /**

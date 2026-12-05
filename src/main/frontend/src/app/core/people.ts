@@ -50,6 +50,8 @@ export interface Person {
   origin: string;
   /** The person's past retirements, in the order they ended: each from its from-date to the day they were unretired. */
   pastRetirements: Hold[];
+  /** The person's tags: lower-cased, sorted, comma separated without spaces; "" when none. */
+  tags?: string;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -67,6 +69,13 @@ export interface PersonFields {
   terms?: string;
   /** The person's contact ("" = none); stored trimmed and lower-cased. */
   contact?: string;
+  /** The person's tags, comma separated: each trimmed and lower-cased, repeats dropped ("" = none). */
+  tags?: string;
+}
+
+/** A person's tags as a list, sorted. */
+export function personTagsOf(p: Person): string[] {
+  return p.tags ? p.tags.split(',') : [];
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it. */
