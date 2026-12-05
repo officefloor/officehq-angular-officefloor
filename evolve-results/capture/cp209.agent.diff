@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index a123e8241..1b83d2c6b 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -17,6 +17,15 @@ export function trimmedSum(figures: number[]): number {
+   return figures.length < 3 ? sum : sum - Math.max(...figures) - Math.min(...figures);
+ }
+ 
++/** n / d (d > 0) rounded half to even to a whole number, in integers. */
++export function roundHalfEven(n: number, d: number): number {
++  const q = Math.floor(n / d);
++  const r = n - q * d;
++  if (2 * r > d) return q + 1;
++  if (2 * r < d) return q;
++  return q % 2 === 0 ? q : q + 1;
++}
++
+ /** The live figures the screen shows, worked out once so every panel agrees with the list. */
+ @Injectable({ providedIn: 'root' })
+ export class Figures {
+@@ -308,6 +317,21 @@ export class Figures {
+     return out;
+   });
+ 
++  /**
++   * Each person's score, by person id: their settled figures (the settled-total of splitByPerson, in currency
++   * units) divided by 100, minus 5 for every overdue claim of theirs that counts (see overdueByPerson), rounded
++   * half to even to a whole number. Worked in integers (cents) so no floating-point error creeps in.
++   */
++  readonly scoreByPerson = computed(() => {
++    const overdue = this.overdueByPerson();
++    const out = new Map<string, number>();
++    for (const [id, split] of this.splitByPerson()) {
++      // score × 10000 = settled cents − 50000 per overdue claim
++      out.set(id, roundHalfEven(split.settled - 50_000 * (overdue.get(id)?.count ?? 0), 10_000));
++    }
++    return out;
++  });
++
+   /**
+    * For every tag ever used on the sheet, sorted: its due-total in cents — the dues (as in personSum, before the cap,
+    * not trimmed) of the counted claims that carry it, or whose person carries it (once either way); a claim with two
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 45b377809..dd1baf605 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -115,6 +115,12 @@ export class People {
+ 
+   readonly list = signal<Person[]>([]);
+ 
++  /**
++   * The ids of the people this screen added to the list itself (by show) since the sheet was last loaded: a
++   * restricted user still sees, until the next load, a person they have just added.
++   */
++  readonly addedHere = signal<ReadonlySet<string>>(new Set());
++
+   /** Whether retired people are listed: off when the screen opens, left as it is by loading a sheet. */
+   readonly showRetired = signal(false);
+ 
+@@ -443,6 +449,7 @@ export class People {
+ 
+   /** Shows a person as the store now has them, adding them to the list when not yet on it. */
+   show(person: Person): void {
++    if (!this.list().some((p) => p.id === person.id)) this.addedHere.update((s) => new Set([...s, String(person.id)]));
+     this.list.update((l) => (l.some((p) => p.id === person.id) ? l.map((p) => (p.id === person.id ? person : p)) : [...l, person]));
+   }
+ 
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c559383a5..ea6b40bac 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -72,6 +72,7 @@ export class Session {
+     this.asOf.date.set('');
+     this.asOfShown.set('');
+     this.people.list.set([]);
++    this.people.addedHere.set(new Set());
+     this.people.selected.set(new Set());
+     this.claims.list.set([]);
+     this.claims.storedTags.set([]);
+@@ -126,6 +127,7 @@ export class Session {
+     this.claims.today.set(this.asOf.date() || sheet.today);
+     this.asOfShown.set(this.asOf.date());
+     this.people.list.set(people);
++    this.people.addedHere.set(new Set());
+     this.people.selected.set(new Set());
+     this.claims.list.set(claims);
+     this.claims.storedTags.set(tags);
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 9a216f275..3e315c743 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -437,6 +437,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               — due
+               <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+             }
++            — score <span data-testid="person-score">{{ score(p) }}</span>
+             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
+             @let split = figures.splitByPerson().get(p.id);
+             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
+@@ -886,7 +887,8 @@ export class PeoplePanel {
+   /**
+    * For a restricted user, the ids of the people they may see listed: each person with the user's name, and the
+    * leads and members of every crew such a person leads or belongs to. Null for any other role (everyone listed).
+-   * A steward delegation in force on the sheet's today makes the user a steward, not restricted.
++   * A steward delegation in force on the sheet's today makes the user a steward, not restricted. A person this screen
++   * has just added (see People.addedHere) stays listed until the sheet is next loaded.
+    */
+   private readonly restrictedTo = computed<Set<string> | null>(() => {
+     const user = (this.session.user() ?? '').trim();
+@@ -896,7 +898,7 @@ export class PeoplePanel {
+     if ((current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to)) return null;
+     const key = user.toLowerCase();
+     const selves = new Set(this.people.list().filter((p) => p.name.trim().toLowerCase() === key).map((p) => String(p.id)));
+-    const out = new Set(selves);
++    const out = new Set([...selves, ...this.people.addedHere()]);
+     for (const crew of this.crews.list()) {
+       const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)].map(String);
+       if (ids.some((id) => selves.has(id))) ids.forEach((id) => out.add(id));
+@@ -945,6 +947,12 @@ export class PeoplePanel {
+   /** The sheet's overdue count and overdue-total (see Figures.sheetOverdue). */
+   protected readonly sheetOverdue = this.figures.sheetOverdue;
+ 
++  /** A person's score as shown: a whole number, a minus sign when negative (see Figures.scoreByPerson). */
++  protected score(p: Person): string {
++    const s = this.figures.scoreByPerson().get(p.id) ?? 0;
++    return s === 0 ? '0' : String(s);
++  }
++
+   /** A person's due-total in cents; null when n/a (see Figures.personDue). */
+   protected personDue(p: Person): number | null {
+     return this.figures.personDue(p);
