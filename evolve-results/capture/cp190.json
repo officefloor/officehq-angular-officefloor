@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ff0369b41a70a9372cc017afb599ab1b773b5ff5",
+  "reset_sha": "",
+  "preagent_sha": "55b881e378aea5cd27793f0dffad3c1b334482f4",
+  "prev_sha": "55b881e378aea5cd27793f0dffad3c1b334482f4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6642405999999998,
+    "input_tokens": 32,
+    "output_tokens": 8723,
+    "cache_read_tokens": 588743,
+    "cache_creation_tokens": 46488,
+    "num_turns": 16,
+    "duration_ms": 290747,
+    "duration_api_ms": 75429,
+    "model": "claude-opus-5-5",
+    "session_id": "457abcf2-917b-4797-bb4f-b3a4f47f470d",
+    "stop_reason": "success",
+    "result_text": "Bulk void is in place, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:** next to the other bulk buttons there is now a \"Void selected claims\" button (`bulk-void`). A reason dropdown (`bulk-void-reason`) appears beside it only when the sheet has void reasons. After a run it shows how many were voided (`bulk-voided`) and how many refused (`bulk-void-refused`). If the request itself fails, the error shows in `bulk-void-error`.\n\n**How it works:**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/claims/bulk-void`, built the same way as the existing bulk re-date. It goes through the selected claims in list order: people in list order, newest claim first within each person.\n- **Same rules as voiding one claim:** each claim is voided by the same code the row's Void button uses and audited the same way, so it gets the same refusals and the same `CLAIM_VOIDED` line. That means role permissions, the steward-only and 7-day limits for SETTLED claims, the required reason when the sheet has reasons, and the closed-period check.\n- **Refusals:** a claim that is refused is left untouched and counted as refused. The rest still get voided.\n- **Viewers and archived sheets:** a viewer, or anyone on an archived sheet, gets every selected claim counted as refused and nothing is written.\n- **Front end:** a `bulkVoid` method in `core/claims.ts` and the controls in `features/people/people-panel.ts`. Once the run finishes, all claims are unticked and the claim list is re-read.\n\nThe new server files are `VoidSelectedClaims`, `ValidateBulkVoid`, `ValidBulkVoid`, `BulkVoidRequest`, `BulkVoidResponse` and `RespondWithBulkVoid` in the claim package, plus `bulk-void.POST.yml`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6642405999999998,
+        "num_turns": 16,
+        "duration_ms": 290747,
+        "duration_api_ms": 75429,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
