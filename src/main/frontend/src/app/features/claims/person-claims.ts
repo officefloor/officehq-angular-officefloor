@@ -115,6 +115,11 @@ import { Settings } from '../../core/settings';
           @if (editing() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
           }
+          <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.log ?? []; track $index) {
+              <li data-testid="claim-log-line">{{ line }}</li>
+            }
+          </ol>
           @if (rowError()[c.id]; as message) {
             <p role="alert" data-testid="claim-error">{{ message }}</p>
           }

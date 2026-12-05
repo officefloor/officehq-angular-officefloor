@@ -9,8 +9,9 @@ import jakarta.servlet.http.HttpServletRequest;
 /** Audits the claim just added (CLAIM_ADDED); the claim goes on to the next step. */
 public class RecordClaimAdded {
     public Claim record(@Parameter Claim claim,
-            HttpServletRequest request,
+            HttpServletRequest request, ClaimLog log,
             PersonRepository people, Audit audit) {
+        log.record(claim, AuditLine.user(request));
         ClaimAudit.record(audit, "CLAIM_ADDED", claim, AuditLine.user(request), people);
         return claim;
     }

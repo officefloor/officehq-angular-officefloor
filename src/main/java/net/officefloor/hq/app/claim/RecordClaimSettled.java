@@ -12,8 +12,9 @@ import jakarta.servlet.http.HttpServletRequest;
  */
 public class RecordClaimSettled {
     public Claim record(@Parameter Claim claim,
-            HttpServletRequest request,
+            HttpServletRequest request, ClaimLog log,
             PersonRepository people, Audit audit) {
+        log.record(claim, AuditLine.user(request));
         if (claim.status() == ClaimStatus.PENDING) {
             ClaimAudit.record(audit, "CLAIM_PENDING", claim, AuditLine.user(request), people);
             return claim;

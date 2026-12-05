@@ -8,7 +8,8 @@ import net.officefloor.plugin.section.clazz.Parameter;
 
 /** Audits the claim just approved (CLAIM_APPROVED, with the due frozen then, n/a when none); the claim goes on. */
 public class RecordClaimApproved {
-    public Claim record(@Parameter Claim claim, HttpServletRequest request, PersonRepository people, Audit audit) {
+    public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log, PersonRepository people, Audit audit) {
+        log.record(claim, AuditLine.user(request));
         ClaimAudit.record(audit, "CLAIM_APPROVED", claim, AuditLine.user(request), people,
                 "due=" + (claim.settledDueCents() == null ? "n/a" : Claim.money(claim.settledDueCents())));
         return claim;

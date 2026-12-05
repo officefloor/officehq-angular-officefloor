@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class OpenSelectedClaims {
     public BulkOpenResponse open(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
             ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup,
-            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings) {
+            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings, ClaimLog log) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         Set<Long> selected = new HashSet<>();
@@ -48,6 +48,7 @@ public class OpenSelectedClaims {
                     ClosedPeriodGuard.check(sheet, c.date(), periods);
                     Figures before = rollup.figures(sheet);
                     Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
+                    log.record(now, user);
                     ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);
                     rollup.record(sheet, user, before);
                     opened++;

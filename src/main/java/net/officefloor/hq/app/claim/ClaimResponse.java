@@ -1,16 +1,24 @@
 package net.officefloor.hq.app.claim;
 
+import java.util.List;
+
 /**
  * A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, the status, the number
  * ("" when none) and the due fixed when it was settled ("" when none, so the screen works it out live)
  * and who opened it ("" when never opened), whether it is bound at its person's last statement and the
  * figure bound then ("" when none, "n/a" when it had none), and the number a correction corrects ("" for
- * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created.
+ * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
+ * (one line per status it has had, oldest first).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
-        String corrects, String dueBy) {
+        String corrects, String dueBy, List<String> log) {
     public static ClaimResponse from(Claim c) {
+        return from(c, List.of());
+    }
+
+    /** The claim as the screen shows it, with its status log lines, oldest first. */
+    public static ClaimResponse from(Claim c, List<String> log) {
         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
                 Claim.money(c.amountCents()),
                 c.date().toString(), c.note(), c.status().name(),
@@ -18,6 +26,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.settledDueCents() == null ? "" : Claim.money(c.settledDueCents()),
                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
                 !c.stated() ? "" : c.statedDueCents() == null ? "n/a" : Claim.money(c.statedDueCents()),
-                c.corrects() == null ? "" : c.corrects(), c.dueBy().toString());
+                c.corrects() == null ? "" : c.corrects(), c.dueBy().toString(), log);
     }
 }
