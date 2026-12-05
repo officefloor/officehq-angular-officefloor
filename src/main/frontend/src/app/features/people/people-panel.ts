@@ -128,9 +128,43 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
       @if (bulkSettleError()) {
         <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
       }
+      <p>
+        <label for="bulk-grade">Grade selected people</label>
+        <select id="bulk-grade" data-testid="bulk-grade" (change)="bulkGradeChoice.set(gradeOf($event)); clearBulkGradeError()">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeChoice()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">from</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          aria-describedby="bulk-grade-from-hint"
+          [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set(value($event)); clearBulkGradeError()"
+        />
+        <span id="bulk-grade-from-hint">Blank: the sheet's today ({{ today() }})</span>
+        <button type="button" data-testid="bulk-grade-apply" [attr.aria-busy]="bulkGrading()" (click)="bulkGrade()">
+          Grade selected
+        </button>
+        @if (bulkGraded() !== null) {
+          <span role="status">changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
+        }
+      </p>
+      @if (bulkGradeError() && !bulkGradeErrorRow()) {
+        <p role="alert" data-testid="person-error">{{ bulkGradeError() }}</p>
+      }
       <ul data-testid="person-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
+            <input
+              type="checkbox"
+              data-testid="person-select"
+              [attr.aria-label]="'Select ' + p.name"
+              [checked]="people.selected().has(p.id)"
+              (change)="selectPerson(p.id, checked($event))"
+            />
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms }}</span>
@@ -348,6 +382,18 @@ export class PeoplePanel {
   protected readonly bulkSettling = signal(false);
   protected readonly bulkSettleError = signal('');
 
+  /** The grade a bulk grade gives the ticked people. */
+  protected readonly bulkGradeChoice = signal<Grade>('A');
+  /** The date a bulk grade is in force from; blank means the sheet's today. */
+  protected readonly bulkGradeFrom = signal('');
+  /** How many people the last bulk grade changed; null while one runs or before the first. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  /** A bulk grade is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkGrading = signal(false);
+  protected readonly bulkGradeError = signal('');
+  /** The row a bulk grade's refusal is shown on (the first ticked person listed); "" when none is listed. */
+  protected readonly bulkGradeErrorRow = signal('');
+
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
@@ -429,6 +475,55 @@ export class PeoplePanel {
       this.bulkSettleError.set(reason || 'The selected claims could not be settled.');
     } finally {
       this.bulkSettling.set(false);
+    }
+  }
+
+  /** Ticks or unticks a person for a bulk action; a change clears a bulk grade's refusal. */
+  protected selectPerson(id: string, on: boolean): void {
+    this.people.select(id, on);
+    this.clearBulkGradeError();
+  }
+
+  protected clearBulkGradeError(): void {
+    const row = this.bulkGradeErrorRow();
+    if (row) this.setRowError(row, '');
+    this.bulkGradeError.set('');
+    this.bulkGradeErrorRow.set('');
+  }
+
+  /**
+   * Gives the ticked people the chosen grade from the from-date typed (blank = the sheet's today) and shows how
+   * many were changed. A refusal shows the error on the first ticked row listed (else above the list).
+   */
+  protected async bulkGrade(): Promise<void> {
+    if (this.bulkGrading()) return;
+    this.bulkGraded.set(null);
+    this.clearBulkGradeError();
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    const ticked = this.people.selected();
+    const first = this.listed().find((p) => ticked.has(p.id));
+    if (first) this.setRowError(first.id, '');
+    this.bulkGrading.set(true);
+    try {
+      const graded = await this.people.bulkGrade(sheet.id, user, this.bulkGradeChoice(), this.bulkGradeFrom().trim());
+      try {
+        await this.claims.reload(sheet.id, user);
+      } catch {
+        // the grades were given; the claims show their new figures on the next load
+      }
+      this.bulkGraded.set(graded);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      const message = reason || 'The selected people could not be given the grade.';
+      this.bulkGradeError.set(message);
+      if (first) {
+        this.bulkGradeErrorRow.set(first.id);
+        this.setRowError(first.id, message);
+      }
+    } finally {
+      this.bulkGrading.set(false);
     }
   }
 

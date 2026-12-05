@@ -82,6 +82,38 @@ export class People {
   /** Whether retired people are listed: off when the screen opens, left as it is by loading a sheet. */
   readonly showRetired = signal(false);
 
+  /** The ids of the people ticked for a bulk action. */
+  readonly selected = signal<ReadonlySet<string>>(new Set());
+
+  /** Ticks or unticks a person for a bulk action. */
+  select(id: string, on: boolean): void {
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Gives the ticked people a grade from a from-date ("" = the sheet's today), in list order, as the person form
+   * would; rejects (and changes nothing) when refused. Shows the people as they now are, unticks them all and
+   * gives back how many were changed.
+   */
+  async bulkGrade(sheetId: string, user: string, grade: Grade, from: string): Promise<number> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ graded: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/bulk-grade`,
+        { ids, grade, from },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    this.list.set(await this.fetch(sheetId, user));
+    return result.graded;
+  }
+
   /** Reads a sheet's people from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Person[]> {
     return firstValueFrom(
