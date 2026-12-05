@@ -91,6 +91,11 @@ export function gradeOn(p: Person, date: string): Grade {
   return gradeIn(p.grades ?? [], date) ?? p.grade;
 }
 
+/** The person's name as the screen shows it: "<name> (<grade in force on the date>)". */
+export function nameWithGrade(p: Person, date: string): string {
+  return `${p.name} (${gradeOn(p, date)})`;
+}
+
 /** The grade in force on a date (yyyy-mm-dd) among dated grades; undefined when none is. */
 export function gradeIn(grades: readonly GradeFrom[], date: string): Grade | undefined {
   let best: GradeFrom | undefined;

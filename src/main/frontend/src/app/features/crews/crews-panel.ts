@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { money } from '../../core/claims';
 import { Crew, Crews } from '../../core/crews';
 import { Figures } from '../../core/figures';
-import { People } from '../../core/people';
+import { People, nameWithGrade } from '../../core/people';
 import { Pools } from '../../core/pools';
 import { Session } from '../../core/session';
 
@@ -42,7 +42,7 @@ import { Session } from '../../core/session';
         @for (r of rows(); track r.crew.name) {
           <li [attr.data-testid]="'crew-row-' + r.crew.name">
             <strong>{{ r.crew.name }}</strong>
-            — lead <span data-testid="crew-lead">{{ r.crew.lead?.name ?? '' }}</span>
+            — lead <span data-testid="crew-lead">{{ r.lead }}</span>
             — due-total <span data-testid="crew-due-total">{{ r.due }}</span>
             <ul aria-label="Members">
               @for (m of r.crew.members; track m.personId) {
@@ -86,7 +86,13 @@ export class CrewsPanel {
   /** Each crew with its due-total: the lead's and the members' due-totals added up, n/a skipped. */
   protected readonly rows = computed(() => {
     const dues = this.figures.crewDues();
-    return this.crews.list().map((crew) => ({ crew, due: money(dues.get(crew.name) ?? 0) }));
+    const today = this.session.sheet()?.today ?? '';
+    const byId = new Map(this.people.list().map((p) => [p.id, p]));
+    return this.crews.list().map((crew) => {
+      const person = crew.lead ? byId.get(crew.lead.personId) : undefined;
+      const lead = person ? nameWithGrade(person, today) : (crew.lead?.name ?? '');
+      return { crew, lead, due: money(dues.get(crew.name) ?? 0) };
+    });
   });
 
   protected value(e: Event): string {

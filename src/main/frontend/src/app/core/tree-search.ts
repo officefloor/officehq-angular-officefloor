@@ -5,7 +5,7 @@ import { AsOf } from './as-of';
 import { Claims, money } from './claims';
 import { Figures } from './figures';
 import { Holidays } from './holidays';
-import { People, Person } from './people';
+import { People, Person, nameWithGrade } from './people';
 import { Periods } from './periods';
 import { Pools } from './pools';
 import { Rates } from './rates';
@@ -40,7 +40,7 @@ export class TreeSearch {
     const lines = this.people
       .list()
       .filter((p) => matches(p, text))
-      .map((p) => line(sheet.id, p, this.figures.personDue(p)));
+      .map((p) => line(sheet.id, p, sheet.today ?? '', this.figures.personDue(p)));
     const ids = await firstValueFrom(
       new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree`, {
         headers: new HttpHeaders({ 'X-User': user }),
@@ -75,17 +75,18 @@ export class TreeSearch {
       session.user.set(user);
       await session.loadSheet(id);
       const figures = child.get(Figures);
+      const today = session.sheet()?.today ?? '';
       return child
         .get(People)
         .list()
         .filter((p) => matches(p, text))
-        .map((p) => line(id, p, figures.personDue(p)));
+        .map((p) => line(id, p, today, figures.personDue(p)));
     } finally {
       child.destroy();
     }
   }
 }
 
-function line(sheetId: string, p: Person, due: number | null): string {
-  return `${sheetId} ${p.name} ${due === null ? 'n/a' : money(due)}`;
+function line(sheetId: string, p: Person, today: string, due: number | null): string {
+  return `${sheetId} ${nameWithGrade(p, today)} ${due === null ? 'n/a' : money(due)}`;
 }

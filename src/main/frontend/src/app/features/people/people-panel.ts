@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
 import { Claims, cents, money } from '../../core/claims';
-import { GRADES, Grade, People, Person, gradeOn, personTagsOf } from '../../core/people';
+import { GRADES, Grade, People, Person, gradeOn, nameWithGrade, personTagsOf } from '../../core/people';
 import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -370,7 +370,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               [checked]="people.selected().has(p.id)"
               (change)="selectPerson(p.id, checked($event))"
             />
-            <span data-testid="person-name">{{ p.name }}</span>
+            <span data-testid="person-name">{{ shownName(p) }}</span>
             <button
               type="button"
               data-testid="person-move-up"
@@ -888,6 +888,11 @@ export class PeoplePanel {
     return this.figures.personDue(p);
   }
 
+  /** The name the screen shows: "<name> (<grade in force on the sheet's today>)". */
+  protected shownName(p: Person): string {
+    return nameWithGrade(p, this.today());
+  }
+
   /** The grade the row shows: the one in force on the sheet's today. */
   protected gradeToday(p: Person): Grade {
     return gradeOn(p, this.today());
@@ -909,12 +914,12 @@ export class PeoplePanel {
 
   /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNames(p: Person): string {
-    const byId = new Map(this.people.list().map((o) => [o.id, o.name]));
+    const byId = new Map(this.people.list().map((o) => [o.id, o]));
     return this.patronShares(p)
-      .map(({ id, share }) => ({ name: byId.get(id), share }))
-      .filter((s): s is { name: string; share: number } => s.name !== undefined)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((s) => `${s.name} ${money(s.share)}`)
+      .map(({ id, share }) => ({ person: byId.get(id), share }))
+      .filter((s): s is { person: Person; share: number } => s.person !== undefined)
+      .sort((a, b) => a.person.name.localeCompare(b.person.name))
+      .map((s) => `${this.shownName(s.person)} ${money(s.share)}`)
       .join(', ');
   }
 
