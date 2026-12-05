@@ -1,0 +1,475 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 30a83b749..84913b4fd 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -54,6 +54,8 @@ export interface SheetSettings {
+   scoreMid?: string;
+   /** The high score threshold (a whole number, not dated); "" when blank. */
+   scoreHigh?: string;
++  /** The score log switch (not dated): "on", or "" when off. */
++  scoreLog?: string;
+   /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
+   proofKinds?: string;
+   /** The default grade (not dated; A, B or C): the grade a quick-added person, or an import line with a blank grade, takes; "" for none (A). */
+@@ -165,6 +167,7 @@ const EMPTY: SheetSettings = {
+   reviewSla: '',
+   scoreMid: '',
+   scoreHigh: '',
++  scoreLog: '',
+   proofKinds: '',
+   gradeGrace: {},
+   gradeProofThreshold: {},
+@@ -527,6 +530,19 @@ export class Settings {
+     );
+   }
+ 
++  /** Sets the score log switch ("on", or "" off); rejects (and changes nothing) when refused. */
++  async setScoreLog(sheetId: string, user: string, value: string): Promise<void> {
++    this.current.set(
++      await firstValueFrom(
++        this.http.put<SheetSettings>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/settings/score-log`,
++          { value },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
+   /** Sets the parent sheet ("" none); rejects (and changes nothing) when refused. */
+   async setParent(sheetId: string, user: string, value: string): Promise<void> {
+     this.current.set(
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index b8a04cebe..c8ca9e209 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -127,6 +127,8 @@ import {
+         <span data-testid="setting-score-mid-current">{{ settings.current().scoreMid ?? '' }}</span>
+         — high:
+         <span data-testid="setting-score-high-current">{{ settings.current().scoreHigh ?? '' }}</span>
++        — log:
++        <span data-testid="setting-score-log-current">{{ settings.current().scoreLog ?? '' }}</span>
+       </p>
+       <p>
+         Proof kinds:
+@@ -441,6 +443,16 @@ import {
+           (input)="scoreHigh.set(value($event)); scoreHighTouched.set(true); settingsError.set('')"
+           (focus)="scoreHighTouched.set(true)"
+         />
++        <label for="setting-score-log"
++          >Score log (on: changing the sheet's today records everyone's score on the day being left; blank: off)</label
++        >
++        <input
++          id="setting-score-log"
++          data-testid="setting-score-log"
++          [value]="scoreLog()"
++          (input)="scoreLog.set(value($event)); scoreLogTouched.set(true); settingsError.set('')"
++          (focus)="scoreLogTouched.set(true)"
++        />
+         <label for="setting-proof-kinds"
+           >Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label
+         >
+@@ -750,6 +762,9 @@ export class SettingsPanel {
+   protected readonly scoreHigh = signal('');
+   /** The high score threshold was typed into, or focused (clearing an already blank one still saves it). */
+   protected readonly scoreHighTouched = signal(false);
++  protected readonly scoreLog = signal('');
++  /** The score log switch was typed into, or focused (clearing an already blank one still saves it). */
++  protected readonly scoreLogTouched = signal(false);
+   protected readonly proofKinds = signal('');
+   /** The proof kinds were typed into, or focused (clearing already blank ones still saves them). */
+   protected readonly proofKindsTouched = signal(false);
+@@ -918,6 +933,8 @@ export class SettingsPanel {
+     const saveScoreMid = this.scoreMidTouched();
+     const scoreHigh = this.scoreHigh().trim();
+     const saveScoreHigh = this.scoreHighTouched();
++    const scoreLog = this.scoreLog().trim();
++    const saveScoreLog = this.scoreLogTouched();
+     const proofKinds = this.proofKinds().trim();
+     const saveProofKinds = this.proofKindsTouched();
+     const parent = this.parent().trim();
+@@ -959,6 +976,7 @@ export class SettingsPanel {
+         !saveReviewSla &&
+         !saveScoreMid &&
+         !saveScoreHigh &&
++        !saveScoreLog &&
+         !saveProofKinds &&
+         !saveParent &&
+         !savePot &&
+@@ -1064,6 +1082,10 @@ export class SettingsPanel {
+       this.settingsError.set('The high score threshold must be a whole number, or blank.');
+       return;
+     }
++    if (saveScoreLog && scoreLog !== '' && scoreLog !== 'on') {
++      this.settingsError.set('The score log must be on, or blank.');
++      return;
++    }
+     if (saveProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => PROOF_KINDS.includes(k.trim().toLowerCase()))) {
+       this.settingsError.set('The proof kinds must be a comma separated list of receipt and photo, or blank.');
+       return;
+@@ -1205,6 +1227,11 @@ export class SettingsPanel {
+         this.scoreHigh.set('');
+         this.scoreHighTouched.set(false);
+       }
++      if (saveScoreLog) {
++        await this.settings.setScoreLog(sheet.id, user, scoreLog);
++        this.scoreLog.set('');
++        this.scoreLogTouched.set(false);
++      }
+       if (saveProofKinds) {
+         await this.settings.setProofKinds(sheet.id, user, proofKinds);
+         this.proofKinds.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Figures.java b/src/main/java/net/officefloor/hq/app/rollup/Figures.java
+index a65d7518d..43121e6d9 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Figures.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Figures.java
+@@ -9,8 +9,26 @@ import java.util.Map;
+  */
+ public record Figures(Map<Long, PersonFigures> people, long claimedTotal, long dueTotal, long overdueTotal) {
+ 
+-    /** One person's figures: their name, claimed in cents, due-total in cents (null when n/a) and overdue-total in cents. */
+-    public record PersonFigures(String name, long claimed, Long due, long overdue) {
++    /**
++     * One person's figures: their name, claimed in cents, due-total in cents (null when n/a) and overdue-total in
++     * cents; and, for their score, their settled-total in cents and their count of overdue claims.
++     */
++    public record PersonFigures(String name, long claimed, Long due, long overdue, long settled, int overdueCount) {
++
++        /**
++         * Their score: the settled-total (in currency units) divided by 100, minus 5 per overdue claim, rounded
++         * half to even to a whole number.
++         */
++        public long score() {
++            long n = settled - 50_000L * overdueCount;
++            long d = 10_000L;
++            long q = Math.floorDiv(n, d);
++            long r = n - q * d;
++            if (2 * r > d) return q + 1;
++            if (2 * r < d) return q;
++            return q % 2 == 0 ? q : q + 1;
++        }
++
+         boolean sameFiguresAs(PersonFigures other) {
+             return other != null && claimed == other.claimed && java.util.Objects.equals(due, other.due)
+                     && overdue == other.overdue;
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index f037be954..df32da630 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -62,6 +62,8 @@ public class Rollup {
+             long claimed = 0;
+             long due = 0;
+             long overdue = 0;
++            long settled = 0;
++            int overdueCount = 0;
+             boolean kept = false;
+             for (Claim c : claimList) {
+                 if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
+@@ -74,11 +76,15 @@ public class Rollup {
+                 Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
+                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
+                 due += figure == null ? 0 : figure;
+-                if (c.overdue(today, grace)) overdue += figure == null ? 0 : figure;
++                if (c.status() == ClaimStatus.SETTLED) settled += figure == null ? 0 : figure;
++                if (c.overdue(today, grace)) {
++                    overdue += figure == null ? 0 : figure;
++                    overdueCount++;
++                }
+             }
+             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
+                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
+-            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue));
++            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue, settled, overdueCount));
+             claimedTotal += claimed;
+             if (personDue != null) dueFigures.add(personDue);
+             overdueFigures.add(overdue);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordScoreLogChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordScoreLogChanged.java
+new file mode 100644
+index 000000000..9fdf7872d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordScoreLogChanged.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the score log switch just saved (SETTING_CHANGED key=score-log value=on, blank when off). */
++public class RecordScoreLogChanged {
++    public void record(@Val ScoreLog log, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
++                "key=score-log", "value=" + (log.on() ? "on" : "")));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+index 8d58e95c8..9ff111567 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+@@ -22,6 +22,7 @@ public class RespondWithSettings {
+                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
+                         .withDefaultGrade(repository.defaultGrade(sheet))
+                         .withScoreThresholds(repository.scoreMid(sheet), repository.scoreHigh(sheet))
++                        .withScoreLog(repository.scoreLog(sheet))
+                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveScoreLog.java b/src/main/java/net/officefloor/hq/app/setting/SaveScoreLog.java
+new file mode 100644
+index 000000000..869cd7790
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveScoreLog.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's score log switch. */
++public class SaveScoreLog {
++    public void save(@Val ScoreLog log, @Val Sheet sheet, SettingsRepository repository) {
++        repository.setScoreLog(sheet.id(), log.on());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ScoreLog.java b/src/main/java/net/officefloor/hq/app/setting/ScoreLog.java
+new file mode 100644
+index 000000000..0b5e212c8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ScoreLog.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** The score log switch once read and checked. */
++public record ScoreLog(boolean on) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 5007bef63..3e552f623 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -554,6 +554,18 @@ public class SettingsRepository {
+         jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
+     }
+ 
++    /** Whether the sheet's score log switch is on (not dated). */
++    public boolean scoreLog(String sheetId) {
++        List<Boolean> found = jdbc.query("SELECT score_log FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getBoolean(1), sheetId);
++        return !found.isEmpty() && found.get(0);
++    }
++
++    /** Sets the sheet's score log switch. */
++    public void setScoreLog(String sheetId, boolean on) {
++        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, sheetId);
++    }
++
+     /** The sheet's proof kinds (not dated), in the order set; empty when there are none. */
+     public List<String> proofKinds(String sheetId) {
+         List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 1889b2904..ea67261c5 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -22,7 +22,8 @@ import java.util.List;
+  * gap in days (not dated; "" when off), and the review SLA in days (not dated; "" for none), and the proof kinds (not dated; comma separated; "" for none),
+  * and the default grade (not dated; A, B or C; "" for none: a new person then takes A), and the clerk limit each
+  * grade has of its own in force on the sheet's today, by grade (two decimals; a grade with none is left out;
+- * clerk-limit-<grade> is dated too), and the mid and high score thresholds (whole numbers, not dated; "" when blank).
++ * clerk-limit-<grade> is dated too), and the mid and high score thresholds (whole numbers, not dated; "" when blank),
++ * and the score log switch (not dated; "on", or "" when off).
+  */
+ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
+         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+@@ -32,14 +33,14 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        java.util.Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
++        java.util.Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+ 
+     /** These settings showing a parent sheet (null: none). */
+     public SettingsResponse withParent(String parentId) {
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold,
+-                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh);
++                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog);
+     }
+ 
+     /** These settings showing the sheet's proof kinds (not dated, so an as-of view shows the sheet's own). */
+@@ -47,7 +48,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
+-                escalateAfter, reviewSla, kinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh);
++                escalateAfter, reviewSla, kinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog);
+     }
+ 
+     /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
+@@ -55,7 +56,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold,
+-                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh);
++                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog);
+     }
+ 
+     /** These settings showing the sheet's default grade (not dated, so an as-of view shows the sheet's own). */
+@@ -63,7 +64,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
+-                escalateAfter, reviewSla, proofKinds, grade, gradeClerkLimit, scoreMid, scoreHigh);
++                escalateAfter, reviewSla, proofKinds, grade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog);
+     }
+ 
+     /** These settings showing the sheet's score thresholds (not dated, so an as-of view shows the sheet's own). */
+@@ -72,7 +73,15 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
+                 escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit,
+-                mid == null ? "" : String.valueOf(mid), high == null ? "" : String.valueOf(high));
++                mid == null ? "" : String.valueOf(mid), high == null ? "" : String.valueOf(high), scoreLog);
++    }
++
++    /** These settings showing the sheet's score log switch (not dated, so an as-of view shows the sheet's own). */
++    public SettingsResponse withScoreLog(boolean on) {
++        return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
++                gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
++                gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
++                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, on ? "on" : "");
+     }
+ 
+     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
+@@ -100,7 +109,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 String.join(",", repository.proofKinds(sheetId)), repository.defaultGrade(sheetId),
+                 gradeClerkLimit(sheetId, repository),
+                 repository.scoreMid(sheetId) == null ? "" : String.valueOf(repository.scoreMid(sheetId)),
+-                repository.scoreHigh(sheetId) == null ? "" : String.valueOf(repository.scoreHigh(sheetId)));
++                repository.scoreHigh(sheetId) == null ? "" : String.valueOf(repository.scoreHigh(sheetId)),
++                repository.scoreLog(sheetId) ? "on" : "");
+     }
+ 
+     /**
+@@ -138,7 +148,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
+                 policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
+                 SettingsRepository.roundingText(then.rounding(date)),
+-                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "", "", gradeClerkLimit, "", "");
++                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "", "", gradeClerkLimit, "", "", "");
+     }
+ 
+     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateScoreLog.java b/src/main/java/net/officefloor/hq/app/setting/ValidateScoreLog.java
+new file mode 100644
+index 000000000..c6c849ae6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateScoreLog.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the score log switch; refuses anything but "on" or blank (off). */
++public class ValidateScoreLog {
++    public void validate(@RequestBody SettingRequest request, Out<ScoreLog> body) throws InvalidSettingException {
++        String value = request == null || request.value() == null ? "" : request.value().trim();
++        if (value.isEmpty()) {
++            body.set(new ScoreLog(false));
++            return;
++        }
++        if (!value.equals("on")) {
++            throw new InvalidSettingException("The score log must be on, or blank.");
++        }
++        body.set(new ScoreLog(true));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 2c54a194b..f1dabc55f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -11,7 +11,8 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Stores the sheet's new today (a change releases every claim lock on it); the sheet as it now is goes to the next
+- * step. When today actually changes, first audits one SNAPSHOT per person, in list order, with their due-total as it
++ * step. When today actually changes, first (while the score log switch is on) audits one SCORE per person, in list
++ * order, with their score as it stood on the day being left; then audits one SNAPSHOT per person, in list order, with their due-total as it
+  * stood on the day being left, and stores it on the person with that day. The sheet's history takes its snapshot
+  * once the new today is stored, so the sheet as of the day being left does not show those snapshots.
+  */
+@@ -19,11 +20,18 @@ public class ApplyToday {
+     public Sheet apply(@Val LocalDate today, @Val Sheet sheet, @Val Figures before, SheetRepository repository,
+             net.officefloor.hq.app.person.PersonRepository people,
+             ClaimLocks locks, HttpServletRequest request, Audit audit,
+-            net.officefloor.hq.app.history.SheetHistory history) {
++            net.officefloor.hq.app.history.SheetHistory history,
++            net.officefloor.hq.app.setting.SettingsRepository settings) {
+         boolean recorded = false;
+         if (!today.toString().equals(sheet.today())) {
+             String user = AuditLine.user(request);
+             LocalDate left = sheet.today() == null ? null : LocalDate.parse(sheet.today());
++            if (settings.scoreLog(sheet.id())) {
++                for (Figures.PersonFigures p : before.people().values()) {
++                    audit.recordUncaptured(AuditLine.of("SCORE", sheet.id(), user, "name=" + p.name(),
++                            "score=" + p.score()));
++                }
++            }
+             for (java.util.Map.Entry<Long, Figures.PersonFigures> e : before.people().entrySet()) {
+                 Figures.PersonFigures p = e.getValue();
+                 if (left != null) people.addSnapshot(e.getKey(), left, p.due());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 9901d9de0..5afaf5386 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -37,9 +37,9 @@ public class SheetCloneRepository {
+     public void copy(String from, String to, String user) {
+         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
+                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
+-                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, score_mid, score_high, cloned_from)"
++                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, score_mid, score_high, score_log, cloned_from)"
+                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
+-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, score_mid, score_high, ?"
++                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents, escalate_after_days, proof_kinds, default_grade, score_mid, score_high, score_log, ?"
+                 + " FROM sheet WHERE id = ?", to, user, from, from);
+ 
+         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
+diff --git a/src/main/resources/db/migration/V108__score_log.sql b/src/main/resources/db/migration/V108__score_log.sql
+new file mode 100644
+index 000000000..ebba4a21a
+--- /dev/null
++++ b/src/main/resources/db/migration/V108__score_log.sql
+@@ -0,0 +1,3 @@
++-- The sheet's score log switch (not dated). While on, changing the sheet's today audits one SCORE line per person,
++-- in list order, with their score as it stood on the day being left, before the SNAPSHOT lines.
++ALTER TABLE sheet ADD COLUMN score_log BOOLEAN NOT NULL DEFAULT FALSE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/score-log.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/score-log.PUT.yml
+new file mode 100644
+index 000000000..5ea5d340d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/score-log.PUT.yml
+@@ -0,0 +1,22 @@
++# Set the sheet's score log switch (on, or blank: off). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.setting.ValidateScoreLog
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SaveScoreLog
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordScoreLogChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
++  govern: [ transaction ]
