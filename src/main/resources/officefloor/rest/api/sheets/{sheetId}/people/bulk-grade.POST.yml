@@ -1,8 +1,6 @@
 # Give the selected people a grade together, from a from-date (blank: the sheet's today), in list order.
-# Validate first so an invalid body is a 400 and changes nothing.
-viewer:
-  class: net.officefloor.hq.app.setting.ViewerGuard
-  next: validate
+# Validate first so an invalid body is a 400 and changes nothing. A viewer, or an archived sheet, changes no one (0),
+# as the other bulk actions.
 validate:
   class: net.officefloor.hq.app.person.ValidateBulkGrade
   next: grade

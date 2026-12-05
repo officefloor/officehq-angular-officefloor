@@ -12,12 +12,12 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Checks every pasted line (name,amount,date,note; blank lines are skipped) with exactly the claim form's rules:
  * the name must be on the sheet (matched as names are compared), the fields must pass {@link ClaimFieldsCheck},
- * and the date (blank = the sheet's today) must be in no closed period nor after the person's retirement.
+ * and the date (blank = the sheet's entry date, else its today) must be in no closed period nor after the person's retirement.
  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
  */
 public class CheckClaimPaste {
     public void check(@Val ClaimPasteRequest request, @Val Sheet sheet, PersonRepository people,
-            PeriodRepository periods, Out<PastedClaims> checked)
+            PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings, Out<PastedClaims> checked)
             throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException {
         List<PastedClaim> lines = new ArrayList<>();
         String[] raw = request.text().split("\\r?\\n", -1);
@@ -41,12 +41,12 @@ public class CheckClaimPaste {
                 throw new InvalidClaimException(at + e.getMessage());
             }
             try {
-                ClosedPeriodGuard.check(sheet.id(), claim.dateOr(sheet.todayDate()), periods);
+                ClosedPeriodGuard.check(sheet.id(), claim.dateOr(settings.newClaimDate(sheet)), periods);
             } catch (ClaimInClosedPeriodException e) {
                 throw new ClaimInClosedPeriodException(at + e.getMessage());
             }
             try {
-                RetirementGuard.check(person, claim.dateOr(sheet.todayDate()));
+                RetirementGuard.check(person, claim.dateOr(settings.newClaimDate(sheet)));
             } catch (ClaimAfterRetirementException e) {
                 throw new ClaimAfterRetirementException(at + e.getMessage());
             }

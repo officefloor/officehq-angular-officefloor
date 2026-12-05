@@ -40,6 +40,8 @@ export interface SheetSettings {
    * blank and keeps the standing rule (see DEFAULT_PERMISSIONS).
    */
   permissions?: Record<string, string>;
+  /** The entry date (yyyy-mm-dd, not dated): while set, the date a new claim takes when its date is left blank; "" when off. */
+  entryDate?: string;
   /** The grace days (a whole number, not dated); "" when off. */
   graceDays?: string;
   /** The delegations of the steward role, oldest first. */
@@ -120,6 +122,7 @@ const EMPTY: SheetSettings = {
   permissions: {},
   graceDays: '',
   delegations: [],
+  entryDate: '',
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -276,6 +279,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/period-numbering-from`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the entry date ("" off: a new claim takes the sheet's today); rejects (and changes nothing) when refused. */
+  async setEntryDate(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/entry-date`,
           { value },
           { headers: headers(user) },
         ),

@@ -7,14 +7,14 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Adds the claim to the person (a blank date is the sheet's today), due by its date plus the terms of the
+ * Adds the claim to the person (a blank date is the sheet's entry date, else its today), due by its date plus the terms of the
  * person's grade in force on that date (the sheet's terms when the grade has none), fixed for good; the stored
  * claim goes to the next step.
  */
 public class BuildClaim {
     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
             SettingsRepository settings) {
-        LocalDate date = request.dateOr(sheet.todayDate());
+        LocalDate date = request.dateOr(settings.newClaimDate(sheet));
         LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
         return repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
                 request.corrects(), dueBy);

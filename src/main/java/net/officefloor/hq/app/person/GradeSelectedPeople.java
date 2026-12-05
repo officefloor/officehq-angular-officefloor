@@ -17,13 +17,17 @@ import org.springframework.web.bind.annotation.PathVariable;
  * saving the person form with it would: the grade is recorded from its from-date (blank: the sheet's today) —
  * except that the grade in force on the sheet's today with a blank from-date records nothing — the person's
  * version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS) are audited. Ids not of a person on the
- * sheet are passed over.
+ * sheet are passed over. A viewer, or an archived sheet, changes no one: 0, nothing written, as the other bulk actions.
  */
 public class GradeSelectedPeople {
     public BulkGradeResponse grade(@Val BulkGradeRequest body, @PathVariable("sheetId") String sheetId,
-            PersonRepository people, SheetRepository sheets, Rollup rollup, Audit audit, HttpServletRequest request) {
+            PersonRepository people, SheetRepository sheets, Rollup rollup, Audit audit, HttpServletRequest request,
+            net.officefloor.hq.app.setting.SettingsRepository settings) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
+        if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
+            return new BulkGradeResponse(0);
+        }
         Set<Long> selected = new HashSet<>();
         for (String raw : body.ids()) {
             try {

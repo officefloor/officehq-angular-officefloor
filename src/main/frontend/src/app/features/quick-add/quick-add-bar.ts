@@ -4,7 +4,7 @@ import { AMOUNT_PATTERN, Claims } from '../../core/claims';
 import { People } from '../../core/people';
 import { Session } from '../../core/session';
 
-// The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today, with an empty
+// The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's entry date (else its today), with an empty
 // note, for the named person — who is added with grade A when not on the sheet.
 @Component({
   selector: 'app-quick-add-bar',

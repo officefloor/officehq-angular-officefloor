@@ -69,6 +69,13 @@ import {
         }
       </p>
       <p>
+        Entry date:
+        <span data-testid="setting-entry-date-current">{{ settings.current().entryDate ?? '' }}</span>
+        @if (!settings.current().entryDate) {
+          <span>(off: a new claim takes the sheet's today)</span>
+        }
+      </p>
+      <p>
         Grace days:
         <span data-testid="setting-grace-days-current">{{ settings.current().graceDays ?? '' }}</span>
         @if (!settings.current().graceDays) {
@@ -214,6 +221,16 @@ import {
           data-testid="setting-period-numbering-from"
           [value]="periodNumberingFrom()"
           (input)="periodNumberingFrom.set(value($event)); periodNumberingFromTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-entry-date"
+          >Entry date (while set, the date a new claim takes when its date is left blank; blank: off)</label
+        >
+        <input
+          id="setting-entry-date"
+          type="date"
+          data-testid="setting-entry-date"
+          [value]="entryDate()"
+          (input)="entryDate.set(value($event)); entryDateTouched.set(true); settingsError.set('')"
         />
         <label for="setting-grace-days"
           >Grace days (when today changes, an open period whose to-date plus them is before it is closed; blank: off)</label
@@ -393,6 +410,8 @@ export class SettingsPanel {
   protected readonly policyDateTouched = signal(false);
   protected readonly periodNumberingFrom = signal('');
   protected readonly periodNumberingFromTouched = signal(false);
+  protected readonly entryDate = signal('');
+  protected readonly entryDateTouched = signal(false);
   protected readonly graceDays = signal('');
   /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly graceDaysTouched = signal(false);
@@ -478,6 +497,8 @@ export class SettingsPanel {
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const savePeriodNumberingFrom = this.periodNumberingFromTouched();
+    const entryDate = this.entryDate().trim();
+    const saveEntryDate = this.entryDateTouched();
     const graceDays = this.graceDays().trim();
     const saveGraceDays = this.graceDaysTouched();
     const cap = this.cap().trim();
@@ -496,6 +517,7 @@ export class SettingsPanel {
         !saveLatePct &&
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
+        !saveEntryDate &&
         !saveGraceDays &&
         !saveCap &&
         !saveProofThreshold &&
@@ -550,6 +572,10 @@ export class SettingsPanel {
     }
     if (savePeriodNumberingFrom && !POLICY_DATE_PATTERN.test(periodNumberingFrom)) {
       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
+    if (saveEntryDate && !POLICY_DATE_PATTERN.test(entryDate)) {
+      this.settingsError.set('The entry date must be a date (yyyy-mm-dd), or blank.');
       return;
     }
     if (saveGraceDays && !GRACE_DAYS_PATTERN.test(graceDays)) {
@@ -613,6 +639,10 @@ export class SettingsPanel {
       if (savePeriodNumberingFrom) {
         await this.settings.setPeriodNumberingFrom(sheet.id, user, periodNumberingFrom);
         this.periodNumberingFromTouched.set(false);
+      }
+      if (saveEntryDate) {
+        await this.settings.setEntryDate(sheet.id, user, entryDate);
+        this.entryDateTouched.set(false);
       }
       if (saveGraceDays) {
         await this.settings.setGraceDays(sheet.id, user, graceDays);

@@ -18,18 +18,18 @@ import net.officefloor.hq.app.setting.SettingsRepository;
  * and policy date as set (null: blank), with the sheet's today when the change was made; and its periods, each
  * claim's status log lines (by claim id), the roles, the permission matrix as set, the period numbering date
  * (null: off), the grace days (null: off), the delegations, every watch (by user, the people's ids) and whether
- * it was archived.
+ * it was archived, and the entry date (null: off).
  */
 public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> claims, List<Rate> rates,
         Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet, List<Period> periods,
         Map<Long, List<String>> claimLog, List<RoleResponse> roles, Map<String, String> permissions,
         LocalDate periodNumberingFrom, Integer graceDays, List<DelegationResponse> delegations,
-        Map<String, Set<Long>> watches, boolean archived) implements Serializable {
+        Map<String, Set<Long>> watches, boolean archived, LocalDate entryDate) implements Serializable {
 
     /** A sheet before any change was made to it: nothing on it, nothing set. */
     public static SheetSnapshot empty(LocalDate today) {
         return new SheetSnapshot(today, List.of(), List.of(), List.of(), Map.of(), null, List.of(), Map.of(),
-                List.of(), Map.of(), null, null, List.of(), Map.of(), false);
+                List.of(), Map.of(), null, null, List.of(), Map.of(), false, null);
     }
 
     /** The ids of the people the user watched then. */

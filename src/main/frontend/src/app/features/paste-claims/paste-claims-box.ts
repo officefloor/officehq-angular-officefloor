@@ -4,7 +4,7 @@ import { Claims } from '../../core/claims';
 import { Session } from '../../core/session';
 
 // The paste box: lines of name,amount,date,note (the note may hold commas; a blank date is the sheet's
-// today) each add a DRAFT claim for the named person. Every line is checked first; if any fails,
+// entry date while set, else its today) each add a DRAFT claim for the named person. Every line is checked first; if any fails,
 // nothing is added and the box shows why.
 @Component({
   selector: 'app-paste-claims-box',

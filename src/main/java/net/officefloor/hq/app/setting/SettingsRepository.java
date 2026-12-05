@@ -335,6 +335,25 @@ public class SettingsRepository {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
+    /** The sheet's entry date; null when it is off (a new claim then takes the sheet's today). */
+    public java.time.LocalDate entryDate(String sheetId) {
+        List<java.time.LocalDate> found = jdbc.query("SELECT entry_date FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's entry date (null: off). */
+    public void setEntryDate(String sheetId, java.time.LocalDate date) {
+        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
+    }
+
+    /** The date a new claim takes when its date is left blank: the sheet's entry date while set, else its today. */
+    public java.time.LocalDate newClaimDate(net.officefloor.hq.app.sheet.Sheet sheet) {
+        java.time.LocalDate entry = entryDate(sheet.id());
+        return entry == null ? sheet.todayDate() : entry;
+    }
+
     /** The sheet's grace days; null when off. */
     public Integer graceDays(String sheetId) {
         List<Integer> found = jdbc.query("SELECT grace_days FROM sheet WHERE id = ?",
