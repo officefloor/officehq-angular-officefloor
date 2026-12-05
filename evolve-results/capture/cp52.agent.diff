@@ -1,0 +1,191 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 4a3bff1af..9f30ce1d5 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -50,6 +50,19 @@ export function counts(c: Claim): boolean {
+   return isOpen(c) || c.status === 'SETTLED';
+ }
+ 
++/**
++ * The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it (each line dated the
++ * sheet's today when the change was made); undefined when the claim had not been added by then.
++ */
++export function statusAt(c: Claim, end: string): ClaimStatus | undefined {
++  let status: ClaimStatus | undefined;
++  for (const line of c.log ?? []) {
++    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/.exec(line);
++    if (m && m[2] <= end) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
+ /**
+  * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
+  * bound at its person's last statement (not while PENDING: then it is live); else its live due (null when
+@@ -176,6 +189,20 @@ export class Claims {
+     return this.list().filter((c) => counts(c) && !deferred(c, today) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
+   });
+ 
++  /**
++   * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
++   * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
++   * sheet's today, or unstated, open then and dated within one of its person's holds.
++   */
++  countsAtEnd(c: Claim, end: string): boolean {
++    const status = statusAt(c, end);
++    if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
++    if (deferred(c, this.today())) return false;
++    const holds = this.people.list().find((p) => p.id === c.personId)?.holds ?? [];
++    const held = holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
++    return !(status !== 'SETTLED' && !c.stated && held);
++  }
++
+   /** Each person's claimed (counted claims only), in cents, by person id. */
+   readonly claimedByPerson = computed(() => {
+     const out = new Map<string, number>();
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index c5768f420..fc7ca110e 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -107,28 +107,34 @@ export class Figures {
+   }
+ 
+   /**
+-   * Each person's live due-total for each period in cents, by person id then period id: the figures of
+-   * their counted claims whose date falls in it — a settled claim's frozen due, else the figure bound at
+-   * their last statement, else its live due at their grade's rate in force on its date (a claim with no
+-   * figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
++   * Each person's live due-total for each period in cents, by person id then period id: their claims dated in
++   * it that count by the status each had at the end of the period's last day (see Claims.countsAtEnd), each
++   * adding its due as shown now — a settled claim's frozen due, else the figure bound at their last statement,
++   * else its live due at their grade's rate in force on its date (a claim with no figure adds nothing) — with
++   * an overdue claim's late charge on the sheet's today on top.
+    */
+   readonly personPeriodDues = computed(() => {
+     const today = this.session.sheet()?.today ?? '';
+     const policy = this.settings.policyDate(today);
+-    const counted = this.claims.countedByPerson();
++    const byPerson = new Map<string, Person>(this.people.list().map((p) => [p.id, p]));
+     const out = new Map<string, Map<string, number>>();
+-    for (const person of this.people.list()) {
+-      const dues = new Map<string, number>();
+-      for (const c of counted.get(person.id) ?? []) {
+-        const period: Period | undefined = this.periods.containing(c.date);
+-        if (!period) continue;
+-        const grade = gradeOn(person, c.date);
+-        const halfUp = this.claims.roundsHalfUp(c, policy);
+-        const fig = figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp));
+-        const due = dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
+-        dues.set(period.id, (dues.get(period.id) ?? 0) + due);
+-      }
+-      out.set(person.id, dues);
++    for (const person of this.people.list()) out.set(person.id, new Map());
++    for (const c of this.claims.list()) {
++      const person = byPerson.get(c.personId);
++      const period: Period | undefined = this.periods.containing(c.date);
++      if (!person || !period || !this.claims.countsAtEnd(c, period.to)) continue;
++      const halfUp = this.claims.roundsHalfUp(c, policy);
++      const due = c.settledDue
++        ? cents(c.settledDue)
++        : (dueWithCharge(
++            c,
++            figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
++            today,
++            this.settings.latePctBp(c.date),
++            halfUp,
++          ) ?? 0);
++      const dues = out.get(person.id)!;
++      dues.set(period.id, (dues.get(period.id) ?? 0) + due);
+     }
+     return out;
+   });
+@@ -144,10 +150,8 @@ export class Figures {
+ 
+   /**
+    * Each period's live due-total in cents, by period id: the sum of the people's live due-totals for it
+-   * (see personPeriodDues) — the figures of the counted claims (OPEN and
+-   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
+-   * person's last statement, else its live due at its person's grade's rate in force on its date
+-   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
++   * (see personPeriodDues): the dues as shown now of the claims dated in it that count by the status each
++   * had at the end of the period's last day.
+    */
+   readonly periodDues = computed(() => {
+     const out = new Map<string, number>();
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 38590ebdd..50fa326be 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -8,6 +8,7 @@ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimStatus;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.Rate;
+@@ -82,9 +83,8 @@ public class Rollup {
+     }
+ 
+     /**
+-     * The due-total in cents of the counted claims (OPEN, PENDING and SETTLED; not unstated OPEN or PENDING ones dated within a hold of their person) dated from..to (inclusive): each claim's
+-     * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
+-     * on its date (a claim with no figure adds nothing) — with its late charge on the sheet's today on top.
++     * The due-total in cents for the dates from..to (inclusive): the sum of everyone's (see
++     * {@link #periodDueByPerson}).
+      */
+     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
+         return periodDueByPerson(sheetId, from, to).values().stream().mapToLong(Long::longValue).sum();
+@@ -92,7 +92,12 @@ public class Rollup {
+ 
+     /**
+      * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
+-     * added (0 with nothing that counts): the figures of their counted claims dated in it, as for {@link #periodDue}.
++     * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
++     * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
++     * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open at the end and
++     * dated within one of their holds). Each adds its due as shown now — its settled due, else its stated figure,
++     * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
++     * with its late charge on the sheet's today on top.
+      */
+     public Map<Long, Long> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
+         List<Rate> rateList = rates.list(sheetId);
+@@ -104,20 +109,35 @@ public class Rollup {
+         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
+         Map<Long, Long> out = new LinkedHashMap<>();
+         for (Long id : byId.keySet()) out.put(id, 0L);
++        Map<Long, ClaimStatus> atEnd = statusesAt(sheetId, to);
+         List<Claim> claimList = claims.list(sheetId);
+         for (Claim c : claimList) {
+-            if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
++            if (c.date().isBefore(from) || c.date().isAfter(to)) continue;
++            ClaimStatus endStatus = atEnd.get(c.id());
++            if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
+             Person p = byId.get(c.personId());
+-            if (p == null || !p.countsLive(c, today)) continue;
++            if (p == null || c.deferredOn(today)
++                    || (endStatus.isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
+             boolean halfUp = c.roundsHalfUp(claimList, policy);
+             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+-            Long figure = c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
++            Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
++                    : c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
+             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
+         }
+         return out;
+     }
+ 
++    /** Each claim's status at the end of a day, by claim id, as its status log records it (none when not yet added). */
++    private Map<Long, ClaimStatus> statusesAt(String sheetId, LocalDate end) {
++        Map<Long, ClaimStatus> out = new java.util.HashMap<>();
++        jdbc.query("SELECT claim_id, status FROM claim_log WHERE sheet_id = ? AND on_date <= ? ORDER BY id",
++                rs -> {
++                    out.put(rs.getLong("claim_id"), ClaimStatus.valueOf(rs.getString("status")));
++                }, sheetId, java.sql.Date.valueOf(end));
++        return out;
++    }
++
+     /** Audits the figures that moved on the sheet since {@code before}, by the user. */
+     public void record(String sheetId, String user, Figures before) {
+         Figures after = figures(sheetId);
