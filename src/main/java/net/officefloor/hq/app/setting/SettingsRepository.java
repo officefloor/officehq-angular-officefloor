@@ -253,6 +253,24 @@ public class SettingsRepository {
         record(sheetId, "note-threshold", from, cents);
     }
 
+    /** The sheet's review threshold in cents in force on its today; null when there is none. */
+    public Long reviewThreshold(String sheetId) {
+        return valueOrNone(sheetId, "review-threshold", today(sheetId));
+    }
+
+    /**
+     * The sheet's review threshold in cents in force on a date: a claim of that date whose due is above it goes
+     * to REVIEW when opened, awaiting a steward's review; null when there is none.
+     */
+    public Long reviewThreshold(String sheetId, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "review-threshold", date);
+    }
+
+    /** Records the sheet's review threshold in cents (null: none) from a date. */
+    public void setReviewThreshold(String sheetId, java.time.LocalDate from, Long cents) {
+        record(sheetId, "review-threshold", from, cents);
+    }
+
     /** The sheet's cap in cents in force on its today: a person's due-total is at most it; null when there is none. */
     public Long cap(String sheetId) {
         return valueOrNone(sheetId, "cap", today(sheetId));

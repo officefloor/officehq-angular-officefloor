@@ -21,7 +21,51 @@ public class OpenClaim {
             SettingsRepository settings, PeriodRepository periods, PersonRepository people, RateRepository rates,
             HttpServletRequest request) throws InvalidClaimStatusException {
         NoteCheck.check(claim, repository, people, rates, settings, sheets);
-        return open(claim, repository, AuditLine.user(request), sheets, settings, periods);
+        return openOrReview(claim, repository, AuditLine.user(request), sheets, settings, periods, people, rates);
+    }
+
+    /**
+     * Opens the claim for the user as {@link #open} does, except that a DRAFT whose due is above the sheet's
+     * review threshold in force on its date goes to REVIEW instead: no number yet, the user recorded as the one
+     * who opened it. Refused (nothing written) as opening it would be.
+     */
+    static Claim openOrReview(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods, PersonRepository people, RateRepository rates)
+            throws InvalidClaimStatusException {
+        if (claim.status().canBecome(ClaimStatus.REVIEW)) {
+            Long threshold = settings.reviewThreshold(claim.sheetId(), claim.date());
+            Long due = threshold == null ? null : SettlingDue.of(claim, repository, people, rates, settings, sheets);
+            if (due != null && due > threshold) {
+                if (!settings.allowed(claim.sheetId(), user, "open")) {
+                    throw new InvalidClaimStatusException("Your role may not open a claim.");
+                }
+                checkCap(claim, repository, periods);
+                Claim review = ClaimStatusChange.to(claim, ClaimStatus.REVIEW, repository);
+                repository.setOpenedBy(review.id(), user);
+                return review.withOpenedBy(user);
+            }
+        }
+        return open(claim, repository, user, sheets, settings, periods);
+    }
+
+    /**
+     * A steward's review of a REVIEW claim: it becomes OPEN and takes its number; who opened it stays as it was.
+     * Refused (nothing written) when the claim is not REVIEW or the user is not a steward.
+     */
+    static Claim review(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
+        if (claim.status() != ClaimStatus.REVIEW) {
+            throw new InvalidClaimStatusException("Only a REVIEW claim can be reviewed; this one is " + claim.status() + ".");
+        }
+        if (!"steward".equals(settings.role(claim.sheetId(), user))) {
+            throw new InvalidClaimStatusException("Only a steward can review a claim.");
+        }
+        checkCap(claim, repository, periods);
+        if (!repository.changeStatus(claim.id(), ClaimStatus.REVIEW, ClaimStatus.OPEN)) {
+            throw new InvalidClaimStatusException("Only a REVIEW claim can be reviewed.");
+        }
+        Claim opened = claim.withStatus(ClaimStatus.OPEN);
+        return opened.withNumber(number(opened, repository, sheets, settings, periods));
     }
 
     /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */

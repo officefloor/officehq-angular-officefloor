@@ -7,7 +7,7 @@ import { Session } from './session';
 import { Settings } from './settings';
 
 /** The claim statuses counted, in the order the summary and header list them. */
-export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** The sum of people's figures, leaving out the single highest and the single lowest when there are three or more. */
 export function trimmedSum(figures: number[]): number {

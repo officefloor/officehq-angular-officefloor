@@ -1,0 +1,22 @@
+# Set the sheet's review threshold (blank: none). Validate first so a bad value is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.setting.ValidateReviewThreshold
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SaveReviewThreshold
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordReviewThresholdChanged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings
+  govern: [ transaction ]

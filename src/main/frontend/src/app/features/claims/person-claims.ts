@@ -141,6 +141,8 @@ import { Templates } from '../../core/templates';
             [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+          <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
+            [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           <button type="button" data-testid="claim-remind" (click)="remind(c)"
             [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
@@ -497,7 +499,7 @@ export class PersonClaims {
   }
 
   /**
-   * Opens, settles, re-settles, voids, deletes, restores, approves or rejects (with the reason typed) a claim; a change its status does not
+   * Opens, reviews, settles, re-settles, voids, deletes, restores, approves or rejects (with the reason typed) a claim; a change its status does not
    * allow shows the error on its row.
    */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {

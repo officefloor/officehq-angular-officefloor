@@ -6,13 +6,13 @@ import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.plugin.section.clazz.Parameter;
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Audits the claim just moved to OPEN (CLAIM_OPENED); the claim goes on to the next step. */
+/** Audits the claim just moved to OPEN (CLAIM_OPENED, or CLAIM_REVIEW when it went to REVIEW); the claim goes on to the next step. */
 public class RecordClaimOpened {
     public Claim record(@Parameter Claim claim,
             HttpServletRequest request, ClaimLog log,
             PersonRepository people, Audit audit) {
         log.record(claim, AuditLine.user(request));
-        ClaimAudit.record(audit, "CLAIM_OPENED", claim, AuditLine.user(request), people);
+        ClaimAudit.recordOpened(audit, claim, AuditLine.user(request), people);
         return claim;
     }
 }

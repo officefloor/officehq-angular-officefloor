@@ -20,6 +20,11 @@ final class ClaimAudit {
         record(audit, "CLAIM_ADDED", claim, user, people, extra.toArray(String[]::new));
     }
 
+    /** CLAIM_OPENED for a claim just opened, or CLAIM_REVIEW (no number yet) for one that went to REVIEW instead. */
+    static void recordOpened(Audit audit, Claim claim, String user, PersonRepository people) {
+        record(audit, claim.status() == ClaimStatus.REVIEW ? "CLAIM_REVIEW" : "CLAIM_OPENED", claim, user, people);
+    }
+
     static void record(Audit audit, String event, Claim claim, String user, PersonRepository people,
             String... extra) {
         Person person = people.find(claim.sheetId(), claim.personId());

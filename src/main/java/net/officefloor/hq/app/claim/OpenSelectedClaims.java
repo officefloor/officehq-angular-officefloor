@@ -53,9 +53,9 @@ public class OpenSelectedClaims {
                     ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
                     Figures before = rollup.figures(sheet);
                     NoteCheck.check(c, claims, people, rates, settings, sheets);
-                    Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
+                    Claim now = OpenClaim.openOrReview(c, claims, user, sheets, settings, periods, people, rates);
                     log.record(now, user);
-                    ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);
+                    ClaimAudit.recordOpened(audit, now, user, people);
                     rollup.record(sheet, user, before);
                     opened++;
                 } catch (ClaimInClosedPeriodException | InvalidClaimStatusException e) {

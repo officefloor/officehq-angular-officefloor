@@ -35,6 +35,8 @@ export interface SheetSettings {
   proofThreshold?: string;
   /** The note threshold with two decimals: a claim whose due is above it cannot be opened with an empty note; "" for none. */
   noteThreshold?: string;
+  /** The review threshold with two decimals: a claim whose due is above it goes to REVIEW when opened; "" for none. */
+  reviewThreshold?: string;
   /**
    * The permission matrix as set: by action, the roles that may take it, comma separated. An action left out is
    * blank and keeps the standing rule (see DEFAULT_PERMISSIONS).
@@ -97,7 +99,7 @@ export interface DatedValue {
 }
 
 /** The keys of the settings that carry a figure, each recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'rounding'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'rounding', 'review-threshold'] as const;
 
 /** A rounding mode: half-up or half-even, or blank (none). */
 export const ROUNDING_PATTERN = /^(half-up|half-even)?$/;
@@ -139,6 +141,7 @@ const EMPTY: SheetSettings = {
   dated: {},
   proofThreshold: '',
   noteThreshold: '',
+  reviewThreshold: '',
   permissions: {},
   graceDays: '',
   gradeGrace: {},
@@ -169,6 +172,9 @@ export const PROOF_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** The note threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const NOTE_THRESHOLD_PATTERN = LIMIT_PATTERN;
+
+/** The review threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
+export const REVIEW_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** Grace days: a whole number of days, 0 or more, or blank (off). */
 export const GRACE_DAYS_PATTERN = /^(\d{1,5})?$/;
@@ -521,6 +527,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/note-threshold`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the review threshold ("" none); rejects (and changes nothing) when refused. */
+  async setReviewThreshold(sheetId: string, user: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/review-threshold`,
           { value, from },
           { headers: headers(user) },
         ),

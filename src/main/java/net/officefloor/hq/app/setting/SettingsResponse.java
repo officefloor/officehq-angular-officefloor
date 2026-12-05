@@ -17,7 +17,8 @@ import java.util.List;
  * dated too), and the proof threshold each grade has of its own in force on the sheet's today, by grade (two
  * decimals; a grade with none is left out; proof-threshold-<grade> is dated too), and the pot (two decimals, not
  * dated; "" for none), and the parent sheet's id (not dated; "" for none), and the fiscal year start month (1 to 12, not dated), and the alert threshold (two decimals, not dated; "" when off), and the rounding mode in force on the sheet's today
- * (half-up or half-even; "" for none: a claim then rounds by the policy date; rounding is dated too).
+ * (half-up or half-even; "" for none: a claim then rounds by the policy date; rounding is dated too), and the review
+ * threshold in force on the sheet's today (two decimals; "" for none; review-threshold is dated too).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
@@ -25,21 +26,21 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         java.util.Map<String, String> permissions, String graceDays,
         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
-        String fiscalStartMonth, String alertThreshold, String rounding) {
+        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
 
     /** These settings showing a parent sheet (null: none). */
     public SettingsResponse withParent(String parentId) {
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold,
-                rounding);
+                rounding, reviewThreshold);
     }
 
     /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
     public SettingsResponse withFiscalStartMonth(int month) {
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
-                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding);
+                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold);
     }
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
@@ -60,7 +61,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 gradeProofThreshold(sheetId, repository), SettingsRepository.money(repository.pot(sheetId)), "",
                 String.valueOf(repository.fiscalStartMonth(sheetId)),
                 SettingsRepository.money(repository.alertThreshold(sheetId)),
-                SettingsRepository.roundingText(repository.rounding(sheetId)));
+                SettingsRepository.roundingText(repository.rounding(sheetId)),
+                SettingsRepository.money(repository.reviewThreshold(sheetId)));
     }
 
     /**
@@ -92,7 +94,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
                 policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "", "", "", "",
-                SettingsRepository.roundingText(then.rounding(date)));
+                SettingsRepository.roundingText(then.rounding(date)),
+                SettingsRepository.money(then.valueOn("review-threshold", date)));
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {

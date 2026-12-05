@@ -39,9 +39,9 @@ public class AddPastedClaims {
                         holidays) : edit(line, repository, user, people, audit, locks);
                 ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
                 NoteCheck.check(claim, repository, people, rates, settings, sheets);
-                Claim opened = OpenClaim.open(claim, repository, user, sheets, settings, periods);
+                Claim opened = OpenClaim.openOrReview(claim, repository, user, sheets, settings, periods, people, rates);
                 log.record(opened, user);
-                ClaimAudit.record(audit, "CLAIM_OPENED", opened, user, people);
+                ClaimAudit.recordOpened(audit, opened, user, people);
                 rollup.record(sheet.id(), user, before);
             }
         } catch (InvalidClaimStatusException | ClaimInClosedPeriodException | RuntimeException e) {
