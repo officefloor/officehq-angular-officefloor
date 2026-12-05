@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/app/core/tree-search.ts b/src/main/frontend/src/app/core/tree-search.ts
+new file mode 100644
+index 000000000..14d1d5f0b
+--- /dev/null
++++ b/src/main/frontend/src/app/core/tree-search.ts
+@@ -0,0 +1,91 @@
++import { HttpBackend, HttpClient, HttpHeaders } from '@angular/common/http';
++import { EnvironmentInjector, Injectable, createEnvironmentInjector, inject } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { AsOf } from './as-of';
++import { Claims, money } from './claims';
++import { Figures } from './figures';
++import { Holidays } from './holidays';
++import { People, Person } from './people';
++import { Periods } from './periods';
++import { Pools } from './pools';
++import { Rates } from './rates';
++import { Session } from './session';
++import { Settings } from './settings';
++import { Templates } from './templates';
++import { VoidReasons } from './void-reasons';
++
++/** Whether the person's name or one of their aliases contains the text, case ignored. */
++function matches(p: Person, text: string): boolean {
++  const t = text.toLowerCase();
++  return [p.name, ...(p.aliases ?? [])].some((n) => n.toLowerCase().includes(t));
++}
++
++/**
++ * Searches the active sheet and every other sheet of its tree for people by name or alias: one line per person as
++ * "<sheet id> <name> <due-total>", the active sheet's people first in list order (as this screen shows them), then
++ * the other sheets' by sheet id, each sheet's in its list order with its due-total as that sheet shows it live.
++ */
++@Injectable({ providedIn: 'root' })
++export class TreeSearch {
++  private readonly injector = inject(EnvironmentInjector);
++  private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly figures = inject(Figures);
++  private readonly backend = inject(HttpBackend);
++
++  async search(text: string): Promise<string[]> {
++    const sheet = this.session.sheet();
++    if (!sheet) return [];
++    const user = this.session.user() ?? '';
++    const lines = this.people
++      .list()
++      .filter((p) => matches(p, text))
++      .map((p) => line(sheet.id, p, this.figures.personDue(p)));
++    const ids = await firstValueFrom(
++      new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree`, {
++        headers: new HttpHeaders({ 'X-User': user }),
++      }),
++    );
++    const others = await Promise.all(ids.map((id) => this.linesOf(id, user, text)));
++    return [...lines, ...others.flat()];
++  }
++
++  /** The matching people of another sheet, read live by the same services on a copy of their own. */
++  private async linesOf(id: string, user: string, text: string): Promise<string[]> {
++    const child = createEnvironmentInjector(
++      [
++        { provide: HttpClient, useValue: new HttpClient(this.backend) },
++        AsOf,
++        People,
++        Claims,
++        Rates,
++        Periods,
++        Holidays,
++        VoidReasons,
++        Pools,
++        Templates,
++        Settings,
++        Session,
++        Figures,
++      ],
++      this.injector,
++    );
++    try {
++      const session = child.get(Session);
++      session.user.set(user);
++      await session.loadSheet(id);
++      const figures = child.get(Figures);
++      return child
++        .get(People)
++        .list()
++        .filter((p) => matches(p, text))
++        .map((p) => line(id, p, figures.personDue(p)));
++    } finally {
++      child.destroy();
++    }
++  }
++}
++
++function line(sheetId: string, p: Person, due: number | null): string {
++  return `${sheetId} ${p.name} ${due === null ? 'n/a' : money(due)}`;
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 85801eb19..13f75a535 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -13,11 +13,12 @@ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
+ import { SummaryPanel } from '../summary/summary-panel';
++import { TreeSearchBox } from '../tree-search/tree-search-box';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
++  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -93,6 +94,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+         <app-templates-panel />
+         <app-summary-panel />
+         <app-people-panel />
++        <app-tree-search-box />
+         <app-pools-panel />
+         <app-audit-viewer />
+       } @else {
+diff --git a/src/main/frontend/src/app/features/tree-search/tree-search-box.ts b/src/main/frontend/src/app/features/tree-search/tree-search-box.ts
+new file mode 100644
+index 000000000..945351344
+--- /dev/null
++++ b/src/main/frontend/src/app/features/tree-search/tree-search-box.ts
+@@ -0,0 +1,54 @@
++import { Component, inject, signal } from '@angular/core';
++import { TreeSearch } from '../../core/tree-search';
++
++// Searches this sheet and every other sheet of its tree for people by name or alias.
++@Component({
++  selector: 'app-tree-search-box',
++  template: `
++    <section aria-labelledby="search-heading">
++      <h2 id="search-heading">Search the tree</h2>
++      <form (submit)="search($event)">
++        <label for="search-name">Name or alias contains</label>
++        <input id="search-name" data-testid="search-name" [value]="text()" (input)="text.set(value($event)); error.set('')" />
++        <button type="submit" data-testid="search">Search</button>
++        <p>Found <strong data-testid="search-count">{{ count() }}</strong></p>
++        @if (error()) {
++          <p role="alert" data-testid="search-error">{{ error() }}</p>
++        }
++      </form>
++      <ol>
++        @for (l of lines(); track $index) {
++          <li data-testid="search-line">{{ l }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class TreeSearchBox {
++  private readonly treeSearch = inject(TreeSearch);
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly count = signal('');
++  protected readonly error = signal('');
++  private seq = 0;
++
++  protected async search(e: Event): Promise<void> {
++    e.preventDefault();
++    const run = ++this.seq;
++    this.count.set('');
++    this.lines.set([]);
++    this.error.set('');
++    try {
++      const lines = await this.treeSearch.search(this.text());
++      if (run !== this.seq) return;
++      this.lines.set(lines);
++      this.count.set(String(lines.length));
++    } catch {
++      if (run === this.seq) this.error.set('The search could not be done.');
++    }
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTree.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTree.java
+new file mode 100644
+index 000000000..384d53d9c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTree.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the ids of every other sheet of the sheet's tree (never the sheet itself), sorted by id. */
++public class RespondWithTree {
++    public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets,
++            ObjectResponse<List<String>> response) {
++        String id = sheetId.trim();
++        List<String> ids = new java.util.ArrayList<>(sheets.wholeTree(id));
++        ids.remove(id);
++        response.send(ids);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree.GET.yml
+new file mode 100644
+index 000000000..1258e7e01
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree.GET.yml
+@@ -0,0 +1,4 @@
++# The ids of the other sheets of the sheet's tree: its topmost ancestor and all that ancestor's descendants, by id.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithTree
++  govern: [ readonly-transaction ]
