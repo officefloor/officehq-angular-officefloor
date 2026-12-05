@@ -205,6 +205,17 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               Hold
             </button>
+            — watched <span data-testid="person-watched">{{ p.watched ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="person-watch"
+              [attr.aria-label]="(p.watched ? 'Stop watching ' : 'Watch ') + p.name"
+              [attr.aria-pressed]="p.watched"
+              [attr.aria-busy]="watching()[p.id] ?? false"
+              (click)="watch(p)"
+            >
+              {{ p.watched ? 'Unwatch' : 'Watch' }}
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
             — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
             — excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>
@@ -280,6 +291,9 @@ export class PeoplePanel {
   protected readonly holdTo = signal<Record<string, string>>({});
   /** A hold is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly holding = signal<Record<string, boolean>>({});
+
+  /** A watch toggle is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly watching = signal<Record<string, boolean>>({});
 
   /** The patron chosen in a person's row, by person id. */
   protected readonly patronChoice = signal<Record<string, string>>({});
@@ -502,6 +516,24 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || 'The person could not be put on hold: the dates must be yyyy-mm-dd, to not before from.');
     } finally {
       this.holding.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Starts or stops the signed-in user watching the person. A refusal shows the error on the row. */
+  protected async watch(p: Person): Promise<void> {
+    if (this.watching()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.watching.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.watch(sheet.id, user, p.id, !p.watched);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The watch could not be changed.');
+    } finally {
+      this.watching.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 

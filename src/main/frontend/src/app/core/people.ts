@@ -36,6 +36,8 @@ export interface Person {
   holds: Hold[];
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: string[];
+  /** Whether the signed-in user watches the person. */
+  watched: boolean;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -142,6 +144,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/hold`,
         { from, to },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Starts (true) or stops (false) the signed-in user watching the person; rejects (and changes nothing) when refused. */
+  async watch(sheetId: string, user: string, id: string, watched: boolean): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/watch`,
+        { watched },
         { headers: headers(user) },
       ),
     );

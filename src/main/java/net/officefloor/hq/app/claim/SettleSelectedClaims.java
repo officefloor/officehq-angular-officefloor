@@ -9,6 +9,7 @@ import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rollup.Figures;
 import net.officefloor.hq.app.rollup.Rollup;
@@ -28,7 +29,7 @@ public class SettleSelectedClaims {
     public BulkSettleResponse settle(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
             ClaimRepository claims, PersonRepository people, PeriodRepository periods, RateRepository rates,
             Rollup rollup, Audit audit, HttpServletRequest request, SheetRepository sheets,
-            SettingsRepository settings, ClaimLog log) {
+            SettingsRepository settings, ClaimLog log, WatchRepository watches) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         Set<Long> selected = new HashSet<>();
@@ -65,6 +66,7 @@ public class SettleSelectedClaims {
                     } else {
                         ClaimAudit.record(audit, "CLAIM_SETTLED", now, user, people,
                                 "due=" + (now.settledDueCents() == null ? "n/a" : Claim.money(now.settledDueCents())));
+                        WatcherNotices.notify(audit, watches, people, now, user);
                     }
                     rollup.record(sheet, user, before);
                     settled++;
