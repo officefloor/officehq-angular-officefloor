@@ -32,13 +32,14 @@ import { VoidReasons } from '../../core/void-reasons';
       <table>
         <caption>By period</caption>
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
+          <tr><th scope="col">Period</th><th scope="col">Due total</th><th scope="col">Change</th></tr>
         </thead>
         <tbody>
           @for (p of byPeriod(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
             </tr>
           }
         </tbody>
@@ -99,12 +100,21 @@ export class SummaryPanel {
     });
   });
 
-  /** Per period (by from-date): its due-total as its row shows it — fixed once closed, else live. */
+  /**
+   * Per period (by from-date): its due-total as its row shows it — fixed once closed, else live — and its change
+   * from the period before it (blank for the earliest).
+   */
   protected readonly byPeriod = computed(() => {
     const dues = this.figures.periodDues();
-    return this.periods
-      .sorted()
-      .map((p) => ({ name: p.name, due: p.closed ? p.closedTotal : money(dues.get(p.id) ?? 0) }));
+    const rows = this.periods.sorted().map((p) => {
+      const cents = p.closed ? Math.round(parseFloat(p.closedTotal) * 100) : (dues.get(p.id) ?? 0);
+      return { name: p.name, cents, due: p.closed ? p.closedTotal : money(cents) };
+    });
+    return rows.map((r, i) => ({
+      name: r.name,
+      due: r.due,
+      change: i === 0 ? '' : money(r.cents - rows[i - 1].cents),
+    }));
   });
 
   /** Per reason on the sheet's list of void reasons: how many VOID claims were voided with it. */
