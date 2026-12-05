@@ -1,0 +1,23 @@
+# Import lines of name,grade,terms,contact: every line is checked first with the person form's rules; when any
+# fails, nothing is added (refused). Otherwise each person is added in order, as the person form adds one.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.person.ValidatePeopleImport
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: check
+check:
+  class: net.officefloor.hq.app.person.CheckPeopleImport
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddImportedPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPeopleImport
+  govern: [ transaction ]

@@ -11,11 +11,12 @@ import { Pools } from '../../core/pools';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+import { ImportPeopleBox } from '../import-people/import-people-box';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
-  imports: [PersonClaims, QuickAddBar, PasteClaimsBox],
+  imports: [PersonClaims, QuickAddBar, PasteClaimsBox, ImportPeopleBox],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -105,6 +106,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
       }
       <app-quick-add-bar />
       <app-paste-claims-box />
+      <app-import-people-box />
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>

@@ -13,6 +13,11 @@ public class ValidatePerson {
 
     public void validate(@RequestBody PersonRequest request, Out<PersonRequest> body)
             throws InvalidPersonException {
+        body.set(normalize(request));
+    }
+
+    /** Checks a person with the form's rules; gives it back trimmed (terms as a plain number, contact lower-cased). */
+    static PersonRequest normalize(PersonRequest request) throws InvalidPersonException {
         String name = request == null || request.name() == null ? "" : request.name().trim();
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (name.isEmpty()) {
@@ -37,6 +42,6 @@ public class ValidatePerson {
             terms = String.valueOf(Integer.parseInt(terms));
         }
         String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
-        body.set(new PersonRequest(name, grade, request.version(), from, terms, contact));
+        return new PersonRequest(name, grade, request.version(), from, terms, contact);
     }
 }
