@@ -37,7 +37,7 @@ public class CheckPeopleImport {
             Person existing;
             try {
                 person = ValidatePerson.normalize(new PersonRequest(f[0], f[1], null, "",
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null));
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null, ""));
                 existing = repository.findByName(sheet.id(), person.name());
                 if (existing == null) {
                     DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);

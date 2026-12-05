@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Reads the person from the body; refuses an empty name, a grade other than A, B or C, or a grade
- * from-date that is not a date (yyyy-mm-dd).
+ * from-date or terms from-date that is not a date (yyyy-mm-dd).
  */
 public class ValidatePerson {
     static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -34,6 +34,14 @@ public class ValidatePerson {
                 throw new InvalidPersonException("The grade's from-date must be a date (yyyy-mm-dd).");
             }
         }
+        String termsFrom = request.termsFrom() == null ? "" : request.termsFrom().trim();
+        if (!termsFrom.isEmpty()) {
+            try {
+                termsFrom = java.time.LocalDate.parse(termsFrom).toString();
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidPersonException("The terms' from-date must be a date (yyyy-mm-dd).");
+            }
+        }
         String terms = request.terms() == null ? "" : request.terms().trim();
         if (!terms.isEmpty()) {
             if (!terms.matches("\\d{1,6}")) {
@@ -51,6 +59,6 @@ public class ValidatePerson {
             }
             tags = stored == null ? "" : stored;
         }
-        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags);
+        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags, termsFrom);
     }
 }

@@ -99,6 +99,16 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
           (input)="terms.set(value($event)); error.set('')"
         />
         <span id="person-terms-hint">Blank: none of their own</span>
+        <label for="person-terms-from">Terms from</label>
+        <input
+          id="person-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          aria-describedby="person-terms-from-hint"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(value($event)); error.set('')"
+        />
+        <span id="person-terms-from-hint">Blank: from the beginning of time</span>
         <label for="person-contact">Contact</label>
         <input
           id="person-contact"
@@ -629,6 +639,8 @@ export class PeoplePanel {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days; blank means none of their own. */
   protected readonly terms = signal('');
+  /** The date the terms are in force from; blank means from the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The person's contact; blank means none. */
   protected readonly contact = signal('');
   /** The person's tags, comma separated; blank means none. */
@@ -1486,6 +1498,7 @@ export class PeoplePanel {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
+    this.termsFrom.set('');
     this.contact.set(p.contact ?? '');
     this.tags.set(this.shownPersonTags(p));
     this.error.set('');
@@ -1497,6 +1510,7 @@ export class PeoplePanel {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.tags.set('');
     this.error.set('');
@@ -1513,8 +1527,8 @@ export class PeoplePanel {
       return;
     }
     const fields = this.editing()
-      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() }
-      : { name: this.name(), grade: this.grade(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() };
+      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), termsFrom: this.termsFrom().trim(), contact: this.contact().trim(), tags: this.tags() }
+      : { name: this.name(), grade: this.grade(), terms: this.terms().trim(), termsFrom: this.termsFrom().trim(), contact: this.contact().trim(), tags: this.tags() };
     const user = this.session.user() ?? '';
     const id = this.editing();
     this.busy.set(true);

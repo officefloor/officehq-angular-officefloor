@@ -82,6 +82,8 @@ public class SheetCloneRepository {
         for (Map.Entry<Long, Long> p : people.entrySet()) {
             jdbc.update("INSERT INTO person_grade (person_id, from_date, grade)"
                     + " SELECT ?, from_date, grade FROM person_grade WHERE person_id = ?", p.getValue(), p.getKey());
+            jdbc.update("INSERT INTO person_terms (person_id, from_date, days)"
+                    + " SELECT ?, from_date, days FROM person_terms WHERE person_id = ?", p.getValue(), p.getKey());
         }
         for (Long id : ids("SELECT h.id FROM person_hold h JOIN person p ON p.id = h.person_id"
                 + " WHERE p.sheet_id = ? ORDER BY h.id", from)) {

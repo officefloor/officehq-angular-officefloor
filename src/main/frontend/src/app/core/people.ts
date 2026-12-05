@@ -38,7 +38,7 @@ export interface Person {
   patrons: string[];
   /** Whether the signed-in user watches the person. */
   watched: boolean;
-  /** The person's own terms in days; "" when they have none. */
+  /** The person's own terms in days in force on the sheet's today; "" when they have none. */
   terms: string;
   /** The person's contact, trimmed and lower-cased; "" when they have none. */
   contact: string;
@@ -71,6 +71,8 @@ export interface PersonFields {
   gradeFrom?: string;
   /** The person's own terms in days ("" = none of their own). */
   terms?: string;
+  /** The date the terms are in force from (yyyy-mm-dd; "" = from the beginning of time). */
+  termsFrom?: string;
   /** The person's contact ("" = none); stored trimmed and lower-cased. */
   contact?: string;
   /** The person's tags, comma separated: each trimmed and lower-cased, repeats dropped ("" = none). */

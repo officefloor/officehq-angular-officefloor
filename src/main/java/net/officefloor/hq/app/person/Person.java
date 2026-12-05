@@ -14,17 +14,19 @@ import java.util.List;
  * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
  * (each from its from-date to the day they were unretired), in the order they ended, and their tags (lower-cased,
  * sorted, comma separated without spaces; null for none), and their snapshot lines ("<day left> <due-total>"), oldest first, and their statement lines still standing
- * ("<statement date> <due-total>", "n/a" when none), oldest first (null in history taken before they were kept).
+ * ("<statement date> <due-total>", "n/a" when none), oldest first (null in history taken before they were kept);
+ * {@code terms} are their own terms in force on the sheet's today (null: none), out of {@code baseTerms} (from the
+ * beginning of time) and their {@code datedTerms}, oldest first.
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases,
         String originSheetId, List<Hold> pastRetirements, String tags, List<String> snapshots,
-        List<String> statementLines) implements java.io.Serializable {
+        List<String> statementLines, Integer baseTerms, List<TermsFrom> datedTerms) implements java.io.Serializable {
 
     /** A person who has had no statement and is not retired. */
     public Person(long id, String sheetId, String name, String grade, long version) {
-        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null, List.of(), List.of());
+        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null, List.of(), List.of(), null, List.of());
     }
 
     /**
@@ -37,7 +39,8 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         List<String> kept = snapshots.stream().filter(s -> s.substring(0, Math.min(10, s.length())).compareTo(day) < 0).toList();
         if (kept.size() == snapshots.size()) return this;
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotalCents, statementDate, retiredFrom,
-                holds, patronIds, grades, terms, contact, aliases, originSheetId, pastRetirements, tags, kept, statementLines);
+                holds, patronIds, grades, terms, contact, aliases, originSheetId, pastRetirements, tags, kept, statementLines,
+                baseTerms, datedTerms);
     }
 
     /** The grade in force on a date: the one with the latest from-date on or before it. */
@@ -60,7 +63,18 @@ public record Person(long id, String sheetId, String name, String grade, long ve
      * in force then, else the sheet's then.
      */
     public int termsOn(net.officefloor.hq.app.setting.SettingsRepository settings, LocalDate date) {
-        return terms != null ? terms : settings.termsFor(sheetId, gradeOn(date), date);
+        Integer own = ownTermsOn(date);
+        return own != null ? own : settings.termsFor(sheetId, gradeOn(date), date);
+    }
+
+    /**
+     * Their own terms in force on a date (null: none): the dated ones with the latest from-date on or before it,
+     * else those from the beginning of time.
+     */
+    public Integer ownTermsOn(LocalDate date) {
+        if (datedTerms == null && baseTerms == null) return terms;   // kept before dated terms were
+        TermsFrom dated = TermsFrom.inForce(datedTerms, date);
+        return dated != null ? dated.days() : baseTerms;
     }
 
     /** The grace days for a claim of theirs dated {@code date}: those of their grade in force then, in force then (0 for none). */

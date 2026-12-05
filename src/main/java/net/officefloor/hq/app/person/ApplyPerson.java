@@ -7,7 +7,9 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Stores the person's new name, and records the form's grade from its from-date (blank: the sheet's
  * today), keeping the grades already recorded — except that a grade left as the row showed it (the one
- * in force on the sheet's today) with a blank from-date records nothing. Refuses a name another person
+ * in force on the sheet's today) with a blank from-date records nothing. Likewise records the form's terms from
+ * their from-date, keeping (or, for the same from-date, replacing) the ones already recorded; with a blank from-date
+ * terms other than those in force on the sheet's today are recorded (blank: cleared) from the beginning of time. Refuses a name another person
  * on the sheet, or anyone on a sheet of its tree, already uses (and any edit while one of their aliases clashes there), and refuses the edit when the person has been saved since the version the
  * form loaded; the person as it now is goes to the next step.
  */
@@ -37,7 +39,10 @@ public class ApplyPerson {
         if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
             repository.setGrade(person.id(), request.grade(), blankFrom ? today : LocalDate.parse(request.gradeFrom()));
         }
-        if (!java.util.Objects.equals(request.termsDays(), person.terms())) {
+        LocalDate termsFrom = request.termsFromDate();
+        if (termsFrom != null) {
+            repository.setTerms(person.id(), request.termsDays(), termsFrom);
+        } else if (!java.util.Objects.equals(request.termsDays(), person.terms())) {
             repository.setTerms(person.id(), request.termsDays());
         }
         if (contactGiven && !java.util.Objects.equals(request.contactValue(), person.contact())) {

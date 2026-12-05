@@ -30,6 +30,8 @@ public class PersonRepository {
                     + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
                     + " (SELECT LISTAGG(CAST(st.statement_date AS VARCHAR) || ' ' || COALESCE(CAST(st.total_cents AS VARCHAR), 'n/a'), ',')"
                     + " WITHIN GROUP (ORDER BY st.statement_date, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
+                    + " (SELECT LISTAGG(CAST(pt.from_date AS VARCHAR) || ':' || COALESCE(CAST(pt.days AS VARCHAR), ''), ',')"
+                    + " WITHIN GROUP (ORDER BY pt.from_date) FROM person_terms pt WHERE pt.person_id = person.id) AS terms_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -44,13 +46,32 @@ public class PersonRepository {
         java.sql.Date today = rs.getDate("sheet_today");
         List<GradeFrom> grades = grades(rs.getString("grade_history"), rs.getString("grade"));
         String inForce = today == null ? null : GradeFrom.inForce(grades, today.toLocalDate());
+        Integer baseTerms = rs.getObject("terms", Integer.class);
+        List<TermsFrom> datedTerms = datedTerms(rs.getString("terms_list"));
+        TermsFrom termsNow = today == null ? null : TermsFrom.inForce(datedTerms, today.toLocalDate());
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
-                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
+                termsNow == null ? baseTerms : termsNow.days(), rs.getString("contact"), aliases(rs.getString("alias_list")),
                 rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"),
-                snapshots(rs.getString("snapshot_list")), snapshots(rs.getString("statement_list")));
+                snapshots(rs.getString("snapshot_list")), snapshots(rs.getString("statement_list")),
+                baseTerms, datedTerms);
+    }
+
+    /** The person's dated own terms from "from:days" pairs (blank days: none of their own), oldest first. */
+    private static List<TermsFrom> datedTerms(String joined) {
+        if (joined == null || joined.isBlank()) return List.of();
+        return java.util.Arrays.stream(joined.split(","))
+                .map(String::trim)
+                .map(pair -> {
+                    int at = pair.indexOf(':');
+                    String days = pair.substring(at + 1);
+                    return new TermsFrom(days.isEmpty() ? null : Integer.valueOf(days),
+                            java.time.LocalDate.parse(pair.substring(0, at)));
+                })
+                .sorted(java.util.Comparator.comparing(TermsFrom::from))
+                .toList();
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -284,7 +305,14 @@ public class PersonRepository {
         }
     }
 
-    /** Sets the person's own terms in days (null: none). */
+    /** Records the person's own terms in days (null: none of their own) from a from-date, replacing one already recorded from that date. */
+    public void setTerms(long id, Integer terms, java.time.LocalDate from) {
+        jdbc.update("DELETE FROM person_terms WHERE person_id = ? AND from_date = ?", id, java.sql.Date.valueOf(from));
+        jdbc.update("INSERT INTO person_terms (person_id, from_date, days) VALUES (?, ?, ?)",
+                id, java.sql.Date.valueOf(from), terms);
+    }
+
+    /** Sets the person's own terms in days (null: none) from the beginning of time, before any dated ones. */
     public void setTerms(long id, Integer terms) {
         jdbc.update("UPDATE person SET terms = ? WHERE id = ?", terms, id);
     }
@@ -408,6 +436,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_snapshot WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_terms WHERE person_id = ?", f);
         jdbc.update("UPDATE plan SET person_id = ? WHERE person_id = ?", t, f);
         jdbc.update("DELETE FROM person WHERE id = ?", f);
         jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", t, from.sheetId(), from.name());
@@ -485,6 +514,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_snapshot WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_terms WHERE person_id = ?", f);
         jdbc.update("DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", f);
         jdbc.update("DELETE FROM plan WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person WHERE id = ?", f);
