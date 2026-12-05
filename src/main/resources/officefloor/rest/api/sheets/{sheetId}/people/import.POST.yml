@@ -1,5 +1,6 @@
 # Import lines of name,grade,terms,contact: every line is checked first with the person form's rules; when any
-# fails, nothing is added (refused). Otherwise each person is added in order, as the person form adds one.
+# fails, nothing is imported (refused). Otherwise each line is taken in order: one naming a person on the sheet (by
+# name or alias) updates them as the person form edits one; any other adds a person, as the person form adds one.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate

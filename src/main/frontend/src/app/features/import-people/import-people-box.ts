@@ -4,7 +4,7 @@ import { People } from '../../core/people';
 import { Session } from '../../core/session';
 
 // The import box: lines of name,grade,terms,contact (the last two may be absent or blank) each add a person, as
-// the person form would. Every line is checked first; if any fails, no one is added and the box shows why.
+// the person form would — or, when the name matches a person on the sheet (by name or alias), update them. Every line is checked first; if any fails, no one is added and the box shows why.
 @Component({
   selector: 'app-import-people-box',
   template: `
@@ -20,7 +20,8 @@ import { Session } from '../../core/session';
       <button type="submit" data-testid="import-submit" [attr.aria-busy]="busy()">Import people</button>
       <span aria-live="polite">
         @if (added() !== null) {
-          added <strong data-testid="import-added">{{ added() }}</strong>
+          added <strong data-testid="import-added">{{ added() }}</strong>,
+          updated <strong data-testid="import-updated">{{ updated() }}</strong>
         }
       </span>
     </form>
@@ -35,6 +36,8 @@ export class ImportPeopleBox {
   protected readonly text = signal('');
   /** How many the last import added; null while an import runs or before any. */
   protected readonly added = signal<number | null>(null);
+  /** How many the last import updated (shown with how many it added). */
+  protected readonly updated = signal(0);
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -56,7 +59,9 @@ export class ImportPeopleBox {
     }
     this.busy.set(true);
     try {
-      this.added.set(await this.people.importPeople(sheet.id, this.session.user() ?? '', this.text()));
+      const result = await this.people.importPeople(sheet.id, this.session.user() ?? '', this.text());
+      this.updated.set(result.updated);
+      this.added.set(result.added);
       this.text.set('');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';

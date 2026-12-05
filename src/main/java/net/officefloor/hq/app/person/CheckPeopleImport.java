@@ -12,14 +12,16 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Checks every imported line (name,grade,terms,contact; blank lines are skipped) with exactly the person form's
- * rules: a name, a grade A, B or C, terms a whole number of days, a name not used as a name or alias on the sheet or
- * its tree, and a contact not used on the sheet; a name or contact given twice in the import is refused too.
+ * rules: a name, a grade A, B or C, terms a whole number of days, and a contact not used by anyone else on the sheet.
+ * A line whose name matches a person on the sheet (by name or alias, as names are compared) updates that person;
+ * any other line adds one, so its name must not be used as a name or alias on the sheet's tree. A name (or person)
+ * or contact given twice in the import is refused too.
  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked people.
  */
 public class CheckPeopleImport {
     public void check(@Val PeopleImportRequest request, @Val Sheet sheet, PersonRepository repository,
             SheetRepository sheets, Out<ImportedPeople> checked) throws InvalidPersonException {
-        List<PersonRequest> people = new ArrayList<>();
+        List<ImportedPeople.Line> people = new ArrayList<>();
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
         String[] raw = request.text().split("\\r?\\n", -1);
@@ -32,23 +34,32 @@ public class CheckPeopleImport {
                 throw new InvalidPersonException(at + "give name,grade,terms,contact.");
             }
             PersonRequest person;
+            Person existing;
             try {
                 person = ValidatePerson.normalize(new PersonRequest(f[0], f[1], null, "",
                         f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""));
-                DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);
-                DuplicatePersonNameCheck.checkTree(repository, sheets, sheet.id(), person.name(), null);
-                DuplicatePersonNameCheck.checkContact(repository, sheet.id(), person.contactValue(), null);
+                existing = repository.findByName(sheet.id(), person.name());
+                if (existing == null) {
+                    DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);
+                    DuplicatePersonNameCheck.checkTree(repository, sheets, sheet.id(), person.name(), null);
+                }
+                DuplicatePersonNameCheck.checkContact(repository, sheet.id(), person.contactValue(),
+                        existing == null ? null : existing.id());
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException(at + e.getMessage());
             }
-            if (!names.add(person.name().toLowerCase(Locale.ROOT))) {
+            boolean fresh = names.add(person.name().toLowerCase(Locale.ROOT));
+            if (existing != null) {
+                fresh = names.add("#" + existing.id()) && fresh;
+            }
+            if (!fresh) {
                 throw new InvalidPersonException(at + "the name \"" + person.name() + "\" is given twice in this import.");
             }
             String contact = person.contactValue();
             if (contact != null && !contacts.add(contact)) {
                 throw new InvalidPersonException(at + "the contact \"" + contact + "\" is given twice in this import.");
             }
-            people.add(person);
+            people.add(new ImportedPeople.Line(existing, person));
         }
         if (people.isEmpty()) {
             throw new InvalidPersonException("Paste at least one line of name,grade,terms,contact.");

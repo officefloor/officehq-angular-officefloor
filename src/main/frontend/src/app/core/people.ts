@@ -133,18 +133,23 @@ export class People {
 
   /**
    * Imports lines of name,grade,terms,contact: a person per line, in order, all or none; rejects (and changes
-   * nothing) when any line is refused. Shows the people as they now are and gives back how many were added.
+   * nothing) when any line is refused. A line naming a person on the sheet (by name or alias) updates them.
+   * Shows the people as they now are and gives back how many were added and how many updated.
    */
-  async importPeople(sheetId: string, user: string, text: string): Promise<number> {
+  async importPeople(
+    sheetId: string,
+    user: string,
+    text: string,
+  ): Promise<{ added: number; updated: number }> {
     const result = await firstValueFrom(
-      this.http.post<{ added: number }>(
+      this.http.post<{ added: number; updated: number }>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/import`,
         { text },
         { headers: headers(user) },
       ),
     );
     this.list.set(await this.fetch(sheetId, user));
-    return result.added;
+    return { added: result.added, updated: result.updated ?? 0 };
   }
 
   /** Adds a person; rejects (and changes nothing) when the store refuses it. */
