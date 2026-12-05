@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds count in none), and audits what a change moved: one ROLLUP line per
- * person whose claimed or due-total changed (people in the order they were added; a new person counts as
- * changed), then a TOTALS line when the sheet's claimed-total or due-total changed.
+ * person whose claimed, due-total or overdue-total changed (people in the order they were added; a new person
+ * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
  */
 @Service
 public class Rollup {
@@ -56,9 +56,11 @@ public class Rollup {
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
         long dueTotal = 0;
+        long overdueTotal = 0;
         for (Person p : people.list(sheetId)) {
             long claimed = 0;
             long due = 0;
+            long overdue = 0;
             boolean kept = false;
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !p.countsLive(c)) continue;
@@ -69,14 +71,16 @@ public class Rollup {
                 Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
+                if (c.overdue(today)) overdue += figure == null ? 0 : figure;
             }
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
-            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue));
+            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue));
             claimedTotal += claimed;
             dueTotal += personDue == null ? 0 : personDue;
+            overdueTotal += overdue;
         }
-        return new Figures(byPerson, claimedTotal, dueTotal);
+        return new Figures(byPerson, claimedTotal, dueTotal, overdueTotal);
     }
 
     /**
@@ -119,11 +123,14 @@ public class Rollup {
             moved = true;
             audit.record(AuditLine.of("ROLLUP", sheetId, user, "person=" + now.name(),
                     "claimed=" + Claim.money(now.claimed()),
-                    "due-total=" + (now.due() == null ? "n/a" : Claim.money(now.due()))));
+                    "due-total=" + (now.due() == null ? "n/a" : Claim.money(now.due())),
+                    "overdue-total=" + Claim.money(now.overdue())));
         }
-        if (moved && (after.claimedTotal() != before.claimedTotal() || after.dueTotal() != before.dueTotal())) {
+        if (moved && (after.claimedTotal() != before.claimedTotal() || after.dueTotal() != before.dueTotal()
+                || after.overdueTotal() != before.overdueTotal())) {
             audit.record(AuditLine.of("TOTALS", sheetId, user, "claimed-total=" + Claim.money(after.claimedTotal()),
-                    "due-total=" + Claim.money(after.dueTotal())));
+                    "due-total=" + Claim.money(after.dueTotal()),
+                    "overdue-total=" + Claim.money(after.overdueTotal())));
         }
     }
 }
