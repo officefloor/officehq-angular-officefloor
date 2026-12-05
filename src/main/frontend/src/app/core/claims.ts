@@ -271,6 +271,22 @@ export class Claims {
     return made.person;
   }
 
+  /**
+   * Pastes lines of name,amount,date,note: a DRAFT claim per line for the named person, all or none; rejects
+   * (and changes nothing) when any line is refused. Shows the claims and gives back how many were added.
+   */
+  async paste(sheetId: string, user: string, text: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ added: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/paste`,
+        { text },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+    return result.added;
+  }
+
   /** Saves a claim's amount, date, note and the number it corrects; rejects (and changes nothing) when refused. */
   async edit(sheetId: string, user: string, id: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(

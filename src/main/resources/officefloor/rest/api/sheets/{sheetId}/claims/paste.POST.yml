@@ -1,0 +1,28 @@
+# Paste lines of name,amount,date,note: every line is checked first with the claim form's rules; when any
+# fails, nothing is added (refused). Otherwise a DRAFT claim is added per line, in order.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimPaste
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: check
+check:
+  class: net.officefloor.hq.app.claim.CheckClaimPaste
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.claim.AddPastedClaims
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.claim.RecordClaimPasteRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimPaste
+  govern: [ transaction ]

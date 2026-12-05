@@ -9,11 +9,12 @@ import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
+import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
-  imports: [PersonClaims, QuickAddBar],
+  imports: [PersonClaims, QuickAddBar, PasteClaimsBox],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -65,6 +66,7 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
         <p role="alert" data-testid="person-form-error">{{ error() }}</p>
       }
       <app-quick-add-bar />
+      <app-paste-claims-box />
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
