@@ -1,0 +1,64 @@
+{
+  "checkpoint": 198,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp198_duplicate-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0daa4f0b48a7233d1ae5cdd607e3b74666419d35",
+  "reset_sha": "",
+  "preagent_sha": "221146bcbb6c021140ea94eb6c9d9d5bc1707b04",
+  "prev_sha": "221146bcbb6c021140ea94eb6c9d9d5bc1707b04",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.43164519999999995,
+    "input_tokens": 24,
+    "output_tokens": 3522,
+    "cache_read_tokens": 380706,
+    "cache_creation_tokens": 35621,
+    "num_turns": 13,
+    "duration_ms": 250292,
+    "duration_api_ms": 39028,
+    "model": "claude-opus-5-5",
+    "session_id": "a9b48647-e3c3-40c8-bae4-46d6cac03a22",
+    "stop_reason": "success",
+    "result_text": "The screen now has a duplicate-claims list, and all 4 tests in `bin/e2e` pass.\n\n**How it works:** a new \"Duplicate claims\" section sits just below the people list. Pressing **Show duplicate claims** (`dups-show`) lists one `dup-line` per person, date and amount that has two or more claims, as `<name> <date> <amount> x<count>`. VOID and DELETED claims are left out. People come in the order they were added, then lines go by date, then by amount as a number, so 9.00 comes before 10.00. The list is worked out from data the screen already holds and updates live, including after a merge or a sheet re-load.\n\n**Changes:**\n- New file `src/main/frontend/src/app/features/dup-claims/dup-claims-box.ts`.\n- `src/main/frontend/src/app/features/home/home.ts` now includes the new section.\n- Nothing changed on the server or in the stored data, because it only reads claims that are already loaded. It writes no audit records, which matches what the test expects.\n\n**Choices you may want to revisit:**\n- **Order:** \"list order\" is the order people were added. It ignores the sort the user picks for the people list.\n- **Retired people:** their claims are included even when \"show retired\" is off.\n- **Name:** each line shows the plain name, not the \"name (grade)\" form used in the people list.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.43164519999999995,
+        "num_turns": 13,
+        "duration_ms": 250292,
+        "duration_api_ms": 39028,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp198.agent.jsonl",
+  "agent_diff_file": "cp198.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
