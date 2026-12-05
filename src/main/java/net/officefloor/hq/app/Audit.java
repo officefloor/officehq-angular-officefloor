@@ -149,6 +149,36 @@ public class Audit {
         return out;
     }
 
+    /**
+     * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the lines carrying
+     * number=<the number>; without one, the lines naming its person, amount and date together (person=<name>
+     * amount=<amount> date=<date>) that carry no number.
+     */
+    public synchronized List<String> claimLines(String sheetId, String number, String person, String amount,
+            String date) {
+        List<String> out = new ArrayList<>();
+        for (String line : lines(sheetId, null)) {
+            if (number != null && !number.isBlank()) {
+                if (hasField(line, " number=" + number.trim())) out.add(line);
+            } else if (hasField(line, " person=" + person + " amount=" + amount + " date=" + date)
+                    && !line.contains(" number=")) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    /** Whether the line holds the text as whole fields: followed by a space or the end of the line. */
+    private static boolean hasField(String line, String text) {
+        int at = line.indexOf(text);
+        while (at >= 0) {
+            int end = at + text.length();
+            if (end == line.length() || line.charAt(end) == ' ') return true;
+            at = line.indexOf(text, at + 1);
+        }
+        return false;
+    }
+
     /** Whether a line carries name=<who> or person=<who> (who already trimmed and lower-cased). */
     private static boolean about(String line, String who) {
         String lower = line.toLowerCase(Locale.ROOT);

@@ -8,6 +8,7 @@ import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { VoidReasons } from '../../core/void-reasons';
 import { Templates } from '../../core/templates';
+import { AuditLog } from '../../core/audit-log';
 
 // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
 @Component({
@@ -230,6 +231,18 @@ import { Templates } from '../../core/templates';
               <li data-testid="claim-comments-line">{{ line }}</li>
             }
           </ol>
+          <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
+            [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
+          @if (timeline()[c.id]; as lines) {
+            <ol data-testid="claim-timeline-lines" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
+              @for (line of lines; track $index) {
+                <li data-testid="claim-timeline-line">{{ line }}</li>
+              }
+            </ol>
+          }
+          @if (timelineError()[c.id]) {
+            <p role="alert" data-testid="claim-timeline-error">{{ timelineError()[c.id] }}</p>
+          }
           <ol data-testid="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
             @for (line of c.lines ?? []; track $index) {
               <li data-testid="claim-lines-line">{{ line }}</li>
@@ -307,6 +320,33 @@ export class PersonClaims {
   protected readonly busy = signal(false);
   /** The refusal shown on a claim's row, by claim id. */
   protected readonly rowError = signal<Record<string, string>>({});
+  private readonly auditLog = inject(AuditLog);
+  /** Each claim's timeline as last shown (by claim id). */
+  protected readonly timeline = signal<Record<string, string[]>>({});
+  protected readonly timelineError = signal<Record<string, string>>({});
+  /** Counts timeline presses per claim, so only the latest press's answer is shown. */
+  private readonly timelineSeq: Record<string, number> = {};
+
+  /** Shows the claim's timeline afresh: the old lines are gone while it is read. */
+  protected async showTimeline(c: Claim): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const mine = (this.timelineSeq[c.id] = (this.timelineSeq[c.id] ?? 0) + 1);
+    this.timeline.update((t) => {
+      const { [c.id]: _, ...rest } = t;
+      return rest;
+    });
+    this.timelineError.update((e) => ({ ...e, [c.id]: '' }));
+    try {
+      const lines = await this.auditLog.claimTimeline(sheet.id, this.session.user() ?? '', c.id);
+      if (mine === this.timelineSeq[c.id]) this.timeline.update((t) => ({ ...t, [c.id]: lines }));
+    } catch {
+      if (mine === this.timelineSeq[c.id]) {
+        this.timelineError.update((e) => ({ ...e, [c.id]: 'The timeline could not be read.' }));
+      }
+    }
+  }
+
   /** The date typed to defer a claim until, by claim id. */
   protected readonly deferDate = signal<Record<string, string>>({});
   /** The new date typed to re-date a claim to, by claim id. */

@@ -1,0 +1,9 @@
+# The claim's timeline: the audit lines about it, newest first, as the audit file holds them.
+# Lines carrying its number (number=<its number>); for a claim with no number, the lines naming its person, amount and date together.
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimTimeline
+  govern: [ readonly-transaction ]

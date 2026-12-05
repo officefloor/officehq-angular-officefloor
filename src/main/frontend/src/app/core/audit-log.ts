@@ -18,4 +18,14 @@ export class AuditLog {
       }),
     );
   }
+
+  /** A claim's timeline: the audit lines about it, newest first. */
+  claimTimeline(sheetId: string, user: string, claimId: string): Promise<string[]> {
+    return firstValueFrom(
+      this.http.get<string[]>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(claimId)}/timeline`,
+        { headers: new HttpHeaders({ 'X-User': user }) },
+      ),
+    );
+  }
 }
