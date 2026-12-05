@@ -1,4 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
+import { Crews } from './crews';
 import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
 import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
@@ -24,6 +25,7 @@ export class Figures {
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
+  private readonly crews = inject(Crews);
 
   /**
    * Whether a claim's live figures round half up: by the rounding mode in force on its date when there is one,
@@ -188,6 +190,30 @@ export class Figures {
    * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
    * At most the sheet's cap, when it has one (an n/a due-total is not capped).
    */
+  /** Each crew's due-total in cents, by crew name: the lead's and the members' due-totals added up, n/a skipped. */
+  readonly crewDues = computed(() => {
+    const byId = new Map(this.people.list().map((p) => [p.id, p]));
+    const dues = new Map<string, number>();
+    for (const crew of this.crews.list()) {
+      let sum = 0;
+      for (const who of [crew.lead, ...crew.members]) {
+        const p = byId.get(who.personId);
+        const d = p ? this.personDue(p) : null;
+        if (d !== null) sum += d;
+      }
+      dues.set(crew.name, sum);
+    }
+    return dues;
+  });
+
+  /** The due-totals (in cents) of the crews a person leads, added up; null when they lead none. */
+  crewLeadDue(p: Person): number | null {
+    const led = this.crews.list().filter((c) => c.lead.personId === p.id);
+    if (!led.length) return null;
+    const dues = this.crewDues();
+    return led.reduce((s, c) => s + (dues.get(c.name) ?? 0), 0);
+  }
+
   personDue(p: Person): number | null {
     const sum = this.personSum(p);
     const cap = this.settings.capCents();

@@ -83,16 +83,8 @@ export class CrewsPanel {
 
   /** Each crew with its due-total: the lead's and the members' due-totals added up, n/a skipped. */
   protected readonly rows = computed(() => {
-    const byId = new Map(this.people.list().map((p) => [p.id, p]));
-    return this.crews.list().map((crew) => {
-      let sum = 0;
-      for (const who of [crew.lead, ...crew.members]) {
-        const p = byId.get(who.personId);
-        const d = p ? this.figures.personDue(p) : null;
-        if (d !== null) sum += d;
-      }
-      return { crew, due: money(sum) };
-    });
+    const dues = this.figures.crewDues();
+    return this.crews.list().map((crew) => ({ crew, due: money(dues.get(crew.name) ?? 0) }));
   });
 
   protected value(e: Event): string {

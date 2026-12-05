@@ -8,7 +8,8 @@ import { Session } from '../../core/session';
 // The header shown at all times: the people on the sheet (retired included), the claims per status
 // as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
 // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
-// overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared).
+// overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
+// due-totals of the crews that person leads, added up, when they lead one.
 @Component({
   selector: 'app-header-bar',
   template: `
@@ -39,6 +40,10 @@ import { Session } from '../../core/session';
         <div>
           <dt>My overdue total</dt>
           <dd data-testid="my-overdue-total">{{ me() ? money(figures.overdueByPerson().get(me()!.id)?.total ?? 0) : '' }}</dd>
+        </div>
+        <div>
+          <dt>My crew due total</dt>
+          <dd data-testid="my-crew-due-total">{{ myCrewDue() }}</dd>
         </div>
       </dl>
       <dl class="counters" aria-label="Consolidated with descendant sheets">
@@ -76,6 +81,13 @@ export class HeaderBar {
     if (!user) return undefined;
     const same = (n: string) => n.trim().toLowerCase() === user;
     return this.people.list().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+  });
+
+  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+  protected readonly myCrewDue = computed(() => {
+    const me = this.me();
+    const due = me ? this.figures.crewLeadDue(me) : null;
+    return due === null ? '' : money(due);
   });
 
   protected shown(c: number | null): string {
