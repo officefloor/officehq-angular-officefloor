@@ -1,0 +1,64 @@
+{
+  "checkpoint": 187,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp187_cut-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "For every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nFor every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "891a0daa343f76464597ba781665d954f48defb1",
+  "reset_sha": "",
+  "preagent_sha": "d253c2abf65499a12cdf9fda261d30d7d579a1c9",
+  "prev_sha": "d253c2abf65499a12cdf9fda261d30d7d579a1c9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.973479,
+    "input_tokens": 40,
+    "output_tokens": 11233,
+    "cache_read_tokens": 1064495,
+    "cache_creation_tokens": 66970,
+    "num_turns": 21,
+    "duration_ms": 322475,
+    "duration_api_ms": 106765,
+    "model": "claude-opus-5-5",
+    "session_id": "f305e006-7165-4ac4-b3b5-020c6c67343a",
+    "stop_reason": "success",
+    "result_text": "The per-period cuts are in, and `bin/e2e` passes all 4 tests: the main \"cut history\" test and its three scenarios.\n\n**What you'll see:** each pool member's line now has a cut for every period whose to-date is on or before the sheet's today, with the `pool-cut-<period>` test id. Periods that haven't ended yet show nothing. The cut is blank when the member had no cut at that point, including when nothing had been changed on the sheet by that period's to-date.\n\n**How it works:**\n- **Server:** a new endpoint, `GET /api/sheets/{sheetId}/pool-history`, goes through each period. It reads the sheet's saved snapshot as of that period's to-date and returns the pools, the pot, who was retired and who was on hold that day. It is defined in `pool-history.GET.yml` and `RespondWithPoolHistory.java`. If the screen is being viewed as of a past date, it uses the periods as they stood then.\n- **Front end:** I moved the existing cut calculation in `pool-cuts.ts` into a standalone function, `cutsByPool`. The live cuts and the past cuts now use the same rules: memberships in force on the day, holds, retirement, pools nested inside other pools, and rounding. A new service in `pool-history.ts` runs it for each ended period, and `pools-panel.ts` shows the results.\n\n**One limit:** the history is fetched only when a sheet is loaded and when its today changes. So a past cut won't change on screen after another edit until the sheet is reloaded, even if that edit should affect it. The test always reloads before it checks.\n\nI left the \"Export pools (CSV)\" output unchanged; it still has only the current cut.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.973479,
+        "num_turns": 21,
+        "duration_ms": 322475,
+        "duration_api_ms": 106765,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp187.agent.jsonl",
+  "agent_diff_file": "cp187.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
