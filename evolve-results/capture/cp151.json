@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "04d29b8ed4587add4580ed21a5b6b261e877fc8c",
+  "reset_sha": "",
+  "preagent_sha": "cbf6d3c1e5634924cc6b6bf4631d0063216f2bdf",
+  "prev_sha": "cbf6d3c1e5634924cc6b6bf4631d0063216f2bdf",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.8424673999999999,
+    "input_tokens": 78,
+    "output_tokens": 18526,
+    "cache_read_tokens": 2934577,
+    "cache_creation_tokens": 110590,
+    "num_turns": 41,
+    "duration_ms": 652992,
+    "duration_api_ms": 180440,
+    "model": "claude-opus-5-5",
+    "session_id": "1028ab8e-e168-4bf3-ad13-ae4b5a3df08b",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode, and `bin/e2e` passes all 4 tests.\n\n**How it works**\n- **Storage:** no schema migration was needed. Rounding is a new dated key, `rounding`, in the existing `setting_value` table: 1 means half-up, 2 means half-even, and null means none. A blank value saves \"none\", and anything else is refused.\n- **Server:** there's a new endpoint, `PUT /api/sheets/{id}/settings/rounding`, set up the same way as the floor's. A refused value returns a 400 and writes nothing. A saved one logs `SETTING_CHANGED ... key=rounding value=<half-up|half-even|> [from=<date>]` and then the rollup. The settings response now includes `rounding` (the mode in force today), and its dated history shows the mode names.\n- **Rounding rule:** `Claim.roundsHalfUp` gained an overload that takes the mode in force on the claim's date. If there is one, it decides; if not, the old policy-date rule applies. Every place that rounds a live figure uses it: the rollup, period dues, statements (including as-of statements, via the saved history), and the due fixed on settle.\n- **Front end:** the settings panel has a rounding input, a from-date input, and a display of the mode currently in force. A bad value shows the settings error. All figures on screen go through one helper that applies the same rule as the server.\n\n**One judgement call:** the mode is looked up on the claim's own date, as the request says. For a correction, the policy-date fallback still uses the date of the claim it corrects. If corrections should also take the corrected claim's date for the rounding mode, it's a one-line change in `Claim.roundsHalfUp` and `Figures.halfUp`.\n\n**A fix outside the request:** \"scenario 1\" was failing even though it never sets a rounding mode. Viewing the sheet as of a date, such as 2026-03-20, showed a person's snapshot line for that same day (`2026-03-20 0.00`). That line is written when the sheet's today moves past the date, while the stored history still says the old date. I fixed this in the as-of people response: it now leaves out snapshot lines for days on or after the as-of date (`Person.withSnapshotsBefore`, used in `RespondWithPeople`).\n\nThe first `bin/e2e` run crashed with a JVM segfault during the build, not a code error. It passed on the rerun, and I deleted the crash dump files it left in the project folder.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.8424673999999999,
+        "num_turns": 41,
+        "duration_ms": 652992,
+        "duration_api_ms": 180440,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
