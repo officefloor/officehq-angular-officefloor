@@ -28,4 +28,13 @@ export class AuditLog {
       ),
     );
   }
+
+  /** The sheet's activity: "<user> <EVENT> <count>" lines, sorted by user then event. */
+  activity(sheetId: string, user: string): Promise<string[]> {
+    return firstValueFrom(
+      this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`, {
+        headers: new HttpHeaders({ 'X-User': user }),
+      }),
+    );
+  }
 }

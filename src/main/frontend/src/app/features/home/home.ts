@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { LOCALES, UserLocale } from '../../core/user-locale';
 import { AuditViewer } from '../audit/audit-viewer';
+import { ActivityPanel } from '../audit/activity-panel';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
@@ -22,7 +23,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, ClassicSummaryPanel, CrewsPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -122,6 +123,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
         <app-pools-panel />
         <app-crews-panel />
         <app-audit-viewer />
+        <app-activity-panel />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

@@ -1,0 +1,3 @@
+# The sheet's activity: one line "<user> <EVENT> <count>" per user and event in its audit lines, sorted by user then event.
+respond:
+  class: net.officefloor.hq.app.audit.RespondWithActivity

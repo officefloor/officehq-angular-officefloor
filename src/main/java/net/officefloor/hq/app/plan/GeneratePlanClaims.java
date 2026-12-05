@@ -21,13 +21,17 @@ import net.officefloor.plugin.variable.Val;
  * plan date (the start, then every N days; or for a monthly plan its day in every month from the start's month,
  * on the month's last day when the month is shorter, dates before the start left out) up to the end and the sheet's today that has none yet, dated that day
  * with an empty note, by the claim form's rules: a date the form refuses is skipped and tried again next time.
- * How many were made goes on.
+ * How many were made goes on. A viewer, or an archived sheet, makes nothing: 0, nothing written, as the bulk actions.
  */
 public class GeneratePlanClaims {
     public PlanGenerateResponse generate(@Val Sheet sheet, PlanRepository plans, PersonRepository people,
             ClaimRepository claims, SettingsRepository settings, HolidayRepository holidays, PeriodRepository periods,
-            ClaimLog log, Audit audit, HttpServletRequest request) {
+            ClaimLog log, Audit audit, HttpServletRequest request,
+            net.officefloor.hq.app.sheet.SheetRepository sheets) {
         String user = AuditLine.user(request);
+        if (settings.isViewer(sheet.id(), user) || sheets.isArchived(sheet.id())) {
+            return new PlanGenerateResponse(0);
+        }
         plans.lockSheet(sheet.id());
         LocalDate today = sheet.todayDate();
         int made = 0;

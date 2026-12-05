@@ -150,6 +150,22 @@ public class Audit {
     }
 
     /**
+     * The sheet's activity: for every user and every event in the sheet's audit lines, one line
+     * "<user> <EVENT> <count>", sorted by user then event. Reads the file; it keeps no record of its own.
+     */
+    public synchronized List<String> activity(String sheetId) {
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : lines(sheetId, null)) {
+            Matcher m = HEAD.matcher(line);
+            if (!m.find()) continue;
+            counts.computeIfAbsent(m.group(3), k -> new java.util.TreeMap<>()).merge(m.group(1), 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        return out;
+    }
+
+    /**
      * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the lines carrying
      * number=<the number>; without one, the lines naming its person, amount and date together (person=<name>
      * amount=<amount> date=<date>) that carry no number.

@@ -1,8 +1,6 @@
 # Make, for every plan on the sheet in the order they were added, a DRAFT claim for every plan date up to its end
 # and the sheet's today that has none yet, by the claim form's rules (a refused date is skipped and tried next time).
-viewer:
-  class: net.officefloor.hq.app.setting.ViewerGuard
-  next: sheet
+# A viewer, or an archived sheet, makes nothing: 0, nothing written, as the bulk actions.
 sheet:
   class: net.officefloor.hq.app.sheet.LoadSheet
   govern: [ transaction ]
