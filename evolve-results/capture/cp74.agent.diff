@@ -1,0 +1,781 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378d2..c9ff72065 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,14 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { asOfInterceptor } from './core/as-of';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (which sends the screen's as-of date, when set).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [
++    provideBrowserGlobalErrorListeners(),
++    provideRouter(routes),
++    provideHttpClient(withInterceptors([asOfInterceptor])),
++  ],
+ };
+diff --git a/src/main/frontend/src/app/core/as-of.ts b/src/main/frontend/src/app/core/as-of.ts
+new file mode 100644
+index 000000000..156407081
+--- /dev/null
++++ b/src/main/frontend/src/app/core/as-of.ts
+@@ -0,0 +1,18 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++
++/**
++ * The as-of date this user's screen is shown at (yyyy-mm-dd; "" for none). While it is set the screen reads the
++ * sheet as it stood at the end of that date, the date stands in for the sheet's today in every figure, and the
++ * store refuses every change the screen asks for. It belongs to this screen alone: nothing about it is stored.
++ */
++@Injectable({ providedIn: 'root' })
++export class AsOf {
++  readonly date = signal('');
++}
++
++/** Sends the screen's as-of date with every request, so the store answers as of it and refuses changes. */
++export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
++  const date = inject(AsOf).date();
++  return next(date ? req.clone({ setHeaders: { 'X-As-Of': date } }) : req);
++};
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d412a3b5d..c393ee29f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1,6 +1,7 @@
+ import { HttpClient, HttpHeaders } from '@angular/common/http';
+-import { Injectable, inject, signal } from '@angular/core';
++import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
++import { AsOf } from './as-of';
+ import { Claims } from './claims';
+ import { People } from './people';
+ import { Periods } from './periods';
+@@ -24,13 +25,30 @@ export class Session {
+   private readonly rates = inject(Rates);
+   private readonly periods = inject(Periods);
+   private readonly settings = inject(Settings);
++  private readonly asOf = inject(AsOf);
+ 
+   readonly user = signal<string | null>(null);
+-  readonly sheet = signal<Sheet | null>(null);
++  /** The active sheet as the store holds it, with its own today. */
++  private readonly stored = signal<Sheet | null>(null);
++  /**
++   * The active sheet as the screen shows it: while an as-of date is set, that date stands in for the sheet's
++   * today in every figure.
++   */
++  readonly sheet = computed<Sheet | null>(() => {
++    const sheet = this.stored();
++    const asOf = this.asOf.date();
++    return sheet && asOf ? { ...sheet, today: asOf } : sheet;
++  });
++  /** The sheet's own today, as the store holds it ("" with no sheet). */
++  readonly storedToday = computed(() => this.stored()?.today ?? '');
++  /** The as-of date the screen is shown at, once the sheet has been read as of it ("" for none). */
++  readonly asOfShown = signal('');
+ 
+   signIn(name: string): void {
+     this.user.set(name.trim());
+-    this.sheet.set(null);
++    this.stored.set(null);
++    this.asOf.date.set('');
++    this.asOfShown.set('');
+     this.people.list.set([]);
+     this.claims.list.set([]);
+     this.claims.today.set('');
+@@ -53,8 +71,9 @@ export class Session {
+       this.periods.fetch(sheet.id, this.user() ?? ''),
+       this.settings.fetch(sheet.id, this.user() ?? ''),
+     ]);
+-    this.sheet.set(sheet);
+-    this.claims.today.set(sheet.today);
++    this.stored.set(sheet);
++    this.claims.today.set(this.asOf.date() || sheet.today);
++    this.asOfShown.set(this.asOf.date());
+     this.people.list.set(people);
+     this.claims.list.set(claims);
+     this.claims.selected.set(new Set());
+@@ -77,8 +96,8 @@ export class Session {
+     );
+     // the settings shown are the ones in force on the sheet's today: re-read them for the new today
+     const settings = await this.settings.fetch(sheet.id, this.user() ?? '');
+-    this.sheet.set(sheet);
+-    this.claims.today.set(sheet.today);
++    this.stored.set(sheet);
++    this.claims.today.set(this.asOf.date() || sheet.today);
+     this.settings.current.set(settings);
+   }
+ 
+@@ -90,6 +109,35 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(current.id)}/archive`, null, { headers }),
+     );
+-    this.sheet.set(sheet);
++    this.stored.set(sheet);
+   }
++
++  /**
++   * Shows the active sheet as of a date (yyyy-mm-dd; "" clears it, showing the sheet as it is now): re-reads
++   * it as it stood at the end of that date. Rejects (and changes nothing) when the date is not a date.
++   */
++  async setAsOf(date: string): Promise<void> {
++    const value = date.trim();
++    if (value && !isDate(value)) throw new Error('The as-of date must be a date (yyyy-mm-dd).');
++    const was = this.asOf.date();
++    this.asOf.date.set(value);
++    const current = this.stored();
++    if (!current) {
++      this.asOfShown.set(value);
++      return;
++    }
++    try {
++      await this.loadSheet(current.id);
++    } catch (err) {
++      this.asOf.date.set(was);
++      throw err;
++    }
++  }
++}
++
++/** Whether the text is a real date written yyyy-mm-dd. */
++function isDate(text: string): boolean {
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
++  const d = new Date(text + 'T00:00:00Z');
++  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+ }
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 31f22fe8c..39dc7f0fb 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -31,7 +31,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+       }
+       @if (session.sheet(); as sheet) {
+         <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
+-        <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
++        <p>Today <strong data-testid="sheet-today">{{ session.storedToday() }}</strong></p>
+         <form (submit)="saveToday($event)">
+           <label for="sheet-today">Change today</label>
+           <input
+@@ -47,6 +47,24 @@ import { SummaryPanel } from '../summary/summary-panel';
+           Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+         </p>
++        <form (submit)="setAsOf($event)">
++          <p>
++            As of <strong data-testid="sheet-asof">{{ session.asOfShown() }}</strong>
++          </p>
++          <label for="asof-date">Show the sheet as of (yyyy-mm-dd)</label>
++          <input
++            id="asof-date"
++            type="date"
++            data-testid="asof-date"
++            [value]="asOfInput()"
++            (input)="asOfInput.set(value($event)); asOfError.set('')"
++          />
++          <button type="submit" data-testid="asof-set">Set as-of date</button>
++          <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as-of date</button>
++          @if (asOfError()) {
++            <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
++          }
++        </form>
+         <app-settings-panel />
+         <app-rates-panel />
+         <app-periods-panel />
+@@ -79,6 +97,8 @@ export class Home {
+   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+   protected readonly busy = signal(false);
+   protected readonly todayInput = signal('');
++  protected readonly asOfInput = signal('');
++  protected readonly asOfError = signal('');
+ 
+   /** The server's own refusal text, when it sent one. */
+   private reason(err: unknown): string {
+@@ -119,6 +139,36 @@ export class Home {
+     }
+   }
+ 
++  /** Shows the sheet as of the date typed (this user's screen only). */
++  protected async setAsOf(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.asOfError.set('');
++    if (!this.asOfInput().trim()) {
++      this.asOfError.set('Enter the as-of date (yyyy-mm-dd).');
++      return;
++    }
++    await this.changeAsOf(this.asOfInput());
++  }
++
++  /** Shows the sheet as it is now again. */
++  protected async clearAsOf(): Promise<void> {
++    if (this.busy()) return;
++    this.asOfError.set('');
++    await this.changeAsOf('');
++  }
++
++  private async changeAsOf(date: string): Promise<void> {
++    this.busy.set(true);
++    try {
++      await this.session.setAsOf(date);
++    } catch (err) {
++      this.asOfError.set(this.reason(err) || (err instanceof Error ? err.message : 'The sheet could not be shown as of that date.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.busy()) return;
+     this.error.set('');
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index c10b49bcf..8305404c1 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -477,7 +477,8 @@ export class PeoplePanel {
+ 
+   /**
+    * Takes the person's statement; the row then shows the person and their claims as the store now
+-   * has them. A refusal shows the error on the row.
++   * has them. A refusal shows the error on the row. Either way the as-of date typed is used up, so the
++   * next statement is taken now unless a date is typed again.
+    */
+   protected async statement(p: Person): Promise<void> {
+     if (this.stating()[p.id]) return;
+@@ -487,8 +488,9 @@ export class PeoplePanel {
+     const user = this.session.user() ?? '';
+     this.stating.update((m) => ({ ...m, [p.id]: true }));
+     try {
+-      const person = await this.people.statement(sheet.id, user, p.id, this.statementAsOf()[p.id] ?? '');
++      const asOf = this.statementAsOf()[p.id] ?? '';
+       this.setStatementAsOf(p.id, '', false);
++      const person = await this.people.statement(sheet.id, user, p.id, asOf);
+       try {
+         await this.claims.reload(sheet.id, user);
+       } catch {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+index c5ebf1cb2..69e41d80c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+@@ -1,15 +1,31 @@
+ package net.officefloor.hq.app.claim;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import java.util.List;
+ import java.util.Map;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetSnapshot;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with every claim on the sheet, newest first. */
++/**
++ * Responds with every claim on the sheet, newest first; at the screen's as-of date, as they stood at the end of
++ * it (with their status logs as they then were, and none locked).
++ */
+ public class RespondWithClaims {
+-    public void respond(@PathVariable("sheetId") String sheetId, ClaimRepository repository, ClaimLog log, ClaimLocks locks,
++    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            ClaimRepository repository, ClaimLog log, ClaimLocks locks, SheetHistory history,
+             ObjectResponse<List<ClaimResponse>> response) {
+         String sheet = sheetId.trim();
++        LocalDate asOf = AsOfView.of(request);
++        if (asOf != null) {
++            SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
++            response.send(then.claims().stream()
++                    .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null)).toList());
++            return;
++        }
+         Map<Long, List<String>> lines = log.linesBySheet(sheet);
+         Map<Long, String> locked = locks.bySheet(sheet);
+         response.send(repository.list(sheet).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/history/AsOfGuard.java
+new file mode 100644
+index 000000000..221685373
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfGuard.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.history;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * Refuses every change asked for from a screen shown as of a date (it sends its as-of date in the X-As-Of header):
++ * any API request but a read, and but loading a sheet (which only shows it), is answered 409 with the reason,
++ * before anything is written to the store or the audit file.
++ */
++@Component
++public class AsOfGuard extends OncePerRequestFilter {
++
++    @Override
++    protected boolean shouldNotFilter(HttpServletRequest request) {
++        String path = request.getRequestURI().substring(request.getContextPath().length());
++        if (!path.startsWith("/api/")) return true;
++        String method = request.getMethod();
++        if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) return true;
++        // loading a sheet by id: PUT /api/sheets/{sheetId}
++        return "PUT".equals(method) && path.matches("/api/sheets/[^/]+/?");
++    }
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        if (!AsOfView.isSet(request)) {
++            chain.doFilter(request, response);
++            return;
++        }
++        response.setStatus(HttpServletResponse.SC_CONFLICT);
++        response.setContentType("text/plain;charset=UTF-8");
++        response.getOutputStream().write(("The sheet is shown as of " + request.getHeader(AsOfView.HEADER).trim()
++                + ": nothing can be changed until the as-of date is cleared.").getBytes(StandardCharsets.UTF_8));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfView.java b/src/main/java/net/officefloor/hq/app/history/AsOfView.java
+new file mode 100644
+index 000000000..ecaa1bc30
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfView.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.history;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++
++/**
++ * The as-of date the signed-in user's screen is shown at, as the screen sends it in the X-As-Of header: while
++ * one is set, the screen reads the sheet as it stood at the end of that date and every change it asks for is
++ * refused. It belongs to that screen alone; nothing about it is stored.
++ */
++public final class AsOfView {
++    /** The header the screen sends its as-of date in (yyyy-mm-dd; absent or blank: none). */
++    public static final String HEADER = "X-As-Of";
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    private AsOfView() {
++    }
++
++    /** Whether the request carries an as-of date at all (even one that is not a date). */
++    public static boolean isSet(HttpServletRequest request) {
++        String raw = request.getHeader(HEADER);
++        return raw != null && !raw.trim().isEmpty();
++    }
++
++    /** The as-of date the request is made at; null when none (or not a date). */
++    public static LocalDate of(HttpServletRequest request) {
++        String raw = request.getHeader(HEADER);
++        if (raw == null || raw.trim().isEmpty()) return null;
++        try {
++            return LocalDate.parse(raw.trim(), ISO);
++        } catch (DateTimeParseException e) {
++            return null;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+index 3f8eeb407..ef26e9528 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+@@ -8,7 +8,17 @@ import java.io.ObjectOutputStream;
+ import java.io.UncheckedIOException;
+ import java.sql.Date;
+ import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.TreeMap;
++import net.officefloor.hq.app.claim.ClaimLog;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.WatchRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+@@ -28,14 +38,22 @@ public class SheetHistory {
+     private final ClaimRepository claims;
+     private final RateRepository rates;
+     private final SettingsRepository settings;
++    private final PeriodRepository periods;
++    private final SheetRepository sheets;
++    private final ClaimLog log;
++    private final WatchRepository watches;
+ 
+     public SheetHistory(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, RateRepository rates,
+-            SettingsRepository settings) {
++            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets) {
+         this.jdbc = jdbc;
+         this.people = people;
+         this.claims = claims;
+         this.rates = rates;
+         this.settings = settings;
++        this.periods = periods;
++        this.log = log;
++        this.watches = watches;
++        this.sheets = sheets;
+     }
+ 
+     /** Records the sheet as it now stands, at its today; nothing when the sheet does not exist. */
+@@ -43,9 +61,17 @@ public class SheetHistory {
+         List<Date> todays = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+         if (todays.isEmpty() || todays.get(0) == null) return;
+         LocalDate today = todays.get(0).toLocalDate();
+-        SheetSnapshot snapshot = new SheetSnapshot(today, List.copyOf(people.list(sheetId)),
+-                List.copyOf(claims.list(sheetId)), List.copyOf(rates.list(sheetId)),
+-                new java.util.TreeMap<>(settings.history(sheetId)), settings.policyDateSet(sheetId));
++        Map<Long, List<String>> lines = new HashMap<>();
++        log.linesBySheet(sheetId).forEach((id, l) -> lines.put(id, new ArrayList<>(l)));
++        Map<String, Set<Long>> watching = new TreeMap<>();
++        watches.watchesBySheet(sheetId).forEach((u, ids) -> watching.put(u, new HashSet<>(ids)));
++        SheetSnapshot snapshot = new SheetSnapshot(today, new ArrayList<>(people.list(sheetId)),
++                new ArrayList<>(claims.list(sheetId)), new ArrayList<>(rates.list(sheetId)),
++                new TreeMap<>(settings.history(sheetId)), settings.policyDateSet(sheetId),
++                new ArrayList<>(periods.list(sheetId)), lines, new ArrayList<>(settings.roles(sheetId)),
++                new TreeMap<>(settings.permissions(sheetId)), settings.periodNumberingFrom(sheetId),
++                settings.graceDays(sheetId), new ArrayList<>(settings.delegations(sheetId)), watching,
++                sheets.isArchived(sheetId));
+         jdbc.update("INSERT INTO sheet_snapshot (sheet_id, today, data) VALUES (?, ?, ?)", sheetId,
+                 Date.valueOf(today), serialize(snapshot));
+     }
+@@ -60,6 +86,12 @@ public class SheetHistory {
+         return found.isEmpty() ? null : deserialize(found.get(0));
+     }
+ 
++    /** The sheet as it stood at the end of a date (see {@link #asOf}); an empty sheet when no change was made by then. */
++    public SheetSnapshot asOfOrEmpty(String sheetId, LocalDate date) {
++        SheetSnapshot found = asOf(sheetId, date);
++        return found == null ? SheetSnapshot.empty(date) : found;
++    }
++
+     private static byte[] serialize(SheetSnapshot snapshot) {
+         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                 ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java b/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
+index 055f6865d..60f93e249 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetSnapshot.java
+@@ -4,17 +4,44 @@ import java.io.Serializable;
+ import java.time.LocalDate;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.setting.DelegationResponse;
++import net.officefloor.hq.app.setting.RoleResponse;
+ import net.officefloor.hq.app.setting.SettingsRepository;
+ 
+ /**
+  * A sheet as it stood after a change: its people, claims, rates, dated settings (by key, oldest from-date first)
+- * and policy date as set (null: blank), with the sheet's today when the change was made.
++ * and policy date as set (null: blank), with the sheet's today when the change was made; and its periods, each
++ * claim's status log lines (by claim id), the roles, the permission matrix as set, the period numbering date
++ * (null: off), the grace days (null: off), the delegations, every watch (by user, the people's ids) and whether
++ * it was archived.
+  */
+ public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> claims, List<Rate> rates,
+-        Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet) implements Serializable {
++        Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet, List<Period> periods,
++        Map<Long, List<String>> claimLog, List<RoleResponse> roles, Map<String, String> permissions,
++        LocalDate periodNumberingFrom, Integer graceDays, List<DelegationResponse> delegations,
++        Map<String, Set<Long>> watches, boolean archived) implements Serializable {
++
++    /** A sheet before any change was made to it: nothing on it, nothing set. */
++    public static SheetSnapshot empty(LocalDate today) {
++        return new SheetSnapshot(today, List.of(), List.of(), List.of(), Map.of(), null, List.of(), Map.of(),
++                List.of(), Map.of(), null, null, List.of(), Map.of(), false);
++    }
++
++    /** The ids of the people the user watched then. */
++    public Set<Long> watchedBy(String user) {
++        return watches.getOrDefault(user, Set.of());
++    }
++
++    /** The value of a dated key in force on a date then, or {@code start} when none is recorded by then. */
++    public long valueOrStart(String key, LocalDate date, long start) {
++        Long v = valueOn(key, date);
++        return v == null ? start : v;
++    }
+ 
+     /** The person with this id then, or null when not on the sheet then. */
+     public Person person(long id) {
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index 0533762c2..f415be57a 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -10,7 +10,7 @@ import java.util.Map;
+  * the same way, but claims dated inside it can still be added and changed.
+  */
+ public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
+-        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) {
++        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) implements java.io.Serializable {
+ 
+     public Period(long id, String sheetId, String name, LocalDate from, LocalDate to) {
+         this(id, sheetId, name, from, to, false, null, Map.of(), false);
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriods.java b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriods.java
+index 4513759f4..bc934557c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriods.java
+@@ -1,13 +1,20 @@
+ package net.officefloor.hq.app.period;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's periods, by from-date. */
++/** Responds with the sheet's periods, by from-date; at the screen's as-of date, as they stood at the end of it. */
+ public class RespondWithPeriods {
+-    public void respond(@PathVariable("sheetId") String sheetId, PeriodRepository repository,
+-            ObjectResponse<List<PeriodResponse>> response) {
+-        response.send(repository.list(sheetId.trim()).stream().map(PeriodResponse::from).toList());
++    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            PeriodRepository repository, SheetHistory history, ObjectResponse<List<PeriodResponse>> response) {
++        String sheet = sheetId.trim();
++        LocalDate asOf = AsOfView.of(request);
++        List<Period> periods = asOf != null ? history.asOfOrEmpty(sheet, asOf).periods() : repository.list(sheet);
++        response.send(periods.stream().map(PeriodResponse::from).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index 55d99bb5d..73a2db03c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -1,18 +1,34 @@
+ package net.officefloor.hq.app.person;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import java.util.List;
+ import java.util.Set;
+ import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetSnapshot;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's people in the order they were added, each watched or not by the signed-in user. */
++/**
++ * Responds with the sheet's people in the order they were added, each watched or not by the signed-in user; at
++ * the screen's as-of date, as they stood at the end of it.
++ */
+ public class RespondWithPeople {
+     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+-            PersonRepository repository, WatchRepository watches, ObjectResponse<List<PersonResponse>> response) {
++            PersonRepository repository, WatchRepository watches, SheetHistory history,
++            ObjectResponse<List<PersonResponse>> response) {
+         String sheet = sheetId.trim();
+-        Set<Long> watched = watches.watchedBy(sheet, AuditLine.user(request));
++        String user = AuditLine.user(request);
++        LocalDate asOf = AsOfView.of(request);
++        if (asOf != null) {
++            SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
++            Set<Long> watched = then.watchedBy(user);
++            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
++            return;
++        }
++        Set<Long> watched = watches.watchedBy(sheet, user);
+         response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchRepository.java b/src/main/java/net/officefloor/hq/app/person/WatchRepository.java
+index e1c24862b..5691971a3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/WatchRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/WatchRepository.java
+@@ -45,4 +45,14 @@ public class WatchRepository {
+         return new HashSet<>(jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ?",
+                 Long.class, sheetId, user));
+     }
++
++    /** Every watch on the sheet: by user, the ids of the people they watch. */
++    public java.util.Map<String, Set<Long>> watchesBySheet(String sheetId) {
++        java.util.Map<String, Set<Long>> out = new java.util.TreeMap<>();
++        jdbc.query("SELECT user_name, person_id FROM person_watch WHERE sheet_id = ?",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
++                        .computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getLong(2)),
++                sheetId);
++        return out;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RespondWithRates.java b/src/main/java/net/officefloor/hq/app/rate/RespondWithRates.java
+index 1f79a3c56..964a28772 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RespondWithRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RespondWithRates.java
+@@ -1,13 +1,20 @@
+ package net.officefloor.hq.app.rate;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's rates, by grade. */
++/** Responds with the sheet's rates, by grade; at the screen's as-of date, as they stood at the end of it. */
+ public class RespondWithRates {
+-    public void respond(@PathVariable("sheetId") String sheetId, RateRepository repository,
+-            ObjectResponse<List<RateResponse>> response) {
+-        response.send(repository.list(sheetId.trim()).stream().map(RateResponse::from).toList());
++    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            RateRepository repository, SheetHistory history, ObjectResponse<List<RateResponse>> response) {
++        String sheet = sheetId.trim();
++        LocalDate asOf = AsOfView.of(request);
++        List<Rate> rates = asOf != null ? history.asOfOrEmpty(sheet, asOf).rates() : repository.list(sheet);
++        response.send(rates.stream().map(RateResponse::from).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java b/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java
+index 201801121..195c09622 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+ /** A delegation of the steward role: the user, the from- and to-date (yyyy-mm-dd, inclusive) and the steward who delegated. */
+-public record DelegationResponse(String user, String from, String to, String by) {
++public record DelegationResponse(String user, String from, String to, String by) implements java.io.Serializable {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+index 663e2a261..453677f77 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+@@ -1,12 +1,22 @@
+ package net.officefloor.hq.app.setting;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's settings: its clerk limit and the roles it assigns. */
++/**
++ * Responds with the sheet's settings: its clerk limit and the roles it assigns; at the screen's as-of date, as
++ * they stood at the end of it, each figure the one in force on that date.
++ */
+ public class RespondWithSettings {
+-    public void respond(@PathVariable("sheetId") String sheetId, SettingsRepository repository,
+-            ObjectResponse<SettingsResponse> response) {
+-        response.send(SettingsResponse.of(sheetId.trim(), repository));
++    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            SettingsRepository repository, SheetHistory history, ObjectResponse<SettingsResponse> response) {
++        String sheet = sheetId.trim();
++        LocalDate asOf = AsOfView.of(request);
++        response.send(asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
++                : SettingsResponse.of(sheet, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+index 8cbe29431..cd24edf34 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+ /** A role a sheet assigns to a user name: clerk, steward or viewer. */
+-public record RoleResponse(String user, String role) {
++public record RoleResponse(String user, String role) implements java.io.Serializable {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index b0e9fd1a8..a4f79fd64 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -35,6 +35,26 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 repository.delegations(sheetId));
+     }
+ 
++    /**
++     * The sheet's settings as they stood at the end of a date (see SheetHistory.asOf), each figure the one in
++     * force on that date.
++     */
++    public static SettingsResponse of(net.officefloor.hq.app.history.SheetSnapshot then, java.time.LocalDate date) {
++        java.util.Map<String, String> gradeTerms = new java.util.TreeMap<>();
++        for (String g : List.of("A", "B", "C")) {
++            Long days = then.valueOn("terms-" + g, date);
++            if (days != null) gradeTerms.put(g, String.valueOf(days));
++        }
++        return new SettingsResponse(SettingsRepository.money(then.valueOn("clerk-limit", date)), then.roles(),
++                SettingsRepository.money(then.floor(date)),
++                String.valueOf(then.valueOrStart("terms", date, SettingsRepository.DEFAULT_TERMS)),
++                SettingsRepository.money(then.latePct(date)), policyDateText(then.policyDateSet()),
++                policyDateText(then.periodNumberingFrom()), gradeTerms, SettingsRepository.money(then.cap(date)),
++                dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
++                then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
++                then.delegations());
++    }
++
+     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
+         java.util.Map<String, String> out = new java.util.TreeMap<>();
+         repository.gradeTerms(sheetId).forEach((g, d) -> out.put(g, String.valueOf(d)));
+@@ -42,8 +62,13 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+     }
+ 
+     private static java.util.Map<String, List<DatedValue>> dated(String sheetId, SettingsRepository repository) {
++        return dated(repository.history(sheetId));
++    }
++
++    private static java.util.Map<String, List<DatedValue>> dated(
++            java.util.Map<String, List<SettingsRepository.Dated>> history) {
+         java.util.Map<String, List<DatedValue>> out = new java.util.TreeMap<>();
+-        repository.history(sheetId).forEach((key, values) -> out.put(key, values.stream()
++        history.forEach((key, values) -> out.put(key, values.stream()
+                 .map(d -> new DatedValue(d.from(), d.value() == null ? ""
+                         : key.startsWith("terms") ? String.valueOf(d.value()) : SettingsRepository.money(d.value())))
+                 .toList()));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index 4250d2c01..8cac1a726 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -1,11 +1,18 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import net.officefloor.hq.app.history.AsOfView;
++import net.officefloor.hq.app.history.SheetHistory;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ 
+-/** Responds with the loaded sheet. */
++/** Responds with the loaded sheet; at the screen's as-of date, archived as it stood at the end of it. */
+ public class RespondWithSheet {
+-    public void respond(@Val Sheet sheet, ObjectResponse<Sheet> response) {
+-        response.send(sheet);
++    public void respond(@Val Sheet sheet, HttpServletRequest request, SheetHistory history,
++            ObjectResponse<Sheet> response) {
++        LocalDate asOf = AsOfView.of(request);
++        response.send(asOf == null ? sheet
++                : new Sheet(sheet.id(), sheet.today(), history.asOfOrEmpty(sheet.id(), asOf).archived()));
+     }
+ }
