@@ -44,6 +44,13 @@ import {
           <span>(the sheet's today)</span>
         }
       </p>
+      <p>
+        Period numbering from:
+        <span data-testid="setting-period-numbering-from-current">{{ settings.current().periodNumberingFrom }}</span>
+        @if (!settings.current().periodNumberingFrom) {
+          <span>(off)</span>
+        }
+      </p>
       <form (submit)="saveSettings($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -87,6 +94,16 @@ import {
           data-testid="setting-policy-date"
           [value]="policyDate()"
           (input)="policyDate.set(value($event)); policyDateTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-period-numbering-from"
+          >Period numbering from (from this date, a claim opened is numbered within its period; blank: off)</label
+        >
+        <input
+          id="setting-period-numbering-from"
+          type="date"
+          data-testid="setting-period-numbering-from"
+          [value]="periodNumberingFrom()"
+          (input)="periodNumberingFrom.set(value($event)); periodNumberingFromTouched.set(true); settingsError.set('')"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -147,6 +164,8 @@ export class SettingsPanel {
   protected readonly latePctTouched = signal(false);
   protected readonly policyDate = signal('');
   protected readonly policyDateTouched = signal(false);
+  protected readonly periodNumberingFrom = signal('');
+  protected readonly periodNumberingFromTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -174,7 +193,10 @@ export class SettingsPanel {
     const saveTerms = this.termsTouched();
     const saveLatePct = this.latePctTouched();
     const savePolicyDate = this.policyDateTouched();
-    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate);
+    const periodNumberingFrom = this.periodNumberingFrom().trim();
+    const savePeriodNumberingFrom = this.periodNumberingFromTouched();
+    const saveLimit =
+      this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumberingFrom);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -193,6 +215,10 @@ export class SettingsPanel {
     }
     if (savePolicyDate && !POLICY_DATE_PATTERN.test(policyDate)) {
       this.settingsError.set('The policy date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
+    if (savePeriodNumberingFrom && !POLICY_DATE_PATTERN.test(periodNumberingFrom)) {
+      this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank.');
       return;
     }
     this.busy.set(true);
@@ -217,6 +243,10 @@ export class SettingsPanel {
       if (savePolicyDate) {
         await this.settings.setPolicyDate(sheet.id, user, policyDate);
         this.policyDateTouched.set(false);
+      }
+      if (savePeriodNumberingFrom) {
+        await this.settings.setPeriodNumberingFrom(sheet.id, user, periodNumberingFrom);
+        this.periodNumberingFromTouched.set(false);
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');

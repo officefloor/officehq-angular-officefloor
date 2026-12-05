@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by, stated, stated_due_cents, corrects_number";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label";
 
     private final JdbcTemplate jdbc;
 
@@ -26,10 +26,10 @@ public class ClaimRepository {
     private static Claim map(ResultSet rs, int i) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
-                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
+                ClaimStatus.valueOf(rs.getString("status")), rs.getString("claim_label"),
                 rs.getObject("settled_due_cents", Long.class),
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
-                rs.getObject("corrects_number", Long.class));
+                rs.getString("corrects_label"));
     }
 
     /** The sheet's claims, newest first. */
@@ -46,18 +46,18 @@ public class ClaimRepository {
     }
 
     /** Adds a claim to a person on the sheet. */
-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, Long corrects) {
+    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_number) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label) VALUES (?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setLong(3, amountCents);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
-            ps.setObject(6, corrects, java.sql.Types.BIGINT);
+            ps.setString(6, corrects);
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
@@ -65,7 +65,7 @@ public class ClaimRepository {
 
     /** Changes a claim's amount, date, note and the number it corrects. */
     public void update(Claim c) {
-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ?",
+        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_label = ? WHERE id = ?",
                 c.amountCents(), Date.valueOf(c.date()), c.note(), c.corrects(), c.id());
     }
 
@@ -79,11 +79,30 @@ public class ClaimRepository {
      * row stays locked until the transaction ends, so claims opened at the same moment get distinct
      * numbers with no gaps.
      */
-    public long assignNextNumber(String sheetId, long id) {
+    public String assignNextNumber(String sheetId, long id) {
         Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
                 + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
-        jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, id);
-        return number;
+        String label = String.valueOf(number);
+        jdbc.update("UPDATE claim SET claim_number = ?, claim_label = ? WHERE id = ?", number, label, id);
+        return label;
+    }
+
+    /**
+     * Gives the claim the next number of a sequence of its own within the sheet ({@code seqKey}), shown as
+     * {@code <prefix>-<n>} counting from 1. The sheet's row is locked first, so claims opened at the same
+     * moment get distinct numbers with no gaps; the sheet-wide sequence is left as it was.
+     */
+    public String assignNextNumberIn(String sheetId, long id, String seqKey, String prefix) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
+        List<Long> last = jdbc.queryForList(
+                "SELECT last_number FROM claim_number_sequence WHERE sheet_id = ? AND seq_key = ?",
+                Long.class, sheetId, seqKey);
+        long next = (last.isEmpty() ? 0 : last.get(0)) + 1;
+        jdbc.update("MERGE INTO claim_number_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key)"
+                + " VALUES (?, ?, ?)", sheetId, seqKey, next);
+        String label = prefix + "-" + next;
+        jdbc.update("UPDATE claim SET claim_label = ? WHERE id = ?", label, id);
+        return label;
     }
 
     /** Fixes the due a claim had when it was settled (null to keep it live). */
@@ -97,8 +116,8 @@ public class ClaimRepository {
     }
 
     /** The claim on the sheet with this number, or null. */
-    public Claim findByNumber(String sheetId, long number) {
-        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_number = ?",
+    public Claim findByNumber(String sheetId, String number) {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_label = ?",
                 ClaimRepository::map, sheetId, number);
         return found.isEmpty() ? null : found.get(0);
     }

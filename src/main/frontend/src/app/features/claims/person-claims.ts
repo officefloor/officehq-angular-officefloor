@@ -38,7 +38,6 @@ import { Settings } from '../../core/settings';
       <label [for]="'claim-corrects-' + personId()">Corrects claim no.</label>
       <input
         [id]="'claim-corrects-' + personId()"
-        inputmode="numeric"
         data-testid="claim-form-corrects"
         [value]="corrects()"
         (input)="corrects.set(value($event)); error.set('')"

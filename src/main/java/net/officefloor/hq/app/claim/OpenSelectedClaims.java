@@ -11,6 +11,8 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rollup.Figures;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class OpenSelectedClaims {
     public BulkOpenResponse open(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
             ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup,
-            Audit audit, HttpServletRequest request) {
+            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         Set<Long> selected = new HashSet<>();
@@ -45,7 +47,7 @@ public class OpenSelectedClaims {
                 try {
                     ClosedPeriodGuard.check(sheet, c.date(), periods);
                     Figures before = rollup.figures(sheet);
-                    Claim now = OpenClaim.open(c, claims, user);
+                    Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
                     ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);
                     rollup.record(sheet, user, before);
                     opened++;

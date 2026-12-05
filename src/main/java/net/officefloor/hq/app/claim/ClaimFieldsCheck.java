@@ -19,7 +19,7 @@ public final class ClaimFieldsCheck {
     private ClaimFieldsCheck() {
     }
 
-    private static final Pattern NUMBER = Pattern.compile("\\d{1,18}");
+    private static final Pattern NUMBER = Pattern.compile("\\S{1,600}");
 
     /** The claim's fields once checked (naming no claim it corrects); throws when one breaks a rule. */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote) throws InvalidClaimException {
@@ -43,7 +43,7 @@ public final class ClaimFieldsCheck {
         String fraction = m.group(3) == null ? "0" : (m.group(3) + "0").substring(0, 2);
         long cents = Long.parseLong(m.group(2)) * 100 + Long.parseLong(fraction);
         if (!m.group(1).isEmpty()) cents = -cents;
-        Long correctsNumber = null;
+        String correctsNumber = null;
         if (cents < 0) {
             if (corrects.isEmpty()) {
                 throw new InvalidClaimException("A negative amount is a correction: name the number of the settled claim it corrects.");
@@ -51,7 +51,7 @@ public final class ClaimFieldsCheck {
             if (!NUMBER.matcher(corrects).matches()) {
                 throw new InvalidClaimException("The claim corrected must be given by its number.");
             }
-            correctsNumber = Long.parseLong(corrects);
+            correctsNumber = corrects;
         }
         LocalDate parsed = null;
         if (!date.isEmpty()) {

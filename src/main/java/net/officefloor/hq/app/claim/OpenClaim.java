@@ -1,23 +1,49 @@
 package net.officefloor.hq.app.claim;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Moves the claim to OPEN, refusing it when its status does not allow, gives it the sheet's next number and
- * records the signed-in user as the one who opened it; the claim as it now is goes on.
+ * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
+ * signed-in user as the one who opened it; the claim as it now is goes on.
  */
 public class OpenClaim {
-    public Claim apply(@Val Claim claim, ClaimRepository repository, HttpServletRequest request)
+    public Claim apply(@Val Claim claim, ClaimRepository repository, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods, HttpServletRequest request)
             throws InvalidClaimStatusException {
-        return open(claim, repository, AuditLine.user(request));
+        return open(claim, repository, AuditLine.user(request), sheets, settings, periods);
     }
 
     /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */
-    static Claim open(Claim claim, ClaimRepository repository, String user) throws InvalidClaimStatusException {
+    static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
-        return opened.withNumber(repository.assignNextNumber(opened.sheetId(), opened.id())).withOpenedBy(user);
+        return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
+    }
+
+    /**
+     * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
+     * is on or after that date, the claim takes the next number within the period its date falls in
+     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
+     */
+    private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods) {
+        String sheetId = claim.sheetId();
+        LocalDate from = settings.periodNumberingFrom(sheetId);
+        if (from == null || sheets.today(sheetId).isBefore(from)) {
+            return repository.assignNextNumber(sheetId, claim.id());
+        }
+        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.date())).findFirst()
+                .orElse(null);
+        return period == null
+                ? repository.assignNextNumberIn(sheetId, claim.id(), "X", "X")
+                : repository.assignNextNumberIn(sheetId, claim.id(), "P" + period.id(), period.name());
     }
 }

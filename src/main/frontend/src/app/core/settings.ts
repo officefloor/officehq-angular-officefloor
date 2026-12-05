@@ -20,6 +20,8 @@ export interface SheetSettings {
   latePct: string;
   /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
   policyDate: string;
+  /** The date period numbering is on from (yyyy-mm-dd); "" when off. */
+  periodNumberingFrom: string;
 }
 
 /** The roles a user name can have. */
@@ -53,6 +55,7 @@ const EMPTY: SheetSettings = {
   terms: DEFAULT_TERMS,
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
+  periodNumberingFrom: '',
 };
 
 /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
@@ -159,6 +162,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/policy-date`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the date period numbering is on from ("" off); rejects (and changes nothing) when refused. */
+  async setPeriodNumberingFrom(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/period-numbering-from`,
           { value },
           { headers: headers(user) },
         ),

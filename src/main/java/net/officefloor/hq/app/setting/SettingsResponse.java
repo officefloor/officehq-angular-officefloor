@@ -8,12 +8,13 @@ import java.util.List;
  * (two decimals) and the policy date (yyyy-mm-dd; "" when blank, the sheet's today).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
-        String latePct, String policyDate) {
+        String latePct, String policyDate, String periodNumberingFrom) {
     public static SettingsResponse of(String sheetId, SettingsRepository repository) {
         return new SettingsResponse(SettingsRepository.money(repository.clerkLimit(sheetId)),
                 repository.roles(sheetId), SettingsRepository.money(repository.floor(sheetId)),
                 String.valueOf(repository.terms(sheetId)), SettingsRepository.money(repository.latePct(sheetId)),
-                policyDateText(repository.policyDateSet(sheetId)));
+                policyDateText(repository.policyDateSet(sheetId)),
+                policyDateText(repository.periodNumberingFrom(sheetId)));
     }
 
     private static String policyDateText(java.time.LocalDate date) {

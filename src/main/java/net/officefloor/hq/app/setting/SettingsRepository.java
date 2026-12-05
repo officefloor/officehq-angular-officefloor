@@ -115,6 +115,19 @@ public class SettingsRepository {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
+    /** The date the sheet's period numbering is on from; null when it is off. */
+    public java.time.LocalDate periodNumberingFrom(String sheetId) {
+        List<java.time.LocalDate> found = jdbc.query("SELECT period_numbering_from FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the date the sheet's period numbering is on from (null: off). */
+    public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
+        jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
+    }
+
     /** Cents as money with two decimals ("" for none). */
     public static String money(Long cents) {
         if (cents == null) return "";

@@ -1,0 +1,19 @@
+# Set the date the sheet's period numbering is on from (blank: off). Validate first so a bad value is a 400 before anything is written.
+validate:
+  class: net.officefloor.hq.app.setting.ValidatePeriodNumberingFrom
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SavePeriodNumberingFrom
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordPeriodNumberingFromChanged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings
+  govern: [ transaction ]

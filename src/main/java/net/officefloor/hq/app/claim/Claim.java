@@ -10,8 +10,8 @@ import java.time.LocalDate;
  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
-        ClaimStatus status, Long number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
-        Long corrects) {
+        ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+        String corrects) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
@@ -19,7 +19,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     }
 
     /** The same claim with another number (null for none). */
-    public Claim withNumber(Long next) {
+    public Claim withNumber(String next) {
         return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects);
     }
 
