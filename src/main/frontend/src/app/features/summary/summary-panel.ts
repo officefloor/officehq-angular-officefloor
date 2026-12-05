@@ -1,0 +1,95 @@
+import { Component, computed, inject } from '@angular/core';
+import { Claims, money } from '../../core/claims';
+import { Figures } from '../../core/figures';
+import { GRADES, People, gradeOn } from '../../core/people';
+import { Periods } from '../../core/periods';
+import { Session } from '../../core/session';
+
+/** The claim statuses the summary counts, in the order it lists them. */
+const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+
+// The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
+// added up, per period its due-total, and per status how many claims have it — all as the list shows them.
+@Component({
+  selector: 'app-summary-panel',
+  template: `
+    <section aria-labelledby="summary-heading">
+      <h2 id="summary-heading">Summary</h2>
+      <table>
+        <caption>By grade</caption>
+        <thead>
+          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr>
+        </thead>
+        <tbody>
+          @for (g of byGrade(); track g.grade) {
+            <tr>
+              <th scope="row">{{ g.grade }}</th>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.due) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By period</caption>
+        <thead>
+          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
+        </thead>
+        <tbody>
+          @for (p of byPeriod(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By status</caption>
+        <thead>
+          <tr><th scope="col">Status</th><th scope="col">Claims</th></tr>
+        </thead>
+        <tbody>
+          @for (s of byStatus(); track s.status) {
+            <tr>
+              <th scope="row">{{ s.status }}</th>
+              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class SummaryPanel {
+  private readonly people = inject(People);
+  private readonly claims = inject(Claims);
+  private readonly periods = inject(Periods);
+  private readonly figures = inject(Figures);
+  private readonly session = inject(Session);
+  protected readonly money = money;
+
+  /** Per grade: the people not retired whose grade in force today is it, and their due-totals (n/a skipped). */
+  protected readonly byGrade = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    return GRADES.map((grade) => {
+      const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
+      const due = on.reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0);
+      return { grade, count: on.length, due };
+    });
+  });
+
+  /** Per period (by from-date): its due-total as its row shows it — fixed once closed, else live. */
+  protected readonly byPeriod = computed(() => {
+    const dues = this.figures.periodDues();
+    return this.periods
+      .sorted()
+      .map((p) => ({ name: p.name, due: p.closed ? p.closedTotal : money(dues.get(p.id) ?? 0) }));
+  });
+
+  /** Per status: how many claims on the sheet have it. */
+  protected readonly byStatus = computed(() => {
+    const list = this.claims.list();
+    return STATUSES.map((status) => ({ status, count: list.filter((c) => c.status === status).length }));
+  });
+}

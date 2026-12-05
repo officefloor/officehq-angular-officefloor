@@ -4,11 +4,12 @@ import { PeoplePanel } from '../people/people-panel';
 import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
 import { SettingsPanel } from '../settings/settings-panel';
+import { SummaryPanel } from '../summary/summary-panel';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel],
+  imports: [PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel],
   template: `
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
@@ -42,6 +43,7 @@ import { SettingsPanel } from '../settings/settings-panel';
         <app-settings-panel />
         <app-rates-panel />
         <app-periods-panel />
+        <app-summary-panel />
         <app-people-panel />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>

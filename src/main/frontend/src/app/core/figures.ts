@@ -1,0 +1,71 @@
+import { Injectable, computed, inject } from '@angular/core';
+import { Claims, cents, dueWithCharge, figure, keepsFigure } from './claims';
+import { People, Person, gradeOn } from './people';
+import { Period, Periods } from './periods';
+import { Rates } from './rates';
+import { Session } from './session';
+import { Settings } from './settings';
+
+/** The live figures the screen shows, worked out once so every panel agrees with the list. */
+@Injectable({ providedIn: 'root' })
+export class Figures {
+  private readonly people = inject(People);
+  private readonly claims = inject(Claims);
+  private readonly periods = inject(Periods);
+  private readonly rates = inject(Rates);
+  private readonly settings = inject(Settings);
+  private readonly session = inject(Session);
+
+  /**
+   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
+   * claim's frozen due, else the figure bound at their last statement, else its live due at their
+   * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
+   * no figure adds nothing). 0 with nothing
+   * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
+   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
+   */
+  personDue(p: Person): number | null {
+    const today = this.session.sheet()?.today ?? '';
+    const terms = this.settings.termsDays();
+    const latePct = this.settings.latePctBp();
+    let total = 0;
+    let frozen = false;
+    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
+      if (keepsFigure(c)) frozen = true;
+      const grade = gradeOn(p, c.date);
+      const live = this.rates.due(cents(c.amount), grade, c.date);
+      // a live figure at a grade other than today's keeps the person's due-total from being n/a
+      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
+      const fig = figure(c, () => live);
+      total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
+    }
+    if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
+    return total;
+  }
+
+  /**
+   * Each period's live due-total in cents, by period id: the figures of the counted claims (OPEN and
+   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
+   * person's last statement, else its live due at its person's grade's rate in force on its date
+   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
+   */
+  readonly periodDues = computed(() => {
+    const byId = new Map(this.people.list().map((p) => [p.id, p]));
+    const today = this.session.sheet()?.today ?? '';
+    const terms = this.settings.termsDays();
+    const latePct = this.settings.latePctBp();
+    const out = new Map<string, number>();
+    for (const list of this.claims.countedByPerson().values()) {
+      for (const c of list) {
+        const period: Period | undefined = this.periods.containing(c.date);
+        if (!period) continue;
+        const person = byId.get(c.personId);
+        const grade = person ? gradeOn(person, c.date) : undefined;
+        const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
+        const due = dueWithCharge(c, fig, terms, today, latePct) ?? 0;
+        out.set(period.id, (out.get(period.id) ?? 0) + due);
+      }
+    }
+    return out;
+  });
+}

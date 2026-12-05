@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from '../../core/claims';
+import { Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
+import { Figures } from '../../core/figures';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
@@ -177,6 +178,7 @@ export class PeoplePanel {
   protected readonly claims = inject(Claims);
   protected readonly money = money;
   private readonly rates = inject(Rates);
+  private readonly figures = inject(Figures);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
@@ -256,31 +258,9 @@ export class PeoplePanel {
     return { count, total };
   });
 
-  /**
-   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
-   * claim's frozen due, else the figure bound at their last statement, else its live due at their
-   * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
-   * no figure adds nothing). 0 with nothing
-   * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
-   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
-   */
+  /** A person's due-total in cents; null when n/a (see Figures.personDue). */
   protected personDue(p: Person): number | null {
-    const today = this.session.sheet()?.today ?? '';
-    const terms = this.settings.termsDays();
-    const latePct = this.settings.latePctBp();
-    let total = 0;
-    let frozen = false;
-    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
-      if (keepsFigure(c)) frozen = true;
-      const grade = gradeOn(p, c.date);
-      const live = this.rates.due(cents(c.amount), grade, c.date);
-      // a live figure at a grade other than today's keeps the person's due-total from being n/a
-      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
-      const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
-    }
-    if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
-    return total;
+    return this.figures.personDue(p);
   }
 
   /** The grade the row shows: the one in force on the sheet's today. */
