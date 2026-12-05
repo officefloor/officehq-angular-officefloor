@@ -210,6 +210,21 @@ export class People {
   }
 
   /**
+   * Gives the person a grade from the sheet's today from their row, as the person form would; rejects (and
+   * changes nothing) when refused.
+   */
+  async inlineGrade(sheetId: string, user: string, id: string, grade: Grade): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/grade`,
+        { grade },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
+  }
+
+  /**
    * Takes the person's statement, as of a date on or before the sheet's today (blank = now); rejects (and
    * changes nothing) when refused.
    */

@@ -317,6 +317,25 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Edit
             </button>
+            <label [for]="'inline-grade-' + p.id">Grade from today</label>
+            <select
+              [id]="'inline-grade-' + p.id"
+              data-testid="person-inline-grade"
+              (change)="setInlineGrade(p.id, gradeOf($event))"
+            >
+              @for (g of grades; track g) {
+                <option [value]="g" [selected]="g === (inlineGrade()[p.id] ?? gradeToday(p))">{{ g }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-inline-grade-save"
+              [attr.aria-label]="'Save the grade of ' + p.name"
+              [attr.aria-busy]="inlineGrading()[p.id] ?? false"
+              (click)="saveInlineGrade(p)"
+            >
+              Save grade
+            </button>
             — claimed
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
@@ -581,6 +600,9 @@ export class PeoplePanel {
 
   /** The from-date typed for retiring a person, by person id. */
   protected readonly retireDate = signal<Record<string, string>>({});
+  /** The grade chosen on each row's grade select, until it is saved. */
+  protected readonly inlineGrade = signal<Record<string, Grade>>({});
+  protected readonly inlineGrading = signal<Record<string, boolean>>({});
   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly retiring = signal<Record<string, boolean>>({});
 
@@ -1161,6 +1183,35 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || `The person could not be moved ${direction}.`);
     } finally {
       this.moving.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  protected setInlineGrade(id: string, grade: Grade): void {
+    this.inlineGrade.update((m) => ({ ...m, [id]: grade }));
+    this.setRowError(id, '');
+  }
+
+  /** Records the grade chosen on the row from the sheet's today, as the person form would. A refusal shows the error on the row. */
+  protected async saveInlineGrade(p: Person): Promise<void> {
+    if (this.inlineGrading()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    const grade = this.inlineGrade()[p.id] ?? this.gradeToday(p);
+    this.inlineGrading.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.inlineGrade(sheet.id, user, p.id, grade);
+      this.inlineGrade.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The grade could not be saved.');
+    } finally {
+      this.inlineGrading.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 
