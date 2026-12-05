@@ -364,4 +364,41 @@ export class Figures {
     }
     return out;
   });
+
+  /**
+   * Each period's classic live due-total in cents, by period id: the dues as shown now (as in personPeriodDues) of
+   * the claims due by in it that count by their status now — OPEN, PENDING or SETTLED, not deferred past the
+   * sheet's today nor left out as held or retired (see Claims.countedByPerson).
+   */
+  readonly classicPeriodDues = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const out = new Map<string, number>();
+    for (const person of this.people.list()) {
+      for (const c of counted.get(person.id) ?? []) {
+        const period: Period | undefined = this.periods.containing(c.dueBy);
+        if (!period) continue;
+        const halfUp = this.halfUp(c, policy);
+        const due = c.settledDue
+          ? cents(c.settledDue)
+          : (dueWithCharge(
+              c,
+              figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+              today,
+              (d: string) => this.settings.latePctBp(d),
+              this.settings.floorCents(c.date),
+              halfUp,
+              this.grace(person, c),
+            ) ?? 0);
+        out.set(period.id, (out.get(period.id) ?? 0) + due);
+      }
+    }
+    return out;
+  });
+
+  /** The sheet's classic due-total in cents: everyone's due-total (n/a skipped) added up, with no trimming. */
+  readonly classicDueTotal = computed(() =>
+    this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
+  );
 }
