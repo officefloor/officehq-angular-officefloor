@@ -51,7 +51,7 @@ public class SettlePartClaim {
                     "A " + part.status() + " claim cannot become " + ClaimStatus.SETTLED + ".");
         }
         Long due = SettlingDue.of(part, repository, people, rates, settings, sheets);
-        Claim settled = SettleClaim.fix(part, user, due, repository, settings);
+        Claim settled = SettleClaim.fix(part, user, due, repository, people, settings);
         return new PartSettle(split, afterSplit, settled);
     }
 }

@@ -40,6 +40,15 @@ import {
           <span>(no limit)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Clerk limit for grade {{ g }}:
+          <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ settings.clerkLimitFor(g) }}</span>
+          @if (!settings.clerkLimitFor(g)) {
+            <span>(the sheet's)</span>
+          }
+        </p>
+      }
       <p>
         Floor:
         <span data-testid="setting-floor-current">{{ settings.current().floor }}</span>
@@ -224,6 +233,30 @@ import {
           [value]="limitFrom()"
           (input)="limitFrom.set(value($event)); limitTouched.set(true); settingsError.set('')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g"
+            >Clerk limit for grade {{ g }} (in force on the sheet's today for a claim of the grade; blank: none, the
+            sheet's applies)</label
+          >
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            [value]="gradeClerkLimit()[g] ?? ''"
+            (input)="setGradeClerkLimit(g, value($event))"
+            (focus)="touchGradeClerkLimit(g)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'"
+            >Clerk limit for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label
+          >
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            type="date"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            [value]="gradeClerkLimitFrom()[g] ?? ''"
+            (input)="setGradeClerkLimitFrom(g, value($event))"
+          />
+        }
         <label for="setting-floor">Floor (a claim's live due is at least it; blank: 1.00)</label>
         <input
           id="setting-floor"
@@ -661,6 +694,10 @@ export class SettingsPanel {
   protected readonly gradeProofThreshold = signal<Record<string, string>>({});
   /** The from-date typed for each grade's proof threshold, by grade. */
   protected readonly gradeProofThresholdFrom = signal<Record<string, string>>({});
+  /** The clerk limits typed (or focused) for each grade since the last save, by grade: only those are saved. */
+  protected readonly gradeClerkLimit = signal<Record<string, string>>({});
+  /** The from-date typed for each grade's clerk limit, by grade. */
+  protected readonly gradeClerkLimitFrom = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly latePctTouched = signal(false);
   protected readonly policyDate = signal('');
@@ -768,6 +805,21 @@ export class SettingsPanel {
     this.gradeProofThreshold.update((t) => (grade in t ? t : { ...t, [grade]: '' }));
   }
 
+  protected setGradeClerkLimit(grade: string, v: string): void {
+    this.gradeClerkLimit.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
+  /** Focusing a grade's clerk limit marks it to be saved (clearing an already blank one still saves it). */
+  protected touchGradeClerkLimit(grade: string): void {
+    this.gradeClerkLimit.update((t) => (grade in t ? t : { ...t, [grade]: '' }));
+  }
+
+  protected setGradeClerkLimitFrom(grade: string, v: string): void {
+    this.gradeClerkLimitFrom.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
   protected setGradeProofThresholdFrom(grade: string, v: string): void {
     this.gradeProofThresholdFrom.update((t) => ({ ...t, [grade]: v }));
     this.settingsError.set('');
@@ -814,6 +866,7 @@ export class SettingsPanel {
     const gradeTerms = Object.entries(this.gradeTerms()).map(([g, v]) => [g, v.trim()] as const);
     const gradeGrace = Object.entries(this.gradeGrace()).map(([g, v]) => [g, v.trim()] as const);
     const gradeProof = Object.entries(this.gradeProofThreshold()).map(([g, v]) => [g, v.trim()] as const);
+    const gradeClerk = Object.entries(this.gradeClerkLimit()).map(([g, v]) => [g, v.trim()] as const);
     const saveLatePct = this.latePctTouched();
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
@@ -857,6 +910,7 @@ export class SettingsPanel {
         gradeTerms.length === 0 &&
         gradeGrace.length === 0 &&
         gradeProof.length === 0 &&
+        gradeClerk.length === 0 &&
         !saveLatePct &&
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
@@ -889,6 +943,7 @@ export class SettingsPanel {
     const gradeFroms = this.gradeTermsFrom();
     const graceFroms = this.gradeGraceFrom();
     const proofFroms = this.gradeProofThresholdFrom();
+    const clerkFroms = this.gradeClerkLimitFrom();
     const fromsSaved = [
       saveLimit ? froms.limit : '',
       saveFloor ? froms.floor : '',
@@ -902,12 +957,17 @@ export class SettingsPanel {
       ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
       ...gradeGrace.map(([g]) => (graceFroms[g] ?? '').trim()),
       ...gradeProof.map(([g]) => (proofFroms[g] ?? '').trim()),
+      ...gradeClerk.map(([g]) => (clerkFroms[g] ?? '').trim()),
     ];
     if (fromsSaved.some((f) => !POLICY_DATE_PATTERN.test(f) || (f !== '' && Number.isNaN(Date.parse(f))))) {
       this.settingsError.set('The from-date must be a date (yyyy-mm-dd), or blank.');
       return;
     }
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
+      this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
+      return;
+    }
+    if (gradeClerk.some(([, v]) => !LIMIT_PATTERN.test(v))) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
@@ -1010,6 +1070,17 @@ export class SettingsPanel {
         await this.settings.setClerkLimit(sheet.id, user, limit, froms.limit);
         this.limitFrom.set('');
         this.limitTouched.set(false);
+      }
+      for (const [g, v] of gradeClerk) {
+        await this.settings.setGradeClerkLimit(sheet.id, user, g, v, (clerkFroms[g] ?? '').trim());
+        this.gradeClerkLimitFrom.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
+        this.gradeClerkLimit.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
       }
       if (saveFloor) {
         await this.settings.setFloor(sheet.id, user, floor, froms.floor);

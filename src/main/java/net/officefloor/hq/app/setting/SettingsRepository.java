@@ -187,6 +187,36 @@ public class SettingsRepository {
         return valueOrNone(sheetId, "clerk-limit", today(sheetId));
     }
 
+    /** A grade's own clerk limit in cents in force on a date; null when it has none then. */
+    public Long gradeClerkLimit(String sheetId, String grade, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "clerk-limit-" + grade, date);
+    }
+
+    /**
+     * The clerk limit in force for a person of a grade: the grade's own in force on the sheet's today when one is
+     * set, else the sheet's; null when neither is.
+     */
+    public Long clerkLimitFor(String sheetId, String grade) {
+        Long own = grade == null ? null : gradeClerkLimit(sheetId, grade, today(sheetId));
+        return own != null ? own : clerkLimit(sheetId);
+    }
+
+    /** The clerk limit each grade has of its own in force on the sheet's today, in cents, by grade (none left out). */
+    public java.util.Map<String, Long> gradeClerkLimits(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
+        java.util.Map<String, Long> found = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Long cents = valueOrNone(sheetId, "clerk-limit-" + g, today);
+            if (cents != null) found.put(g, cents);
+        }
+        return found;
+    }
+
+    /** Records a grade's own clerk limit in cents (null: none, the sheet's applies) from a date. */
+    public void setGradeClerkLimit(String sheetId, String grade, java.time.LocalDate from, Long cents) {
+        record(sheetId, "clerk-limit-" + grade, from, cents);
+    }
+
     /** Records the sheet's clerk limit in cents (null: no limit) from a date. */
     public void setClerkLimit(String sheetId, java.time.LocalDate from, Long cents) {
         record(sheetId, "clerk-limit", from, cents);

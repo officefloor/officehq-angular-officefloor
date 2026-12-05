@@ -31,6 +31,10 @@ public class AddPastedClaims {
             RateRepository rates, Rollup rollup, ClaimLocks locks)
             throws InvalidClaimStatusException, ClaimInClosedPeriodException {
         String user = AuditLine.user(request);
+        if (!settings.allowed(sheet.id(), user, "open")) {
+            // Refused before any line is written: every pasted line is opened, which the user's role may not do.
+            throw new InvalidClaimStatusException("Your role may not open a claim.");
+        }
         audit.hold();
         try {
             for (PastedClaim line : pasted.lines()) {

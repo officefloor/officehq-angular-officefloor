@@ -63,6 +63,11 @@ export interface SheetSettings {
    * left out has none, so the sheet's applies (proof-threshold-<grade> is dated).
    */
   gradeProofThreshold?: Record<string, string>;
+  /**
+   * The clerk limit each grade has of its own in force on the sheet's today, by grade (two decimals); a grade
+   * left out has none, so the sheet's applies (clerk-limit-<grade> is dated).
+   */
+  gradeClerkLimit?: Record<string, string>;
   /** The pot with two decimals (not dated): each member of a balanced pool cuts their share of it; "" for none. */
   pot?: string;
   /** The parent sheet's id (not dated): a grade with no rate of its own on a date takes the parent's; "" for none. */
@@ -157,6 +162,7 @@ const EMPTY: SheetSettings = {
   proofKinds: '',
   gradeGrace: {},
   gradeProofThreshold: {},
+  gradeClerkLimit: {},
   delegations: [],
   entryDate: '',
   pot: '',
@@ -295,6 +301,24 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/grace/${encodeURIComponent(grade)}`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** A grade's own clerk limit in force on the sheet's today; "" for none (the sheet's applies). */
+  clerkLimitFor(grade: string): string {
+    return this.current().gradeClerkLimit?.[grade] ?? '';
+  }
+
+  /** Sets a grade's own clerk limit ("" none) from a date; rejects (and changes nothing) when refused. */
+  async setGradeClerkLimit(sheetId: string, user: string, grade: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/clerk-limit/${encodeURIComponent(grade)}`,
           { value, from },
           { headers: headers(user) },
         ),

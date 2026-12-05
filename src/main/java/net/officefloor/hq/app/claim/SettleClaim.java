@@ -19,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
  * A claim with no proofs whose due is above the proof threshold in force for it (its grade's on its date, else the sheet's) cannot be settled:
  * that is refused (before the clerk limit is considered) and nothing changes.
  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
- * sheet's clerk limit (a due of n/a is within any limit; no limit allows any); above it the claim goes to
+ * clerk limit in force for it (its person's grade's on the sheet's today when one is set, else the sheet's) (a due of n/a is within any limit; no limit allows any); above it the claim goes to
  * PENDING instead, with no due fixed, to await a steward's approval.
  */
 public class SettleClaim {
@@ -34,18 +34,22 @@ public class SettleClaim {
             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
             throws InvalidClaimStatusException {
         Long due = check(claim, user, repository, people, rates, settings, sheets);
-        return fix(claim, user, due, repository, settings);
+        return fix(claim, user, due, repository, people, settings);
     }
 
     /**
      * Settles the claim, already checked, as the user at the due given, or moves it to PENDING when the user is a
-     * clerk and the due is above the sheet's clerk limit.
+     * clerk and the due is above the clerk limit in force for it.
      */
-    static Claim fix(Claim claim, String user, Long due, ClaimRepository repository, SettingsRepository settings)
+    static Claim fix(Claim claim, String user, Long due, ClaimRepository repository, PersonRepository people,
+            SettingsRepository settings)
             throws InvalidClaimStatusException {
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
                 && !"steward".equals(settings.role(claim.sheetId(), user))) {
-            Long limit = settings.clerkLimit(claim.sheetId());
+            net.officefloor.hq.app.person.Person person = people.find(claim.sheetId(), claim.personId());
+            java.time.LocalDate today = settings.sheetToday(claim.sheetId());
+            String grade = person == null || today == null ? null : person.gradeOn(today);
+            Long limit = settings.clerkLimitFor(claim.sheetId(), grade);
             if (limit != null && due > limit) {
                 return ClaimStatusChange.to(claim, ClaimStatus.PENDING, repository);
             }
