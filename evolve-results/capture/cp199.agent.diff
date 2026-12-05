@@ -1,0 +1,415 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 6ea911c95..45b377809 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -58,6 +58,8 @@ export interface Person {
+   statementLines?: string[];
+   /** The reason of the person's flag in force on the sheet's today; "" when none is. */
+   flag?: string;
++  /** The user who may approve or reject the person's PENDING claims as a steward may; "" when none. */
++  approver?: string;
+ }
+ 
+ /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
+@@ -316,6 +318,18 @@ export class People {
+     this.replace(person);
+   }
+ 
++  /** Sets the person's approver (a user name; "" = none); rejects (and changes nothing) when refused. */
++  async setApprover(sheetId: string, user: string, id: string, approver: string): Promise<void> {
++    const person = await firstValueFrom(
++      this.http.post<Person>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/approver`,
++        { user: approver },
++        { headers: headers(user) },
++      ),
++    );
++    this.replace(person);
++  }
++
+   /** Starts (true) or stops (false) the signed-in user watching the person; rejects (and changes nothing) when refused. */
+   async watch(sheetId: string, user: string, id: string, watched: boolean): Promise<void> {
+     const person = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 3387ad34b..c08bd533a 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -586,6 +586,24 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Flag
+             </button>
++            — approver <span data-testid="person-approver">{{ p.approver ?? '' }}</span>
++            <label [for]="'approver-' + p.id">Approver</label>
++            <input
++              type="text"
++              [id]="'approver-' + p.id"
++              data-testid="person-approver-input"
++              [value]="approverInput()[p.id] ?? ''"
++              (input)="setHoldDate(approverInput, p.id, value($event))"
++            />
++            <button
++              type="button"
++              data-testid="person-approver-save"
++              [attr.aria-label]="'Set approver of ' + p.name"
++              [attr.aria-busy]="settingApprover()[p.id] ?? false"
++              (click)="saveApprover(p)"
++            >
++              Set approver
++            </button>
+             — watched <span data-testid="person-watched">{{ p.watched ? 'yes' : 'no' }}</span>
+             <button
+               type="button"
+@@ -766,6 +784,10 @@ export class PeoplePanel {
+   protected readonly flagReason = signal<Record<string, string>>({});
+   /** The until-date typed for a flag, by person id ("" = the sheet's today). */
+   protected readonly flagUntil = signal<Record<string, string>>({});
++  /** The approver typed, by person id. */
++  protected readonly approverInput = signal<Record<string, string>>({});
++  /** An approver is waiting for its answer, by person id; another press meanwhile is ignored. */
++  protected readonly settingApprover = signal<Record<string, boolean>>({});
+   /** A flag is waiting for its answer, by person id; another press meanwhile is ignored. */
+   protected readonly flagging = signal<Record<string, boolean>>({});
+   /** A hold is waiting for its answer, by person id; another press meanwhile is ignored. */
+@@ -1584,6 +1606,29 @@ export class PeoplePanel {
+     }
+   }
+ 
++  /** Sets the person's approver to the user typed ("" = none). A refusal shows the error on the row. */
++  protected async saveApprover(p: Person): Promise<void> {
++    if (this.settingApprover()[p.id]) return;
++    this.setRowError(p.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const user = this.session.user() ?? '';
++    this.settingApprover.update((m) => ({ ...m, [p.id]: true }));
++    try {
++      await this.people.setApprover(sheet.id, user, p.id, (this.approverInput()[p.id] ?? '').trim());
++      this.approverInput.update((m) => {
++        const next = { ...m };
++        delete next[p.id];
++        return next;
++      });
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setRowError(p.id, reason || 'The approver of ' + p.name + ' could not be set: it must be a single user name.');
++    } finally {
++      this.settingApprover.update((m) => ({ ...m, [p.id]: false }));
++    }
++  }
++
+   /** Starts or stops the signed-in user watching the person. A refusal shows the error on the row. */
+   protected async watch(p: Person): Promise<void> {
+     if (this.watching()[p.id]) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+index 965514a48..76e07e1ba 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its figure
+  * (the one bound by a statement, else live) with its late charge on the sheet's today. Refused, changing
+- * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
++ * nothing, when the claim is not PENDING, the user is neither a steward nor the person's approver, or the user opened or last edited the claim, or it has no proofs
+  * and its due is above the proof threshold in force for it (its grade's on its date, else the sheet's).
+  */
+ public class ApproveClaim {
+@@ -19,7 +19,7 @@ public class ApproveClaim {
+             RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
+             throws InvalidClaimStatusException {
+         String user = AuditLine.user(request);
+-        StewardCheck.check(claim, settings, user, "approve");
++        StewardCheck.check(claim, settings, people, user, "approve");
+         if (claim.openedBy() != null && claim.openedBy().equals(user)) {
+             throw new InvalidClaimStatusException("The user who opened a claim cannot approve it.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RejectClaim.java b/src/main/java/net/officefloor/hq/app/claim/RejectClaim.java
+index 0d3bc4dd5..322eda986 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RejectClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RejectClaim.java
+@@ -2,17 +2,18 @@ package net.officefloor.hq.app.claim;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
+ import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * A steward rejects a PENDING claim: it goes back to OPEN, bound again by its person's last statement when that
+- * statement included it. Refused, changing nothing, when the claim is not PENDING or the user is not a steward.
++ * statement included it. Refused, changing nothing, when the claim is not PENDING or the user is neither a steward nor the person's approver.
+  */
+ public class RejectClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository, SettingsRepository settings,
+-            HttpServletRequest request) throws InvalidClaimStatusException {
+-        StewardCheck.check(claim, settings, AuditLine.user(request), "reject");
++            PersonRepository people, HttpServletRequest request) throws InvalidClaimStatusException {
++        StewardCheck.check(claim, settings, people, AuditLine.user(request), "reject");
+         if (!repository.changeStatus(claim.id(), ClaimStatus.PENDING, ClaimStatus.OPEN)) {
+             throw new InvalidClaimStatusException("Only a PENDING claim can be rejected.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/StewardCheck.java b/src/main/java/net/officefloor/hq/app/claim/StewardCheck.java
+index f83104ab9..f44fa16c1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/StewardCheck.java
++++ b/src/main/java/net/officefloor/hq/app/claim/StewardCheck.java
+@@ -1,19 +1,23 @@
+ package net.officefloor.hq.app.claim;
+ 
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.setting.SettingsRepository;
+ 
+-/** Refuses an approval or rejection of a claim that is not PENDING, or by a user who is not a steward. */
++/**
++ * Refuses an approval or rejection of a claim that is not PENDING, or by a user who is neither a steward nor the
++ * approver of the claim's person.
++ */
+ final class StewardCheck {
+     private StewardCheck() {
+     }
+ 
+-    static void check(Claim claim, SettingsRepository settings, String user, String action)
++    static void check(Claim claim, SettingsRepository settings, PersonRepository people, String user, String action)
+             throws InvalidClaimStatusException {
+         if (claim.status() != ClaimStatus.PENDING) {
+             throw new InvalidClaimStatusException("Only a PENDING claim can be " + action + "d; this one is " + claim.status() + ".");
+         }
+-        if (!"steward".equals(settings.role(claim.sheetId(), user))) {
+-            throw new InvalidClaimStatusException("Only a steward can " + action + " a PENDING claim.");
++        if (!"steward".equals(settings.role(claim.sheetId(), user)) && !user.equals(people.approver(claim.personId()))) {
++            throw new InvalidClaimStatusException("Only a steward or the person's approver can " + action + " a PENDING claim.");
+         }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java b/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java
+new file mode 100644
+index 000000000..02cde774a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of setting a person's approver: the user name (blank = none). */
++public record ApproverRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 04aec0d8a..d99b543da 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -386,6 +386,26 @@ public class PersonRepository {
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
++    /** Sets the person's approver (null = none). */
++    public void setApprover(long id, String user) {
++        jdbc.update("UPDATE person SET approver = ? WHERE id = ?", user, id);
++    }
++
++    /** The person's approver, or null when they have none. */
++    public String approver(long id) {
++        List<String> found = jdbc.query("SELECT approver FROM person WHERE id = ? AND approver IS NOT NULL",
++                (rs, i) -> rs.getString("approver"), id);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** The sheet's approvers, by person id (only people who have one). */
++    public java.util.Map<Long, String> approvers(String sheetId) {
++        java.util.Map<Long, String> out = new java.util.HashMap<>();
++        jdbc.query("SELECT id, approver FROM person WHERE sheet_id = ? AND approver IS NOT NULL",
++                rs -> { out.put(rs.getLong("id"), rs.getString("approver")); }, sheetId);
++        return out;
++    }
++
+     /** The reasons of the sheet's flags in force on the sheet's today, by person id. */
+     public java.util.Map<Long, String> flagsInForce(String sheetId) {
+         java.util.Map<Long, String> out = new java.util.HashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index b393f4f9a..581ac19ab 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -15,20 +15,28 @@ import net.officefloor.hq.app.claim.Claim;
+  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
+  * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
+  * ("<statement date> <due-total>"), in the order taken (by the sheet's today each was taken on); {@code flag} the
+- * reason of their flag in force on the sheet's today ("" when none).
++ * reason of their flag in force on the sheet's today ("" when none); {@code approver} the user who may approve
++ * or reject their PENDING claims as a steward may ("" when none).
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+         java.util.List<HoldResponse> holds,
+         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
+         java.util.List<String> aliases, boolean clashing, String origin, java.util.List<HoldResponse> pastRetirements, String tags,
+-        java.util.List<String> snapshots, java.util.List<String> statementLines, String flag) {
++        java.util.List<String> snapshots, java.util.List<String> statementLines, String flag, String approver) {
+ 
+     /** This person with the reason of their flag in force on the sheet's today ("" when none). */
+     public PersonResponse withFlag(String reason) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retired,
+                 retiredFrom, held, holds, patrons, grades, watched, terms, contact, aliases, clashing, origin,
+-                pastRetirements, tags, snapshots, statementLines, reason == null ? "" : reason);
++                pastRetirements, tags, snapshots, statementLines, reason == null ? "" : reason, approver);
++    }
++
++    /** This person with their approver ("" when none). */
++    public PersonResponse withApprover(String user) {
++        return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retired,
++                retiredFrom, held, holds, patrons, grades, watched, terms, contact, aliases, clashing, origin,
++                pastRetirements, tags, snapshots, statementLines, flag, user == null ? "" : user);
+     }
+ 
+     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
+@@ -74,6 +82,6 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.pastRetirements().stream().map(r -> new HoldResponse(r.from().toString(), r.to().toString())).toList(),
+                 p.tags() == null ? "" : p.tags(),
+                 p.snapshots() == null ? java.util.List.of() : p.snapshots(),
+-                p.statementLines() == null ? java.util.List.of() : p.statementLines(), "");
++                p.statementLines() == null ? java.util.List.of() : p.statementLines(), "", "");
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordApproverSet.java b/src/main/java/net/officefloor/hq/app/person/RecordApproverSet.java
+new file mode 100644
+index 000000000..b3594e3aa
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordApproverSet.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the approver set (APPROVER_SET name= user=); the person goes on. */
++public class RecordApproverSet {
++    public Person record(@Parameter Person person, @Val ValidApprover approver, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("APPROVER_SET", person.sheetId(), AuditLine.user(request),
++                "name=" + person.name(), "user=" + approver.user()));
++        return person;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index 80419b39d..be509c3b7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -25,14 +25,15 @@ public class RespondWithPeople {
+         String user = AuditLine.user(request);
+         Set<String> treeNames = repository.namesInSheets(sheets.tree(sheet));
+         java.util.Map<Long, String> flags = repository.flagsInForce(sheet);
++        java.util.Map<Long, String> approvers = repository.approvers(sheet);
+         LocalDate asOf = AsOfView.of(request);
+         if (asOf != null) {
+             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
+             Set<Long> watched = then.watchedBy(user);
+-            response.send(then.people().stream().map(p -> p.withSnapshotsBefore(asOf)).map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id()))).toList());
++            response.send(then.people().stream().map(p -> p.withSnapshotsBefore(asOf)).map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id())).withApprover(approvers.get(p.id()))).toList());
+             return;
+         }
+         Set<Long> watched = watches.watchedBy(sheet, user);
+-        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id()))).toList());
++        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames)).withFlag(flags.get(p.id())).withApprover(approvers.get(p.id()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+index 1f7f77051..3ad0334b6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+@@ -13,6 +13,6 @@ public class RespondWithPerson {
+         boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
+         String flag = people.flagsInForce(person.sheetId()).get(person.id());
+         response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing)
+-                .withFlag(flag));
++                .withFlag(flag).withApprover(people.approver(person.id())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/SetApprover.java b/src/main/java/net/officefloor/hq/app/person/SetApprover.java
+new file mode 100644
+index 000000000..af06e3613
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/SetApprover.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Sets the person's approver, replacing any they had ("" clears it); the person goes on. */
++public class SetApprover {
++    public Person apply(@Val ValidApprover request, @Val Person person, PersonRepository repository) {
++        repository.setApprover(person.id(), request.user().isEmpty() ? null : request.user());
++        return person;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidApprover.java b/src/main/java/net/officefloor/hq/app/person/ValidApprover.java
+new file mode 100644
+index 000000000..0f3924f64
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidApprover.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** An approver once read and checked: the trimmed user name ("" = none). */
++public record ValidApprover(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java b/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java
+new file mode 100644
+index 000000000..ce9c9cbc8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the approver from the body; refuses a user name with spaces inside or longer than 200 characters. */
++public class ValidateApprover {
++    public void validate(@RequestBody(required = false) ApproverRequest request, Out<ValidApprover> body)
++            throws InvalidPersonException {
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.length() > 200 || user.chars().anyMatch(Character::isWhitespace)) {
++            throw new InvalidPersonException("An approver must be a single user name.");
++        }
++        body.set(new ValidApprover(user));
++    }
++}
+diff --git a/src/main/resources/db/migration/V103__person_approver.sql b/src/main/resources/db/migration/V103__person_approver.sql
+new file mode 100644
+index 000000000..efd7cc13a
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__person_approver.sql
+@@ -0,0 +1,3 @@
++-- A person's approver: a user name who may approve or reject the person's PENDING claims as a steward may
++-- (still not one they opened or last edited). NULL when the person has none.
++ALTER TABLE person ADD COLUMN approver VARCHAR(200);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.POST.yml
+new file mode 100644
+index 000000000..34e6d7945
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.POST.yml
+@@ -0,0 +1,26 @@
++# Sets the person's approver (a user name; blank = none); 404 when not on the sheet. Audits APPROVER_SET.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.person.ValidateApprover
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: load
++load:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.SetApprover
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.RecordApproverSet
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPerson
++  govern: [ transaction ]
