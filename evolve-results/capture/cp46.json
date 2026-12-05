@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7f5a666f9e8be022cfc596573d2ab0362766bca8",
+  "reset_sha": "",
+  "preagent_sha": "bcafaf18dad2311c36bcf67234f932ce7dacb611",
+  "prev_sha": "bcafaf18dad2311c36bcf67234f932ce7dacb611",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7022306,
+    "input_tokens": 30,
+    "output_tokens": 6484,
+    "cache_read_tokens": 646593,
+    "cache_creation_tokens": 55389,
+    "num_turns": 16,
+    "duration_ms": 292598,
+    "duration_api_ms": 61737,
+    "model": "claude-opus-5-5",
+    "session_id": "4ee43af6-9adc-490f-8912-09e59142daa6",
+    "stop_reason": "success",
+    "result_text": "I added re-settling for SETTLED claims, and all 4 acceptance tests in `bin/e2e` now pass.\n\n**Server**\n- **New endpoint** `POST /api/sheets/{sheetId}/claims/{claimId}/resettle` (`.../claims/{claimId}/resettle.POST.yml`). It is built the same way as settle: load the claim, check the period, take the figures before the change, apply, audit, record the rollup, respond.\n- **`ResettleClaim`** refuses the action unless the claim is SETTLED and the user is a steward. A claim dated in a closed period is refused by the existing period check. Each refusal shows the usual claim error and writes nothing.\n  - To get the new figure, it works the claim out as if it were an OPEN claim with no statement binding it. So it uses today's rate, grade, floor and late charge, and saves that as the settled due.\n  - The claim stays marked as stated (the test expects that).\n- **`RecordClaimResettled`** adds a new `SETTLED` line to the claim's status log showing the new due. It then writes `CLAIM_RESETTLED \u2026 number=N old=<previous> new=<new>`, with `n/a` when a figure is missing. ROLLUP and TOTALS lines follow only when the figures actually moved, as they do for other claim changes.\n- **`ResettledClaim`** is a small record that carries the previous figure from the apply step to the audit step.\n\n**Front end**\n- Every claim row now has a \"Re-settle\" button (`data-testid=\"claim-resettle\"`). It goes through the same action path as settle, approve and the others, so a refusal shows `claim-error` on that row.\n- The button shows on every claim, not just SETTLED ones, because the test presses it on an OPEN claim and expects the error.\n- `'resettle'` is added to `ClaimAction`.\n\nNo database migration was needed: re-settling reuses the existing settled-due column and status log table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7022306,
+        "num_turns": 16,
+        "duration_ms": 292598,
+        "duration_api_ms": 61737,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

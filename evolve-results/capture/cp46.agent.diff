@@ -1,0 +1,153 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 6c9316f36..9c18878ba 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -34,7 +34,7 @@ export interface Claim {
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
+ /** A change of a claim's status, as the server's route names it. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ 
+ /** Whether a claim is open: OPEN, or PENDING (settled above the clerk limit, awaiting a steward). */
+ export function isOpen(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 8acdce884..c75bd5fa5 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -80,6 +80,8 @@ import { Settings } from '../../core/settings';
+             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+           <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
+             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
++          <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
++            [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+           <label [for]="'claim-reject-reason-' + c.id">Reason</label>
+@@ -180,7 +182,7 @@ export class PersonClaims {
+   }
+ 
+   /**
+-   * Opens, settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
++   * Opens, settles, re-settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
+    * allow shows the error on its row.
+    */
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimResettled.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimResettled.java
+new file mode 100644
+index 000000000..34b9a2a04
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimResettled.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Logs the re-settled claim's new SETTLED line and audits CLAIM_RESETTLED (old= new=); the claim goes on. */
++public class RecordClaimResettled {
++    public Claim record(@Parameter ResettledClaim resettled, HttpServletRequest request, ClaimLog log,
++            PersonRepository people, Audit audit) {
++        Claim claim = resettled.claim();
++        String user = AuditLine.user(request);
++        log.record(claim, user);
++        ClaimAudit.record(audit, "CLAIM_RESETTLED", claim, user, people,
++                "old=" + money(resettled.oldDueCents()), "new=" + money(claim.settledDueCents()));
++        return claim;
++    }
++
++    private static String money(Long cents) {
++        return cents == null ? "n/a" : Claim.money(cents);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+new file mode 100644
+index 000000000..650679eac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * A steward re-settles a SETTLED claim: its due is frozen again at the figure it would have today as an OPEN
++ * claim bound by no statement — today's rates, grades, floor and late charge. Refused, changing nothing, when
++ * the claim is not SETTLED or the user is not a steward.
++ */
++public class ResettleClaim {
++    public ResettledClaim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
++            RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
++            throws InvalidClaimStatusException {
++        String user = AuditLine.user(request);
++        if (claim.status() != ClaimStatus.SETTLED) {
++            throw new InvalidClaimStatusException("Only a SETTLED claim can be re-settled; this one is "
++                    + claim.status() + ".");
++        }
++        if (!"steward".equals(settings.role(claim.sheetId(), user))) {
++            throw new InvalidClaimStatusException("Only a steward can re-settle a claim.");
++        }
++        Long old = SettlingDue.of(claim, repository, people, rates, settings, sheets);
++        Claim asOpen = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amountCents(), claim.date(),
++                claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
++                claim.corrects(), claim.dueBy());
++        Long due = SettlingDue.of(asOpen, repository, people, rates, settings, sheets);
++        repository.setSettledDue(claim.id(), due);
++        return new ResettledClaim(claim.withSettledDue(due), old);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ResettledClaim.java b/src/main/java/net/officefloor/hq/app/claim/ResettledClaim.java
+new file mode 100644
+index 000000000..0f96bb88b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ResettledClaim.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A claim just re-settled, with the figure it had before (null when none). */
++public record ResettledClaim(Claim claim, Long oldDueCents) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml
+new file mode 100644
+index 000000000..31725d530
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml
+@@ -0,0 +1,29 @@
++# A steward re-settles a SETTLED claim at the figure it would have today as an open claim bound by no
++# statement; refused (409, nothing written) for anyone else, any other status, or a claim in a closed period.
++load:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ transaction ]
++  next: period
++period:
++  class: net.officefloor.hq.app.claim.CheckClaimPeriod
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ResettleClaim
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimResettled
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
++  govern: [ transaction ]
