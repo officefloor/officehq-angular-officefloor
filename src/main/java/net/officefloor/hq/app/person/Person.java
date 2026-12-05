@@ -59,7 +59,17 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
-     * The terms in days for a claim of theirs dated {@code date}: their own terms, else those of their grade
+     * The terms in days for a claim of theirs created now: those in force on the sheet's today (the day the claim
+     * is created), whatever the claim's date — their own terms, else those of the grade they have that day, else
+     * the sheet's that day.
+     */
+    public int termsForNewClaim(net.officefloor.hq.app.setting.SettingsRepository settings) {
+        LocalDate today = settings.sheetToday(sheetId);
+        return termsOn(settings, today != null ? today : LocalDate.now());
+    }
+
+    /**
+     * The terms in days in force on {@code date}: their own terms, else those of their grade
      * in force then, else the sheet's then.
      */
     public int termsOn(net.officefloor.hq.app.setting.SettingsRepository settings, LocalDate date) {

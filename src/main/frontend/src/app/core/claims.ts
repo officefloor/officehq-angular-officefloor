@@ -25,7 +25,7 @@ export interface Claim {
   statedDue: string;
   /** For a correction (a negative amount), the number of the SETTLED claim it corrects; "" otherwise. */
   corrects: string;
-  /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms of its person's grade then). */
+  /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms in force on the day it was created). */
   dueBy: string;
   /** Its status log, oldest first: `<STATUS> by <user> on <date> due=<due>`, one line per status it has had. */
   log: string[];

@@ -43,7 +43,7 @@ public class SplitClaim {
         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
         Person person = people.find(claim.sheetId(), claim.personId());
         LocalDate date = claim.date();
-        int terms = person.termsOn(settings, date);
+        int terms = person.termsForNewClaim(settings);
         LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, terms);
         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
                 claim.lateEntry(), terms);

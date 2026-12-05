@@ -57,7 +57,7 @@ public class AddPastedClaims {
         ValidClaim valid = line.claim();
         Person person = line.person();
         LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
-        int terms = person.termsOn(settings, date);
+        int terms = person.termsForNewClaim(settings);
         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
         Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
                 valid.corrects(), dueBy, terms);

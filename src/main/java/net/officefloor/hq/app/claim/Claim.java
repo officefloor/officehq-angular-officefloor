@@ -8,7 +8,7 @@ import java.time.LocalDate;
  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
- * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date, in
+ * its due-by, fixed when it was created (its date plus the terms in force on the day it was created — the sheet's today then — in
  * business days) and fixed again with those terms whenever a holiday is added on or before it (unless SETTLED or VOID), and
  * the date it is deferred until (null when it was never deferred), and how many proofs it has, and
  * the number of the claim it was split from (null when it was not split from one), and whether it was added

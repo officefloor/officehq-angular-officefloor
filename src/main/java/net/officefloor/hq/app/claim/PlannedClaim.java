@@ -21,7 +21,7 @@ public final class PlannedClaim {
     public static Claim add(String sheetId, Person person, long amountCents, LocalDate date, String user,
             ClaimRepository repository, SettingsRepository settings, HolidayRepository holidays,
             PeriodRepository periods, ClaimLog log, PersonRepository people, Audit audit) {
-        int terms = person.termsOn(settings, date);
+        int terms = person.termsForNewClaim(settings);
         LocalDate dueBy = holidays.dueBy(sheetId, date, terms);
         try {
             ClosedPeriodGuard.check(sheetId, dueBy, periods);

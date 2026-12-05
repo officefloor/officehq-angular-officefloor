@@ -20,8 +20,8 @@ public class CheckQuickAddPeriod {
             PeriodRepository periods, SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
         Person found = people.findByName(sheet.id(), name.name());
-        int terms = found != null ? found.termsOn(settings, date)
-                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, date);
+        int terms = found != null ? found.termsForNewClaim(settings)
+                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, sheet.todayDate());
         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
         Period closed = periods.closedContaining(sheet.id(), dueBy);
         if (closed != null) {

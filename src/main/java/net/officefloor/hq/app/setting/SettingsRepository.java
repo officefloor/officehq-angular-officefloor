@@ -125,6 +125,11 @@ public class SettingsRepository {
     }
 
     /** The sheet's today; null when the sheet does not exist yet. */
+    public java.time.LocalDate sheetToday(String sheetId) {
+        return today(sheetId);
+    }
+
+    /** The sheet's today; null when the sheet does not exist yet. */
     private java.time.LocalDate today(String sheetId) {
         List<java.time.LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);

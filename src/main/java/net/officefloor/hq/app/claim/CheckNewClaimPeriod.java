@@ -15,6 +15,6 @@ public class CheckNewClaimPeriod {
     public void check(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, PeriodRepository periods,
             SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
-        ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+        ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsForNewClaim(settings)), periods);
     }
 }

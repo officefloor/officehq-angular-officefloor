@@ -97,7 +97,7 @@ public class CheckClaimPaste {
             try {
                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
                 ClosedPeriodGuard.check(sheet.id(), draft != null ? draft.dueBy()
-                        : holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+                        : holidays.dueBy(sheet.id(), date, person.termsForNewClaim(settings)), periods);
             } catch (ClaimInClosedPeriodException e) {
                 throw new ClaimInClosedPeriodException(at + e.getMessage());
             }
