@@ -18,6 +18,8 @@ export interface Period {
   personTotals: Record<string, string>;
   /** Soft-closed (with closed): its figures are fixed, but claims due by inside it can still be added and changed. */
   soft?: boolean;
+  /** The most OPEN or PENDING claims a person may have in it; "" for no cap. */
+  cap?: string;
 }
 
 /** A date: yyyy-mm-dd. */
@@ -48,11 +50,11 @@ export class Periods {
   }
 
   /** Adds a period; rejects (and changes nothing) when refused. */
-  async add(sheetId: string, user: string, name: string, from: string, to: string): Promise<void> {
+  async add(sheetId: string, user: string, name: string, from: string, to: string, cap = ''): Promise<void> {
     const period = await firstValueFrom(
       this.http.post<Period>(
         `/api/sheets/${encodeURIComponent(sheetId)}/periods`,
-        { name, from, to },
+        { name, from, to, cap },
         { headers: headers(user) },
       ),
     );

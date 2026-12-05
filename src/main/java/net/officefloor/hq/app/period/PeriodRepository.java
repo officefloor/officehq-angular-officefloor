@@ -27,12 +27,13 @@ public class PeriodRepository {
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> personTotals
                         .computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(3)),
                 sheetId);
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft FROM period"
+        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
-                        Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft")),
+                        Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft"),
+                        (Integer) rs.getObject("claim_cap", Integer.class)),
                 sheetId);
     }
 
@@ -82,14 +83,15 @@ public class PeriodRepository {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, p.name());
             ps.setDate(3, Date.valueOf(p.from()));
             ps.setDate(4, Date.valueOf(p.to()));
+            ps.setObject(5, p.cap());
             return ps;
         }, keys);
-        return new Period(keys.getKey().longValue(), sheetId, p.name(), p.from(), p.to());
+        return new Period(keys.getKey().longValue(), sheetId, p.name(), p.from(), p.to(), p.cap());
     }
 }

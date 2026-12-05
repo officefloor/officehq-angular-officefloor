@@ -130,8 +130,8 @@ public class SheetCloneRepository {
 
         // periods, all open
         for (Long id : ids("SELECT id FROM period WHERE sheet_id = ? ORDER BY id", from)) {
-            jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, closed, closed_total, soft)"
-                    + " SELECT ?, name, from_date, to_date, FALSE, NULL, FALSE FROM period WHERE id = ?", to, id);
+            jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap)"
+                    + " SELECT ?, name, from_date, to_date, FALSE, NULL, FALSE, claim_cap FROM period WHERE id = ?", to, id);
         }
 
         // claims: person by person in list order, each person's in the order they are listed (oldest first)

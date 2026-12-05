@@ -36,7 +36,7 @@ public class GeneratePeriods {
             boolean clash = existing.stream().anyMatch(p -> p.name().toLowerCase(Locale.ROOT).equals(name)
                     || p.overlaps(start, end));
             if (clash) continue;
-            Period period = repository.add(sheet.id(), new ValidPeriod(name, start, end));
+            Period period = repository.add(sheet.id(), new ValidPeriod(name, start, end, null));
             audit.record(AuditLine.of("PERIOD_ADDED", sheet.id(), user,
                     "period=" + period.name(), "from=" + period.from(), "to=" + period.to()));
             existing.add(period);

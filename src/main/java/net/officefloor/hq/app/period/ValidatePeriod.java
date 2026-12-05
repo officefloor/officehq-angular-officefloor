@@ -5,7 +5,8 @@ import java.time.format.DateTimeParseException;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Reads the period; refuses a blank name, a from or to that is not a date (yyyy-mm-dd), or a to before the from. */
+/** Reads the period; refuses a blank name, a from or to that is not a date (yyyy-mm-dd), a to before the from, or a cap
+ * that is not a whole number of 1 or more (blank: none). */
 public class ValidatePeriod {
     public void validate(@RequestBody PeriodRequest request, Out<ValidPeriod> body) throws InvalidPeriodException {
         String name = request == null || request.name() == null ? "" : request.name().trim();
@@ -20,7 +21,16 @@ public class ValidatePeriod {
         if (to.isBefore(from)) {
             throw new InvalidPeriodException("The period's to-date must be on or after its from-date.");
         }
-        body.set(new ValidPeriod(name, from, to));
+        body.set(new ValidPeriod(name, from, to, cap(request.cap())));
+    }
+
+    private static Integer cap(String text) throws InvalidPeriodException {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return null;
+        if (!t.matches("\\d{1,9}") || Integer.parseInt(t) < 1) {
+            throw new InvalidPeriodException("The period's cap must be a whole number of 1 or more, or blank for none.");
+        }
+        return Integer.parseInt(t);
     }
 
     private static LocalDate date(String text, String which) throws InvalidPeriodException {

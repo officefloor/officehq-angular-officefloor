@@ -30,9 +30,33 @@ public class OpenClaim {
         if (!settings.allowed(claim.sheetId(), user, "open")) {
             throw new InvalidClaimStatusException("Your role may not open a claim.");
         }
+        if (claim.status().canBecome(ClaimStatus.OPEN)) {
+            checkCap(claim, repository, periods);
+        }
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
         return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
+    }
+
+    /**
+     * Refuses opening the claim when the period it belongs to (that of its due-by) has a cap and the claim's
+     * person already has that many OPEN or PENDING claims in it.
+     */
+    static void checkCap(Claim claim, ClaimRepository repository, PeriodRepository periods)
+            throws InvalidClaimStatusException {
+        if (claim.dueBy() == null) return;
+        Period period = periods.list(claim.sheetId()).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
+                .orElse(null);
+        if (period == null || period.cap() == null) return;
+        periods.lockSheet(claim.sheetId()); // one opening at a time counts against the cap
+        long open = repository.list(claim.sheetId()).stream()
+                .filter(c -> c.id() != claim.id() && c.personId() == claim.personId() && c.status().isOpen()
+                        && c.dueBy() != null && period.contains(c.dueBy()))
+                .count();
+        if (open >= period.cap()) {
+            throw new InvalidClaimStatusException("The person already has " + open + " open claim"
+                    + (open == 1 ? "" : "s") + " in period " + period.name() + ", its cap.");
+        }
     }
 
     /**

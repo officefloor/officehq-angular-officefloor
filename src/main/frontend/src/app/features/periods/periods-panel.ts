@@ -7,7 +7,7 @@ import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
-// closed) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
+// closed), its cap on each person's open claims (blank: none) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
 @Component({
   selector: 'app-periods-panel',
   template: `
@@ -36,6 +36,14 @@ import { Settings } from '../../core/settings';
           data-testid="period-form-to"
           [value]="to()"
           (input)="to.set(value($event)); error.set('')"
+        />
+        <label for="period-cap">Cap on open claims per person</label>
+        <input
+          id="period-cap"
+          inputmode="numeric"
+          data-testid="period-form-cap"
+          [value]="cap()"
+          (input)="cap.set(value($event)); error.set('')"
         />
         <button type="submit" data-testid="period-form-submit">Add period</button>
       </form>
@@ -86,6 +94,7 @@ import { Settings } from '../../core/settings';
             <span data-testid="period-to">{{ p.to }}</span>
             (<span data-testid="period-fy">{{ settings.fiscalYearOf(p.from) }}</span>)
             — due <span data-testid="period-due-total">{{ p.closed ? p.closedTotal : money(dueTotals().get(p.id) ?? 0) }}</span>
+            — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</span>
             @if (!p.closed || p.soft) {
               <button type="button" data-testid="period-close" (click)="close(p)"
@@ -112,6 +121,7 @@ export class PeriodsPanel {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal('');
   /** The error of each period's last refused action, by period id. */
   protected readonly rowError = signal<Record<string, string>>({});
@@ -234,6 +244,7 @@ export class PeriodsPanel {
     const name = this.name().trim();
     const from = this.from().trim();
     const to = this.to().trim();
+    const cap = this.cap().trim();
     if (!name) {
       this.error.set('The period needs a name.');
       return;
@@ -246,12 +257,17 @@ export class PeriodsPanel {
       this.error.set("The period's to-date must be on or after its from-date.");
       return;
     }
+    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      this.error.set("The period's cap must be a whole number of 1 or more, or blank for none.");
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.periods.add(sheet.id, this.session.user() ?? '', name, from, to);
+      await this.periods.add(sheet.id, this.session.user() ?? '', name, from, to, cap);
       this.name.set('');
       this.from.set('');
       this.to.set('');
+      this.cap.set('');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || 'The period could not be added.');
