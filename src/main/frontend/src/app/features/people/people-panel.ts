@@ -77,6 +77,25 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
         />
         <label for="show-retired">Show retired</label>
       </p>
+      <p>
+        <button
+          type="button"
+          data-testid="bulk-open"
+          [attr.aria-busy]="bulkOpening()"
+          (click)="bulkOpen()"
+        >
+          Open selected claims
+        </button>
+        @if (bulkOpenResult(); as r) {
+          <span role="status">
+            opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
+            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
+      @if (bulkOpenError()) {
+        <p role="alert" data-testid="bulk-open-error">{{ bulkOpenError() }}</p>
+      }
       <ul data-testid="person-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -216,6 +235,12 @@ export class PeoplePanel {
   /** The refusal of a patron shown on a person's row, by person id. */
   protected readonly patronError = signal<Record<string, string>>({});
 
+  /** How many the last bulk open opened and refused; null while one runs or before the first. */
+  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+  /** A bulk open is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkOpening = signal(false);
+  protected readonly bulkOpenError = signal('');
+
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
@@ -290,6 +315,24 @@ export class PeoplePanel {
       .list()
       .filter((o) => ids.has(o.id))
       .reduce((s, o) => s + (this.personDue(o) ?? 0), 0);
+  }
+
+  /** Opens the ticked claims together and shows how many were opened and refused. */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpening()) return;
+    this.bulkOpenResult.set(null);
+    this.bulkOpenError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.bulkOpening.set(true);
+    try {
+      this.bulkOpenResult.set(await this.claims.bulkOpen(sheet.id, this.session.user() ?? ''));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.bulkOpenError.set(reason || 'The selected claims could not be opened.');
+    } finally {
+      this.bulkOpening.set(false);
+    }
   }
 
   protected setPatronChoice(id: string, patronId: string): void {

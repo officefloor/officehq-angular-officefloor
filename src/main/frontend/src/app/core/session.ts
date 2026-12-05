@@ -31,6 +31,7 @@ export class Session {
     this.sheet.set(null);
     this.people.list.set([]);
     this.claims.list.set([]);
+    this.claims.selected.set(new Set());
     this.rates.list.set([]);
     this.periods.list.set([]);
     this.settings.reset();
@@ -52,6 +53,7 @@ export class Session {
     this.sheet.set(sheet);
     this.people.list.set(people);
     this.claims.list.set(claims);
+    this.claims.selected.set(new Set());
     this.rates.list.set(rates);
     this.periods.list.set(periods);
     this.settings.current.set(settings);

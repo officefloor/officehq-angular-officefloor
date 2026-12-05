@@ -56,6 +56,13 @@ import { Settings } from '../../core/settings';
     <ul data-testid="claim-list">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <input
+            type="checkbox"
+            data-testid="claim-select"
+            [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date"
+            [checked]="store.selected().has(c.id)"
+            (change)="store.select(c.id, checked($event))"
+          />
           @if (c.number) {<span aria-hidden="true">#</span>}<span data-testid="claim-number">{{ c.number }}</span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
@@ -99,7 +106,7 @@ export class PersonClaims {
   /** The person's dated grades: a claim uses the one in force on its date. */
   readonly grades = input.required<GradeFrom[]>();
 
-  private readonly store = inject(Claims);
+  protected readonly store = inject(Claims);
   private readonly session = inject(Session);
   private readonly rates = inject(Rates);
   protected readonly periods = inject(Periods);
@@ -158,6 +165,10 @@ export class PersonClaims {
       else delete next[id];
       return next;
     });
+  }
+
+  protected checked(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
   }
 
   protected value(e: Event): string {

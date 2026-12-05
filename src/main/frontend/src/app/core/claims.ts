@@ -130,6 +130,19 @@ export class Claims {
 
   readonly list = signal<Claim[]>([]);
 
+  /** The ids of the claims ticked for a bulk action. */
+  readonly selected = signal<ReadonlySet<string>>(new Set());
+
+  /** Ticks or unticks a claim for a bulk action. */
+  select(id: string, on: boolean): void {
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
   /** The claims that count toward the live totals: OPEN and SETTLED, but not the OPEN claims of a held person. */
   private readonly counted = computed(() => {
     const held = new Set(this.people.list().filter((p) => p.held).map((p) => p.id));
@@ -179,6 +192,24 @@ export class Claims {
   /** Re-reads the sheet's claims from the store and shows them. */
   async reload(sheetId: string, user: string): Promise<void> {
     this.list.set(await this.fetch(sheetId, user));
+  }
+
+  /**
+   * Opens the ticked claims together, in list order; each that cannot be opened is left as it is. Shows the
+   * claims as they now are, unticks them all and gives back how many were opened and refused.
+   */
+  async bulkOpen(sheetId: string, user: string): Promise<{ opened: number; refused: number }> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ opened: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-open`,
+        { ids },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    await this.reload(sheetId, user);
+    return result;
   }
 
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
