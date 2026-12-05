@@ -283,10 +283,10 @@ export class Claims {
     return !this.leftOut(c, today);
   }
 
-  /** Each person's claimed (counted claims only), in cents, by person id. */
+  /** Each person's claimed (counted claims only, leaving out claims that correct another), in cents, by person id. */
   readonly claimedByPerson = computed(() => {
     const out = new Map<string, number>();
-    for (const c of this.counted()) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.counted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
     return out;
   });
 
@@ -297,8 +297,8 @@ export class Claims {
     return out;
   });
 
-  /** Everyone's claimed (counted claims only) added up, in cents. */
-  readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
+  /** Everyone's claimed (counted claims only, leaving out claims that correct another) added up, in cents. */
+  readonly total = computed(() => this.counted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
 
   /**
    * Whether a claim's live figures (the rate step and the late charge) round half up: the date that

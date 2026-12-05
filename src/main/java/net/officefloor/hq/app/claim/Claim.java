@@ -75,6 +75,11 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return amountCents < 0;
     }
 
+    /** Whether the claim corrects another (names the claim it corrects): it adds nothing to claimed. */
+    public boolean correctsAnother() {
+        return corrects != null && !corrects.isBlank();
+    }
+
     /** Whether the claim counts toward claimed, due and every total: OPEN, PENDING and SETTLED do. */
     public boolean counts() {
         return status.isOpen() || status == ClaimStatus.SETTLED;
