@@ -53,6 +53,8 @@ export interface Claim {
   batch?: string;
   /** Its lines, in the order added: `<label> <qty> x <unit>`. With lines, its amount is their total. */
   lines?: string[];
+  /** Where it stands among rate saves: a forward-only rate applies to it only when this is above the rate's forwardAfter. */
+  mark?: number;
 }
 
 /** A claim's tags as a list, sorted. */

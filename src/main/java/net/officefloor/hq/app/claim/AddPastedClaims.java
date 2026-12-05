@@ -81,7 +81,7 @@ public class AddPastedClaims {
         Claim updated = new Claim(c.id(), c.sheetId(), c.personId(), valid.amountCents(), c.date(), c.note(),
                 c.status(), c.number(), c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(),
                 c.corrects(), c.dueBy(), c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(),
-                ref, c.tags());
+                ref, c.tags(), c.mark());
         repository.update(updated);
         repository.setEditedBy(c.id(), user);
         locks.release(c.sheetId(), c.id());

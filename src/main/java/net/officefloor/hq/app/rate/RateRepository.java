@@ -16,42 +16,75 @@ public class RateRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's rates, by grade then from-date (the one from the beginning of time first). */
+    /**
+     * The sheet's rates, by grade then from-date (the one from the beginning of time first), each the newest of its
+     * versions, carrying the older ones (newest first) for claims a forward-only version does not apply to.
+     */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?"
+        java.util.Map<String, List<Rate>> olderByKey = new java.util.HashMap<>();
+        jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date, version, forward_after FROM rate_version"
+                + " WHERE sheet_id = ? ORDER BY version DESC, id DESC", rs -> {
+                    Rate r = map(rs, null);
+                    olderByKey.computeIfAbsent(key(r.grade(), r.from()), k -> new java.util.ArrayList<>()).add(r);
+                }, sheetId);
+        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ?"
                 + " ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
-                    Date from = rs.getDate("from_date");
-                    Date to = rs.getDate("to_date");
-                    return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp"),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
-                            rs.getInt("version"));
+                    List<Rate> older = olderByKey.getOrDefault(key(rs.getString("grade"),
+                            rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate()), List.of());
+                    Rate chain = null;
+                    for (int at = older.size() - 1; at >= 0; at--) {
+                        Rate o = older.get(at);
+                        chain = new Rate(o.sheetId(), o.grade(), o.basisPoints(), o.from(), o.to(), o.version(),
+                                o.forwardAfter(), chain);
+                    }
+                    return map(rs, chain);
                 },
                 sheetId);
+    }
+
+    private static String key(String grade, LocalDate from) {
+        return grade + "|" + from;
+    }
+
+    private static Rate map(java.sql.ResultSet rs, Rate older) throws java.sql.SQLException {
+        Date from = rs.getDate("from_date");
+        Date to = rs.getDate("to_date");
+        return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp"),
+                from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
+                rs.getInt("version"), rs.getObject("forward_after", Long.class), older);
     }
 
     /**
      * Sets a grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end) on
      * the sheet. When the grade already has a rate from that date, the one it replaces is kept as an older version
-     * and the new one becomes the next version (the one in force).
+     * and the new one becomes the next version (the one in force). One with a from-date on or after the sheet's
+     * today is forward-only: it applies only to claims added after it is saved.
      */
     public Rate set(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
         String match = from == null ? " AND from_date IS NULL" : " AND from_date = ?";
         Object[] key = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, Date.valueOf(from) };
         List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ?" + match
                 + " FOR UPDATE", Integer.class, key);
+        LocalDate today = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                rs -> rs.next() ? rs.getDate(1).toLocalDate() : null, sheetId);
+        Long forwardAfter = from != null && today != null && !from.isBefore(today)
+                ? jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM claim", Long.class)
+                : null;
         int version = 1;
         if (!current.isEmpty()) {
             version = current.get(0) + 1;
-            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date)"
-                    + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date FROM rate"
+            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, forward_after)"
+                    + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date, forward_after FROM rate"
                     + " WHERE sheet_id = ? AND grade = ?" + match, key);
             jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ?" + match, key);
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version, forward_after)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from), to == null ? null : Date.valueOf(to),
-                version);
-        return new Rate(sheetId, grade, basisPoints, from, to, version);
+                version, forwardAfter);
+        return list(sheetId).stream().filter(r -> r.grade().equals(grade) && java.util.Objects.equals(r.from(), from))
+                .findFirst().orElseThrow();
     }
 
     /** How many levels of parent sheets a grade with no rate of its own falls back to. */

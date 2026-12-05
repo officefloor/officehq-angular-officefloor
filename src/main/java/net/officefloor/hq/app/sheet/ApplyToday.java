@@ -12,24 +12,29 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Stores the sheet's new today (a change releases every claim lock on it); the sheet as it now is goes to the next
  * step. When today actually changes, first audits one SNAPSHOT per person, in list order, with their due-total as it
- * stood on the day being left, and stores it on the person with that day.
+ * stood on the day being left, and stores it on the person with that day. The sheet's history takes its snapshot
+ * once the new today is stored, so the sheet as of the day being left does not show those snapshots.
  */
 public class ApplyToday {
     public Sheet apply(@Val LocalDate today, @Val Sheet sheet, @Val Figures before, SheetRepository repository,
             net.officefloor.hq.app.person.PersonRepository people,
-            ClaimLocks locks, HttpServletRequest request, Audit audit) {
+            ClaimLocks locks, HttpServletRequest request, Audit audit,
+            net.officefloor.hq.app.history.SheetHistory history) {
+        boolean recorded = false;
         if (!today.toString().equals(sheet.today())) {
             String user = AuditLine.user(request);
             LocalDate left = sheet.today() == null ? null : LocalDate.parse(sheet.today());
             for (java.util.Map.Entry<Long, Figures.PersonFigures> e : before.people().entrySet()) {
                 Figures.PersonFigures p = e.getValue();
                 if (left != null) people.addSnapshot(e.getKey(), left, p.due());
-                audit.record(AuditLine.of("SNAPSHOT", sheet.id(), user, "name=" + p.name(),
+                recorded = true;
+                audit.recordUncaptured(AuditLine.of("SNAPSHOT", sheet.id(), user, "name=" + p.name(),
                         "due-total=" + (p.due() == null ? "n/a" : Claim.money(p.due()))));
             }
             locks.releaseAll(sheet.id());
         }
         repository.setToday(sheet.id(), today);
+        if (recorded) history.capture(sheet.id());
         return new Sheet(sheet.id(), today, sheet.archived());
     }
 }

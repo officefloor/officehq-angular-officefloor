@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, added_mark";
 
     private final JdbcTemplate jdbc;
 
@@ -34,7 +34,8 @@ public class ClaimRepository {
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
                 rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getBoolean("late_entry"),
-                rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(), rs.getString("ref"), rs.getString("tags"));
+                rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(), rs.getString("ref"), rs.getString("tags"),
+                rs.getObject("added_mark", Long.class));
     }
 
     /** The sheet's claims, newest first. */
@@ -93,7 +94,7 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET ref = ? WHERE id = ?", ref, c.id());
         return new Claim(c.id(), c.sheetId(), c.personId(), c.amountCents(), c.date(), c.note(), c.status(), c.number(),
                 c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(), c.corrects(), c.dueBy(),
-                c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(), ref, c.tags());
+                c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(), ref, c.tags(), c.mark());
     }
 
     /** Sets a claim's tags (null for none), noting each as used on its sheet. */

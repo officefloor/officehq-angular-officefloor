@@ -54,10 +54,10 @@ public class SheetCloneRepository {
             jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegator)"
                     + " SELECT ?, user_name, from_date, to_date, delegator FROM sheet_delegation WHERE id = ?", to, id);
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version)"
-                + " SELECT ?, grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
-        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date)"
-                + " SELECT ?, grade, from_date, version, rate_bp, to_date FROM rate_version WHERE sheet_id = ?"
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version, forward_after)"
+                + " SELECT ?, grade, rate_bp, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, forward_after)"
+                + " SELECT ?, grade, from_date, version, rate_bp, to_date, forward_after FROM rate_version WHERE sheet_id = ?"
                 + " ORDER BY id", to, from);
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date)"
                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, from);
@@ -157,11 +157,11 @@ public class SheetCloneRepository {
             long newId = insertCopy("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, status,"
                     + " claim_number, settled_due_cents, opened_by, stated, stated_due_cents, claim_label, corrects_label,"
                     + " list_order, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags,"
-                    + " void_reason, edited_by, settle_batch, terms)"
+                    + " void_reason, edited_by, settle_batch, terms, added_mark)"
                     + " SELECT ?, ?, amount_cents, claim_date, note, status, NULL, settled_due_cents, opened_by, FALSE,"
                     + " NULL, NULL, corrects_label, " + (++listOrder) + ", due_by, deferred_until, proofs, split_from,"
-                    + " late_entry, reminded_on, ref, tags, void_reason, edited_by, settle_batch, terms"
-                    + " FROM claim WHERE id = ?", to, person, o.id());
+                    + " late_entry, reminded_on, ref, tags, void_reason, edited_by, settle_batch, terms,"
+                    + " COALESCE(added_mark, id) FROM claim WHERE id = ?", to, person, o.id());
             for (Long log : ids("SELECT id FROM claim_log WHERE sheet_id = ? AND claim_id = " + o.id() + " ORDER BY id",
                     from)) {
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due_cents)"

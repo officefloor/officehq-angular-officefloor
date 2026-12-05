@@ -69,6 +69,19 @@ public class Audit {
     }
 
     /**
+     * Appends one audit record as {@link #record} does, but without the sheet's history taking its snapshot: for a
+     * record written part way through a change, when the caller captures the sheet once the change stands.
+     */
+    public void recordUncaptured(String entry) {
+        List<String> holding = held.get();
+        if (holding != null) {
+            holding.add(entry);
+            return;
+        }
+        write(entry);
+    }
+
+    /**
      * Holds this thread's records back from now on, for a change made of several steps that is refused whole when
      * any step is: {@link #release} then writes them in order, {@link #discard} drops them.
      */

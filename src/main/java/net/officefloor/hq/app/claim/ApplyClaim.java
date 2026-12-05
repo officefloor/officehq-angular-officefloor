@@ -12,7 +12,7 @@ public class ApplyClaim {
         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
                 request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents(),
                 claim.openedBy(), claim.stated(), claim.statedDueCents(), request.corrects(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), request.ref(), request.tags());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), request.ref(), request.tags(), claim.mark());
         repository.update(updated);
         repository.setEditedBy(claim.id(), AuditLine.user(http));
         return updated;

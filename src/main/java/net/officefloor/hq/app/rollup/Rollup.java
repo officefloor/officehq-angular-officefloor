@@ -67,7 +67,7 @@ public class Rollup {
                 if (c.personId() != p.id() || !p.countsLive(c, today)) continue;
                 if (!c.correctsAnother()) claimed += c.amountCents();
                 boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
-                Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
                 int grace = p.graceOn(settings, c.date());
                 Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
@@ -135,7 +135,7 @@ public class Rollup {
             if (p == null || c.deferredOn(today)
                     || p.leftOut(c, today)) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
-            Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+            Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
                     : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp,

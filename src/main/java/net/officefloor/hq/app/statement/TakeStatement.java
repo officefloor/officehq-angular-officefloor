@@ -50,7 +50,7 @@ public class TakeStatement {
                 continue;
             }
             boolean halfUp = c.roundsHalfUp(personClaims, policy, settings.rounding(person.sheetId(), c.date()));
-            Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
+            Long live = Rate.forClaim(rates, person.gradeOn(c.date()), c.date(), c.addedMark())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
@@ -88,7 +88,7 @@ public class TakeStatement {
         for (Claim c : theirs) {
             if (!was.countsLive(c, date)) continue;
             boolean halfUp = c.roundsHalfUp(theirs, policy, then.rounding(c.date()));
-            Long live = Rate.inForce(rates, was.gradeOn(c.date()), c.date())
+            Long live = Rate.forClaim(rates, was.gradeOn(c.date()), c.date(), c.addedMark())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || was.figuredAtEarlierGrade(c, live, date)) kept = true;

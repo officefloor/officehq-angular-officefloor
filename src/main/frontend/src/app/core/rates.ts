@@ -13,6 +13,21 @@ export interface Rate {
   to: string;
   /** How many versions the grade and from-date's rate has; this one, the newest, is in force. */
   version: number;
+  /**
+   * Set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies only to claims
+   * whose added mark is above this. Absent or null: it applies to every claim.
+   */
+  forwardAfter?: number | null;
+  /** The version this one replaced, which still applies to the claims a forward-only version does not; null when none. */
+  older?: Rate | null;
+}
+
+/** The newest of a rate's versions that applies to a claim with this added mark (undefined: any claim); undefined when none does. */
+function versionFor(rate: Rate, mark: number | undefined): Rate | undefined {
+  for (let r: Rate | null | undefined = rate; r; r = r.older) {
+    if (mark === undefined || r.forwardAfter == null || mark > r.forwardAfter) return r;
+  }
+  return undefined;
 }
 
 /** A from-date: blank (from the beginning of time) or yyyy-mm-dd. */
@@ -62,9 +77,9 @@ export class Rates {
    * it, unless that one's to-date is before the date; when none of the sheet's own applies, the
    * nearest parent sheet's rate for the grade and date; undefined when none applies.
    */
-  inForce(grade: Grade, date: string): Rate | undefined {
+  inForce(grade: Grade, date: string, mark?: number): Rate | undefined {
     for (const level of [this.list(), ...this.inherited()]) {
-      const r = inForceAmong(level, grade, date);
+      const r = inForceAmong(level, grade, date, mark);
       if (r) return r;
     }
     return undefined;
@@ -73,10 +88,11 @@ export class Rates {
   /**
    * A claim's rate figure on an amount in cents at a grade's rate in force on a date, in cents (no floor:
    * the floor is applied last, over the figure plus its late charge); null when no rate applies. It rounds
-   * half up when `halfUp`, else half to even.
+   * half up when `halfUp`, else half to even. Given the claim's added mark, a forward-only rate saved after the
+   * claim was added is passed over for the version before it (or left out when it has none).
    */
-  due(amountCents: number, grade: Grade, date: string, halfUp: boolean): number | null {
-    const r = this.inForce(grade, date);
+  due(amountCents: number, grade: Grade, date: string, halfUp: boolean, mark?: number): number | null {
+    const r = this.inForce(grade, date, mark);
     return r === undefined ? null : dueCents(amountCents, basisPoints(r.pct), halfUp);
   }
 
@@ -128,10 +144,11 @@ export class Rates {
 }
 
 /** A grade's rate in force on a date among these rates only (see Rates.inForce). */
-function inForceAmong(rates: Rate[], grade: Grade, date: string): Rate | undefined {
+function inForceAmong(rates: Rate[], grade: Grade, date: string, mark?: number): Rate | undefined {
   let best: Rate | undefined;
-  for (const r of rates) {
-    if (r.grade !== grade || r.from > date) continue;
+  for (const newest of rates) {
+    const r = versionFor(newest, mark);
+    if (!r || r.grade !== grade || r.from > date) continue;
     if (!best || r.from > best.from) best = r;
   }
   return best && best.to && best.to < date ? undefined : best;

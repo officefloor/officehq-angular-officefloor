@@ -48,7 +48,7 @@ export class Figures {
     const grade = gradeIn(grades, c.date);
     const today = this.session.sheet()?.today ?? '';
     const halfUp = this.halfUp(c, this.settings.policyDate(today));
-    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp, c.mark) : null));
     const grace = grade ? this.settings.graceOn(grade, c.date) : 0;
     const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, grace);
     return d === null ? 'n/a' : money(d);
@@ -78,7 +78,7 @@ export class Figures {
         if (!overdue(c, today, this.grace(p, c))) continue;
         count++;
         const halfUp = this.halfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
       }
       out.set(p.id, { count, total });
@@ -102,7 +102,7 @@ export class Figures {
       for (const c of counted.get(p.id) ?? []) {
         if (!isOpen(c)) continue;
         const halfUp = this.halfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
           dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         const age = today ? Math.round((todayMs - Date.parse(c.date + 'T00:00:00Z')) / 86_400_000) : 0;
@@ -164,7 +164,7 @@ export class Figures {
       const grace = this.grace(p, c);
       const latePct = (d: string) => this.settings.latePctBp(d);
       const floor = this.settings.floorCents(c.date);
-      const now = dueWithCharge(c, figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp)), today, latePct, floor, halfUp, grace);
+      const now = dueWithCharge(c, figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp, c.mark)), today, latePct, floor, halfUp, grace);
       const next = dueWithCharge(c, figure(c, () => dueCents(cents(c.amount), rateBp, halfUp)), today, latePct, floor, halfUp, grace);
       if (now === next) continue;
       count++;
@@ -211,7 +211,7 @@ export class Figures {
       if (keepsFigure(c)) frozen = true;
       const grade = gradeOn(p, c.date);
       const halfUp = this.halfUp(c, policy);
-      const live = this.rates.due(cents(c.amount), grade, c.date, halfUp);
+      const live = this.rates.due(cents(c.amount), grade, c.date, halfUp, c.mark);
       // a live figure at a grade other than today's, or on or before today (at a rate that has since
       // ended), keeps the person's due-total from being n/a
       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
@@ -236,7 +236,7 @@ export class Figures {
       const split = { settled: 0, open: 0 };
       for (const c of counted.get(p.id) ?? []) {
         const halfUp = this.halfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
           dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         if (c.status === 'SETTLED') split.settled += due;
@@ -266,7 +266,7 @@ export class Figures {
         const tags = [...new Set([...tagsOf(c), ...own])];
         if (tags.length === 0) continue;
         const halfUp = this.halfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
           dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         for (const t of tags) totals.set(t, (totals.get(t) ?? 0) + due);
@@ -288,7 +288,7 @@ export class Figures {
       for (const c of counted.get(p.id) ?? []) {
         const month = c.date.slice(0, 7);
         const halfUp = this.halfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
           dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         totals.set(month, (totals.get(month) ?? 0) + due);
@@ -330,7 +330,7 @@ export class Figures {
         ? cents(c.settledDue)
         : (dueWithCharge(
             c,
-            figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+            figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp, c.mark)),
             today,
             (d: string) => this.settings.latePctBp(d),
             this.settings.floorCents(c.date),
@@ -384,7 +384,7 @@ export class Figures {
           ? cents(c.settledDue)
           : (dueWithCharge(
               c,
-              figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+              figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp, c.mark)),
               today,
               (d: string) => this.settings.latePctBp(d),
               this.settings.floorCents(c.date),
