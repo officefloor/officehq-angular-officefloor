@@ -1,0 +1,444 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 157f17d83..a5394f2a2 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -452,8 +452,9 @@ export class Claims {
+   }
+ 
+   /**
+-   * Pastes lines of name,amount,date,note: a DRAFT claim per line for the named person, all or none; rejects
+-   * (and changes nothing) when any line is refused. Shows the claims and gives back how many were added.
++   * Pastes lines of name,amount,date,note: per line an OPEN claim for the named person (a matching DRAFT is
++   * updated and opened instead), all or none; rejects (and changes nothing) when any line or opening is refused.
++   * Shows the claims and gives back how many lines went through.
+    */
+   async paste(sheetId: string, user: string, text: string): Promise<number> {
+     const result = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index c3e7c28d2..c6ee6b7f8 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -57,7 +57,7 @@ export interface SheetSettings {
+   pot?: string;
+   /** The parent sheet's id (not dated): a grade with no rate of its own on a date takes the parent's; "" for none. */
+   parent?: string;
+-  /** The month (1 to 12, not dated) the sheet's fiscal year starts in; "" (as of a past date) reads as 1. */
++  /** The month (1 to 12) the sheet's fiscal year starts in; not dated, so an as-of view shows the sheet's own. */
+   fiscalStartMonth?: string;
+   /** The alert threshold with two decimals (not dated): a due-total crossing above it is alerted; "" when off. */
+   alertThreshold?: string;
+diff --git a/src/main/frontend/src/app/features/paste-claims/paste-claims-box.ts b/src/main/frontend/src/app/features/paste-claims/paste-claims-box.ts
+index 9b4d806ce..07a8cdabe 100644
+--- a/src/main/frontend/src/app/features/paste-claims/paste-claims-box.ts
++++ b/src/main/frontend/src/app/features/paste-claims/paste-claims-box.ts
+@@ -4,8 +4,9 @@ import { Claims } from '../../core/claims';
+ import { Session } from '../../core/session';
+ 
+ // The paste box: lines of name,amount,date,note (the note may hold commas; a blank date is the sheet's
+-// entry date while set, else its today) each add a DRAFT claim for the named person. Every line is checked first; if any fails,
+-// nothing is added and the box shows why.
++// entry date while set, else its today) each add a claim for the named person and open it — or, when the person
++// already has a DRAFT with that date and note, update its amount and open it. Every line is checked first; if any
++// fails, or any opening is refused, nothing changes and the box shows why. It shows how many lines went through.
+ @Component({
+   selector: 'app-paste-claims-box',
+   template: `
+@@ -18,10 +19,10 @@ import { Session } from '../../core/session';
+         [value]="text()"
+         (input)="text.set(value($event)); error.set('')"
+       ></textarea>
+-      <button type="submit" data-testid="paste-submit" [attr.aria-busy]="busy()">Add pasted claims</button>
++      <button type="submit" data-testid="paste-submit" [attr.aria-busy]="busy()">Add and open pasted claims</button>
+       <span aria-live="polite">
+         @if (added() !== null) {
+-          added <strong data-testid="paste-added">{{ added() }}</strong>
++          went through <strong data-testid="paste-added">{{ added() }}</strong>
+         }
+       </span>
+     </form>
+@@ -34,7 +35,7 @@ export class PasteClaimsBox {
+   private readonly claims = inject(Claims);
+   private readonly session = inject(Session);
+   protected readonly text = signal('');
+-  /** How many the last paste added; null while a paste runs or before any. */
++  /** How many lines the last paste put through; null while a paste runs or before any. */
+   protected readonly added = signal<number | null>(null);
+   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+   protected readonly busy = signal(false);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index b33362b28..ababeedd9 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -37,6 +37,9 @@ public class Audit {
+ 
+     private final Path file;
+ 
++    /** Records held back on this thread while a change of several steps is under way; null when not holding. */
++    private final ThreadLocal<List<String>> held = new ThreadLocal<>();
++
+     private final ObjectProvider<SettingsRepository> settings;
+ 
+     private final ObjectProvider<SheetHistory> history;
+@@ -54,12 +57,37 @@ public class Audit {
+      * change is audited, so the sheet's history takes its snapshot of the sheet here, as the change stands.
+      */
+     public void record(String entry) {
++        List<String> holding = held.get();
++        if (holding != null) {
++            holding.add(entry);
++            return;
++        }
+         write(entry);
+         Matcher m = HEAD.matcher(entry);
+         SheetHistory sheets = history.getIfAvailable();
+         if (m.find() && sheets != null) sheets.capture(m.group(2));
+     }
+ 
++    /**
++     * Holds this thread's records back from now on, for a change made of several steps that is refused whole when
++     * any step is: {@link #release} then writes them in order, {@link #discard} drops them.
++     */
++    public void hold() {
++        held.set(new ArrayList<>());
++    }
++
++    /** Writes the records held back since {@link #hold}, in order, and stops holding. */
++    public void release() {
++        List<String> holding = held.get();
++        held.remove();
++        if (holding != null) holding.forEach(this::record);
++    }
++
++    /** Drops the records held back since {@link #hold} (the change was refused) and stops holding. */
++    public void discard() {
++        held.remove();
++    }
++
+     private synchronized void write(String entry) {
+         entry = withDelegator(entry);
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index 715c4316c..38f20e5fb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -4,36 +4,88 @@ import jakarta.servlet.http.HttpServletRequest;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.holiday.HolidayRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.Figures;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Adds a DRAFT claim per checked line, in order, exactly as the claim form adds one (due by its date plus the
+- * terms of the person's grade on that date), auditing each (CLAIM_ADDED); how many were added goes on.
++ * Takes each checked line in paste order: a line that adds a claim adds it exactly as the claim form does (due by
++ * its date plus the terms of the person's grade on that date; CLAIM_ADDED), a line that updates a DRAFT edits it to
++ * the line's amount (CLAIM_EDITED when that changes it); then the claim is opened by the signed-in user exactly as
++ * the open button would (numbered, CLAIM_OPENED, then the figures it moved: ROLLUP, TOTALS). Any refusal the open
++ * button would give (a closed period, a note required, a period's cap, a permission) refuses the whole paste: the
++ * transaction is undone and the audit records held back are dropped. How many lines went through goes on.
+  */
+ public class AddPastedClaims {
+     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
+             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
+-            Audit audit, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
++            Audit audit, HolidayRepository holidays, PeriodRepository periods, SheetRepository sheets,
++            RateRepository rates, Rollup rollup, ClaimLocks locks)
++            throws InvalidClaimStatusException, ClaimInClosedPeriodException {
+         String user = AuditLine.user(request);
+-        for (PastedClaim line : pasted.lines()) {
+-            ValidClaim valid = line.claim();
+-            Person person = line.person();
+-            LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
+-            int terms = person.termsOn(settings, date);
+-            LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+-            Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+-                    valid.corrects(), dueBy, terms);
+-            if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
+-            log.record(claim, user);
+-            ClaimAudit.recordAdded(audit, claim, user, people);
+-            if (claim.lateEntry()) {
+-                ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
++        audit.hold();
++        try {
++            for (PastedClaim line : pasted.lines()) {
++                Figures before = rollup.figures(sheet.id());
++                Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people, audit,
++                        holidays) : edit(line, repository, user, people, audit, locks);
++                ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
++                NoteCheck.check(claim, repository, people, rates, settings, sheets);
++                Claim opened = OpenClaim.open(claim, repository, user, sheets, settings, periods);
++                log.record(opened, user);
++                ClaimAudit.record(audit, "CLAIM_OPENED", opened, user, people);
++                rollup.record(sheet.id(), user, before);
+             }
++        } catch (InvalidClaimStatusException | ClaimInClosedPeriodException | RuntimeException e) {
++            audit.discard();
++            throw e;
+         }
++        audit.release();
+         return new ClaimPasteResponse(pasted.lines().size());
+     }
++
++    private static Claim add(PastedClaim line, Sheet sheet, ClaimRepository repository, SettingsRepository settings,
++            String user, ClaimLog log, PersonRepository people, Audit audit, HolidayRepository holidays) {
++        ValidClaim valid = line.claim();
++        Person person = line.person();
++        LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
++        int terms = person.termsOn(settings, date);
++        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
++        Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
++                valid.corrects(), dueBy, terms);
++        if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
++        log.record(claim, user);
++        ClaimAudit.recordAdded(audit, claim, user, people);
++        if (claim.lateEntry()) {
++            ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
++        }
++        return claim;
++    }
++
++    /** Edits the matched DRAFT to the line's amount (and its reference, when the line gives one), as the editor saves it. */
++    private static Claim edit(PastedClaim line, ClaimRepository repository, String user, PersonRepository people,
++            Audit audit, ClaimLocks locks) {
++        Claim c = line.draft();
++        ValidClaim valid = line.claim();
++        String ref = valid.ref() != null ? valid.ref() : c.ref();
++        boolean changed = valid.amountCents() != c.amountCents();
++        if (!changed && java.util.Objects.equals(ref, c.ref())) return c;
++        Claim updated = new Claim(c.id(), c.sheetId(), c.personId(), valid.amountCents(), c.date(), c.note(),
++                c.status(), c.number(), c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(),
++                c.corrects(), c.dueBy(), c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(),
++                ref, c.tags());
++        repository.update(updated);
++        repository.setEditedBy(c.id(), user);
++        locks.release(c.sheetId(), c.id());
++        if (changed) ClaimAudit.record(audit, "CLAIM_EDITED", updated, user, people);
++        return updated;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+index 1dbde35e1..5e1d8dd28 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+@@ -15,14 +15,23 @@ import net.officefloor.plugin.variable.Val;
+  * the due-by (the date — blank = the sheet's entry date, else its today — plus the terms it would get) must be in no
+  * closed period, and the date not after the person's retirement. A note ending in " #<reference>" gives the claim
+  * that reference (not part of its note), which must be free on the sheet and not given twice in the paste.
++ * A line whose person, date and note match one of that person's claims as they stood before the paste (never one
++ * the paste adds, never a VOID or DELETED one) updates that claim: the newest matching DRAFT no earlier line
++ * already updates, which must not be locked to another user nor have lines when the amount differs; a line whose
++ * matches hold no such DRAFT is refused.
+  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
+  */
+ public class CheckClaimPaste {
+     public void check(@Val ClaimPasteRequest request, @Val Sheet sheet, PersonRepository people,
+             PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings,
+             net.officefloor.hq.app.holiday.HolidayRepository holidays, ClaimRepository repository,
++            ClaimLocks locks, ClaimLines claimLines, jakarta.servlet.http.HttpServletRequest http,
+             Out<PastedClaims> checked)
+-            throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException {
++            throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException,
++            ClaimLockedException {
++        String user = net.officefloor.hq.app.AuditLine.user(http);
++        List<Claim> before = repository.list(sheet.id()); // newest first
++        java.util.Set<Long> taken = new java.util.HashSet<>();
+         List<PastedClaim> lines = new ArrayList<>();
+         java.util.Set<String> refs = new java.util.HashSet<>();
+         String[] raw = request.text().split("\\r?\\n", -1);
+@@ -47,9 +56,38 @@ public class CheckClaimPaste {
+                 note = note.substring(0, hash);
+             }
+             ValidClaim claim;
++            Claim draft = null;
+             try {
+                 claim = ClaimFieldsCheck.check(f[1], f.length > 2 ? f[2] : "", note, null, ref);
+-                RefGuard.check(sheet.id(), claim.ref(), null, repository);
++                java.time.LocalDate on = claim.dateOr(settings.newClaimDate(sheet));
++                String text = claim.note() == null ? "" : claim.note();
++                boolean matched = false;
++                for (Claim c : before) {
++                    if (c.personId() != person.id() || !on.equals(c.date())
++                            || !text.equals(c.note() == null ? "" : c.note())
++                            || c.status() == ClaimStatus.VOID || c.status() == ClaimStatus.DELETED) continue;
++                    matched = true;
++                    if (c.status() == ClaimStatus.DRAFT && !taken.contains(c.id())) {
++                        draft = c;
++                        break;
++                    }
++                }
++                if (matched && draft == null) {
++                    throw new InvalidClaimException("the claim of " + person.name() + " on " + on
++                            + " with this note is not a DRAFT, so it cannot be updated.");
++                }
++                RefGuard.check(sheet.id(), claim.ref(), draft == null ? null : draft.id(), repository);
++                if (draft != null) {
++                    taken.add(draft.id());
++                    if (claim.amountCents() != draft.amountCents() && claimLines.has(draft.id())) {
++                        throw new InvalidClaimException("the claim's amount is the sum of its lines; it cannot be typed.");
++                    }
++                    String holder = locks.lockedBy(sheet.id(), draft.id());
++                    if (holder != null && !holder.equals(user)) {
++                        throw new ClaimLockedException(at + "the claim is being edited by " + holder
++                                + "; try again once they are done.");
++                    }
++                }
+             } catch (InvalidClaimException e) {
+                 throw new InvalidClaimException(at + e.getMessage());
+             }
+@@ -58,7 +96,8 @@ public class CheckClaimPaste {
+             }
+             try {
+                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
+-                ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
++                ClosedPeriodGuard.check(sheet.id(), draft != null ? draft.dueBy()
++                        : holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+             } catch (ClaimInClosedPeriodException e) {
+                 throw new ClaimInClosedPeriodException(at + e.getMessage());
+             }
+@@ -67,7 +106,7 @@ public class CheckClaimPaste {
+             } catch (ClaimAfterRetirementException e) {
+                 throw new ClaimAfterRetirementException(at + e.getMessage());
+             }
+-            lines.add(new PastedClaim(person, claim));
++            lines.add(new PastedClaim(person, claim, draft));
+         }
+         if (lines.isEmpty()) {
+             throw new InvalidClaimException("Paste at least one line of name,amount,date,note.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimPasteResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimPasteResponse.java
+index ebcd4e113..1b91231b4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimPasteResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimPasteResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** How many claims a paste added. */
++/** How many lines of a paste went through (each claim added or updated, then opened). */
+ public record ClaimPasteResponse(int added) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PastedClaim.java b/src/main/java/net/officefloor/hq/app/claim/PastedClaim.java
+index 13d690a4a..a5fa26260 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PastedClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PastedClaim.java
+@@ -2,6 +2,9 @@ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.person.Person;
+ 
+-/** One checked line of a paste: the named person and the claim's checked fields. */
+-public record PastedClaim(Person person, ValidClaim claim) {
++/**
++ * One checked line of a paste: the named person, the claim's checked fields and the DRAFT claim of theirs the line
++ * updates (same date and note, as it stood before the paste; null when the line adds a claim).
++ */
++public record PastedClaim(Person person, ValidClaim claim, Claim draft) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimPasteRollup.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimPasteRollup.java
+deleted file mode 100644
+index ed5e91711..000000000
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimPasteRollup.java
++++ /dev/null
+@@ -1,18 +0,0 @@
+-package net.officefloor.hq.app.claim;
+-
+-import jakarta.servlet.http.HttpServletRequest;
+-import net.officefloor.hq.app.AuditLine;
+-import net.officefloor.hq.app.rollup.Figures;
+-import net.officefloor.hq.app.rollup.Rollup;
+-import net.officefloor.plugin.section.clazz.Parameter;
+-import net.officefloor.plugin.variable.Val;
+-import org.springframework.web.bind.annotation.PathVariable;
+-
+-/** After the paste's own audit lines, audits the figures it moved (ROLLUP, TOTALS); the count goes on. */
+-public class RecordClaimPasteRollup {
+-    public ClaimPasteResponse record(@Parameter ClaimPasteResponse passed, @Val Figures before,
+-            @PathVariable("sheetId") String sheetId, HttpServletRequest request, Rollup rollup) {
+-        rollup.record(sheetId.trim(), AuditLine.user(request), before);
+-        return passed;
+-    }
+-}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimPaste.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimPaste.java
+index 95dbd0dcd..02cfb8c4b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimPaste.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimPaste.java
+@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ import net.officefloor.web.ObjectResponse;
+ 
+-/** Responds with how many claims the paste added. */
++/** Responds with how many lines of the paste went through. */
+ public class RespondWithClaimPaste {
+     public void respond(@Parameter ClaimPasteResponse result, ObjectResponse<ClaimPasteResponse> response) {
+         response.send(result);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+index 9171731d7..b32446059 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+@@ -16,7 +16,9 @@ public class RespondWithSettings {
+             SettingsRepository repository, SheetHistory history, net.officefloor.hq.app.sheet.SheetRepository sheets, ObjectResponse<SettingsResponse> response) {
+         String sheet = sheetId.trim();
+         LocalDate asOf = AsOfView.of(request);
+-        response.send((asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
++        response.send((asOf != null
++                ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
++                        .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
+                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 4ec55b4ce..c47466b39 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -35,6 +35,13 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 rounding);
+     }
+ 
++    /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
++    public SettingsResponse withFiscalStartMonth(int month) {
++        return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
++                gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
++                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding);
++    }
++
+     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
+     public record DatedValue(String from, String value) {
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+index 583953230..5bd624c4b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+@@ -1,5 +1,6 @@
+ # Paste lines of name,amount,date,note: every line is checked first with the claim form's rules; when any
+-# fails, nothing is added (refused). Otherwise a DRAFT claim is added per line, in order.
++# fails, nothing is changed (refused). Otherwise each line, in order, adds a claim (or updates the DRAFT of its
++# person with the same date and note) and opens it as the open button would; a refused opening refuses the paste.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+   next: validate
+@@ -13,18 +14,10 @@ sheet:
+ check:
+   class: net.officefloor.hq.app.claim.CheckClaimPaste
+   govern: [ transaction ]
+-  next: figures
+-figures:
+-  class: net.officefloor.hq.app.rollup.TakeFigures
+-  govern: [ transaction ]
+   next: add
+ add:
+   class: net.officefloor.hq.app.claim.AddPastedClaims
+   govern: [ transaction ]
+-  next: rollup
+-rollup:
+-  class: net.officefloor.hq.app.claim.RecordClaimPasteRollup
+-  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaimPaste
