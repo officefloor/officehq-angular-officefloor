@@ -1,0 +1,352 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 80ccbdfb3..06ecc423e 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -27,6 +27,8 @@ export interface Claim {
+   corrects: string;
+   /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms of its person's grade then). */
+   dueBy: string;
++  /** Its status log, oldest first: `<STATUS> by <user> on <date> due=<due>`, one line per status it has had. */
++  log: string[];
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0ed52f1d1..8acdce884 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -115,6 +115,11 @@ import { Settings } from '../../core/settings';
+           @if (editing() === c.id) {
+             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+           }
++          <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
++            @for (line of c.log ?? []; track $index) {
++              <li data-testid="claim-log-line">{{ line }}</li>
++            }
++          </ol>
+           @if (rowError()[c.id]; as message) {
+             <p role="alert" data-testid="claim-error">{{ message }}</p>
+           }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+new file mode 100644
+index 000000000..8411fa4cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+@@ -0,0 +1,73 @@
++package net.officefloor.hq.app.claim;
++
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++
++/**
++ * Each claim's status log: one line per status it has had, oldest first, as
++ * {@code <STATUS> by <user> on <date> due=<due>} — the date the sheet's today when the change was made and the
++ * due the claim's due as computed at that moment (n/a when none).
++ */
++@Service
++public class ClaimLog {
++    private final JdbcTemplate jdbc;
++    private final ClaimRepository claims;
++    private final PersonRepository people;
++    private final RateRepository rates;
++    private final SettingsRepository settings;
++    private final SheetRepository sheets;
++
++    public ClaimLog(JdbcTemplate jdbc, ClaimRepository claims, PersonRepository people, RateRepository rates,
++            SettingsRepository settings, SheetRepository sheets) {
++        this.jdbc = jdbc;
++        this.claims = claims;
++        this.people = people;
++        this.rates = rates;
++        this.settings = settings;
++        this.sheets = sheets;
++    }
++
++    /** Logs the status the claim (as it now is) has just taken, by the user. */
++    public void record(Claim claim, String user) {
++        LocalDate today = sheets.today(claim.sheetId());
++        Long due = SettlingDue.of(claim, claims, people, rates, settings, sheets);
++        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due_cents)"
++                + " VALUES (?, ?, ?, ?, ?, ?)", claim.sheetId(), claim.id(), claim.status().name(),
++                user == null ? "" : user, Date.valueOf(today), due);
++    }
++
++    /** The claim's log lines, oldest first. */
++    public List<String> lines(String sheetId, long claimId) {
++        return jdbc.query("SELECT status, by_user, on_date, due_cents FROM claim_log"
++                + " WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
++                (rs, i) -> line(rs.getString("status"), rs.getString("by_user"),
++                        rs.getDate("on_date").toLocalDate(), rs.getObject("due_cents", Long.class)),
++                sheetId, claimId);
++    }
++
++    /** Every claim's log lines on the sheet, oldest first, by claim id. */
++    public Map<Long, List<String>> linesBySheet(String sheetId) {
++        Map<Long, List<String>> out = new HashMap<>();
++        jdbc.query("SELECT claim_id, status, by_user, on_date, due_cents FROM claim_log"
++                + " WHERE sheet_id = ? ORDER BY id", rs -> {
++                    out.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>())
++                            .add(line(rs.getString("status"), rs.getString("by_user"),
++                                    rs.getDate("on_date").toLocalDate(), rs.getObject("due_cents", Long.class)));
++                }, sheetId);
++        return out;
++    }
++
++    private static String line(String status, String user, LocalDate on, Long due) {
++        return status + " by " + user + " on " + on + " due=" + (due == null ? "n/a" : Claim.money(due));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index ef06a4074..239d80997 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,16 +1,24 @@
+ package net.officefloor.hq.app.claim;
+ 
++import java.util.List;
++
+ /**
+  * A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, the status, the number
+  * ("" when none) and the due fixed when it was settled ("" when none, so the screen works it out live)
+  * and who opened it ("" when never opened), whether it is bound at its person's last statement and the
+  * figure bound then ("" when none, "n/a" when it had none), and the number a correction corrects ("" for
+- * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created.
++ * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
++ * (one line per status it has had, oldest first).
+  */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
+-        String corrects, String dueBy) {
++        String corrects, String dueBy, List<String> log) {
+     public static ClaimResponse from(Claim c) {
++        return from(c, List.of());
++    }
++
++    /** The claim as the screen shows it, with its status log lines, oldest first. */
++    public static ClaimResponse from(Claim c, List<String> log) {
+         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
+                 Claim.money(c.amountCents()),
+                 c.date().toString(), c.note(), c.status().name(),
+@@ -18,6 +26,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.settledDueCents() == null ? "" : Claim.money(c.settledDueCents()),
+                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
+                 !c.stated() ? "" : c.statedDueCents() == null ? "n/a" : Claim.money(c.statedDueCents()),
+-                c.corrects() == null ? "" : c.corrects(), c.dueBy().toString());
++                c.corrects() == null ? "" : c.corrects(), c.dueBy().toString(), log);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+index b378875cc..b636f3fc2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class OpenSelectedClaims {
+     public BulkOpenResponse open(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
+             ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup,
+-            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings) {
++            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings, ClaimLog log) {
+         String sheet = sheetId.trim();
+         String user = AuditLine.user(request);
+         Set<Long> selected = new HashSet<>();
+@@ -48,6 +48,7 @@ public class OpenSelectedClaims {
+                     ClosedPeriodGuard.check(sheet, c.date(), periods);
+                     Figures before = rollup.figures(sheet);
+                     Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
++                    log.record(now, user);
+                     ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);
+                     rollup.record(sheet, user, before);
+                     opened++;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+index 429520227..3ac3dc6f4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+@@ -9,8 +9,9 @@ import jakarta.servlet.http.HttpServletRequest;
+ /** Audits the claim just added (CLAIM_ADDED); the claim goes on to the next step. */
+ public class RecordClaimAdded {
+     public Claim record(@Parameter Claim claim,
+-            HttpServletRequest request,
++            HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         ClaimAudit.record(audit, "CLAIM_ADDED", claim, AuditLine.user(request), people);
+         return claim;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimApproved.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimApproved.java
+index cceb7fe81..275f52643 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimApproved.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimApproved.java
+@@ -8,7 +8,8 @@ import net.officefloor.plugin.section.clazz.Parameter;
+ 
+ /** Audits the claim just approved (CLAIM_APPROVED, with the due frozen then, n/a when none); the claim goes on. */
+ public class RecordClaimApproved {
+-    public Claim record(@Parameter Claim claim, HttpServletRequest request, PersonRepository people, Audit audit) {
++    public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log, PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         ClaimAudit.record(audit, "CLAIM_APPROVED", claim, AuditLine.user(request), people,
+                 "due=" + (claim.settledDueCents() == null ? "n/a" : Claim.money(claim.settledDueCents())));
+         return claim;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimOpened.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimOpened.java
+index 292cd75e3..410bfba39 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimOpened.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimOpened.java
+@@ -9,8 +9,9 @@ import jakarta.servlet.http.HttpServletRequest;
+ /** Audits the claim just moved to OPEN (CLAIM_OPENED); the claim goes on to the next step. */
+ public class RecordClaimOpened {
+     public Claim record(@Parameter Claim claim,
+-            HttpServletRequest request,
++            HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         ClaimAudit.record(audit, "CLAIM_OPENED", claim, AuditLine.user(request), people);
+         return claim;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimRejected.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimRejected.java
+index 34b82fafe..549cf0d7c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimRejected.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimRejected.java
+@@ -9,8 +9,9 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Audits the claim just rejected (CLAIM_REJECTED, with the reason given); the claim goes on. */
+ public class RecordClaimRejected {
+-    public Claim record(@Parameter Claim claim, @Val RejectRequest body, HttpServletRequest request,
++    public Claim record(@Parameter Claim claim, @Val RejectRequest body, HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         ClaimAudit.record(audit, "CLAIM_REJECTED", claim, AuditLine.user(request), people, "reason=" + body.reason());
+         return claim;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
+index 1ba6c14ff..3bdaf732e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSettled.java
+@@ -12,8 +12,9 @@ import jakarta.servlet.http.HttpServletRequest;
+  */
+ public class RecordClaimSettled {
+     public Claim record(@Parameter Claim claim,
+-            HttpServletRequest request,
++            HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         if (claim.status() == ClaimStatus.PENDING) {
+             ClaimAudit.record(audit, "CLAIM_PENDING", claim, AuditLine.user(request), people);
+             return claim;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+index 05ca89dba..160931a07 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+@@ -9,8 +9,9 @@ import jakarta.servlet.http.HttpServletRequest;
+ /** Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it keeps; the claim goes on. */
+ public class RecordClaimVoided {
+     public Claim record(@Parameter Claim claim,
+-            HttpServletRequest request,
++            HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        log.record(claim, AuditLine.user(request));
+         ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people);
+         return claim;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaim.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaim.java
+index 6d13d9d46..e220f200e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaim.java
+@@ -5,7 +5,7 @@ import net.officefloor.web.ObjectResponse;
+ 
+ /** Responds with the claim as it is after a change. */
+ public class RespondWithClaim {
+-    public void respond(@Parameter Claim claim, ObjectResponse<ClaimResponse> response) {
+-        response.send(ClaimResponse.from(claim));
++    public void respond(@Parameter Claim claim, ClaimLog log, ObjectResponse<ClaimResponse> response) {
++        response.send(ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimCreated.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimCreated.java
+index 8f17f5e1c..905d2fc44 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimCreated.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimCreated.java
+@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
+ 
+ /** Responds 201 with the claim just added. */
+ public class RespondWithClaimCreated {
+-    public void respond(@Parameter Claim claim, ObjectResponse<ResponseEntity<ClaimResponse>> response) {
+-        response.send(new ResponseEntity<>(ClaimResponse.from(claim), HttpStatus.CREATED));
++    public void respond(@Parameter Claim claim, ClaimLog log, ObjectResponse<ResponseEntity<ClaimResponse>> response) {
++        response.send(new ResponseEntity<>(ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id())), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+index b8c6c62a1..717759b90 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+@@ -1,13 +1,17 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.util.List;
++import java.util.Map;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** Responds with every claim on the sheet, newest first. */
+ public class RespondWithClaims {
+-    public void respond(@PathVariable("sheetId") String sheetId, ClaimRepository repository,
++    public void respond(@PathVariable("sheetId") String sheetId, ClaimRepository repository, ClaimLog log,
+             ObjectResponse<List<ClaimResponse>> response) {
+-        response.send(repository.list(sheetId.trim()).stream().map(ClaimResponse::from).toList());
++        String sheet = sheetId.trim();
++        Map<Long, List<String>> lines = log.linesBySheet(sheet);
++        response.send(repository.list(sheet).stream()
++                .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java b/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
+index 932ce97ca..b1b4f6ae1 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.quickadd;
+ 
+ import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimLog;
+ import net.officefloor.hq.app.claim.ClaimResponse;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonResponse;
+@@ -12,9 +13,9 @@ import org.springframework.http.ResponseEntity;
+ 
+ /** Responds 201 with the claim just added and its person. */
+ public class RespondWithQuickAddCreated {
+-    public void respond(@Parameter Claim claim, @Val Person person,
++    public void respond(@Parameter Claim claim, @Val Person person, ClaimLog log,
+             ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
+         response.send(new ResponseEntity<>(
+-                new QuickAddResponse(PersonResponse.from(person), ClaimResponse.from(claim)), HttpStatus.CREATED));
++                new QuickAddResponse(PersonResponse.from(person), ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()))), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V29__claim_log.sql b/src/main/resources/db/migration/V29__claim_log.sql
+new file mode 100644
+index 000000000..9a0ca6fe8
+--- /dev/null
++++ b/src/main/resources/db/migration/V29__claim_log.sql
+@@ -0,0 +1,13 @@
++-- A claim's status log: one row per status it has had (DRAFT when added, then each change), oldest first,
++-- with who made the change, the sheet's today then, and the claim's due as computed at that moment
++-- (due_cents NULL for n/a).
++CREATE TABLE claim_log (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    claim_id BIGINT NOT NULL,
++    status VARCHAR(20) NOT NULL,
++    by_user VARCHAR(200) NOT NULL,
++    on_date DATE NOT NULL,
++    due_cents BIGINT
++);
++CREATE INDEX claim_log_sheet ON claim_log (sheet_id, claim_id, id);
