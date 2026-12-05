@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { Claims, money } from '../../core/claims';
 import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
 import { Figures } from '../../core/figures';
 import { Rates } from '../../core/rates';
@@ -269,46 +269,12 @@ export class PeoplePanel {
     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
   );
 
-  /** The sheet's due-total: everyone's due-total added up, skipping the ones that are n/a. */
-  protected readonly dueTotal = computed(() =>
-    this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
-  );
-
-  /**
-   * Each person's overdue count and overdue-total in cents, by person id: their counted claims that are
-   * OPEN with a due-by before the sheet's today, and those claims' figures with their late charges added up (one with no figure adds nothing).
-   */
-  protected readonly overdueByPerson = computed(() => {
-    const today = this.session.sheet()?.today ?? '';
-    const latePct = this.settings.latePctBp();
-    const policy = this.settings.policyDate(today);
-    const counted = this.claims.countedByPerson();
-    const out = new Map<string, { count: number; total: number }>();
-    for (const p of this.people.list()) {
-      let count = 0;
-      let total = 0;
-      for (const c of counted.get(p.id) ?? []) {
-        if (!overdue(c, today)) continue;
-        count++;
-        const halfUp = this.claims.roundsHalfUp(c, policy);
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
-        total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
-      }
-      out.set(p.id, { count, total });
-    }
-    return out;
-  });
-
-  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
-  protected readonly sheetOverdue = computed(() => {
-    let count = 0;
-    let total = 0;
-    for (const o of this.overdueByPerson().values()) {
-      count += o.count;
-      total += o.total;
-    }
-    return { count, total };
-  });
+  /** The sheet's due-total (see Figures.dueTotal). */
+  protected readonly dueTotal = this.figures.dueTotal;
+  /** Each person's overdue count and overdue-total (see Figures.overdueByPerson). */
+  protected readonly overdueByPerson = this.figures.overdueByPerson;
+  /** The sheet's overdue count and overdue-total (see Figures.sheetOverdue). */
+  protected readonly sheetOverdue = this.figures.sheetOverdue;
 
   /** A person's due-total in cents; null when n/a (see Figures.personDue). */
   protected personDue(p: Person): number | null {

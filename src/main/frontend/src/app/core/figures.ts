@@ -1,10 +1,13 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, keepsFigure } from './claims';
+import { Claims, cents, dueWithCharge, figure, keepsFigure, overdue } from './claims';
 import { People, Person, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates } from './rates';
 import { Session } from './session';
 import { Settings } from './settings';
+
+/** The claim statuses counted, in the order the summary and header list them. */
+export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 /** The live figures the screen shows, worked out once so every panel agrees with the list. */
 @Injectable({ providedIn: 'root' })
@@ -15,6 +18,51 @@ export class Figures {
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
+
+  /** The sheet's due-total in cents: everyone's due-total (retired people included) added up, skipping the ones that are n/a. */
+  readonly dueTotal = computed(() => this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0));
+
+  /**
+   * Each person's overdue count and overdue-total in cents, by person id: their counted claims that are
+   * OPEN with a due-by before the sheet's today, and those claims' figures with their late charges added up (one with no figure adds nothing).
+   */
+  readonly overdueByPerson = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const latePct = this.settings.latePctBp();
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const out = new Map<string, { count: number; total: number }>();
+    for (const p of this.people.list()) {
+      let count = 0;
+      let total = 0;
+      for (const c of counted.get(p.id) ?? []) {
+        if (!overdue(c, today)) continue;
+        count++;
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
+      }
+      out.set(p.id, { count, total });
+    }
+    return out;
+  });
+
+  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
+  readonly sheetOverdue = computed(() => {
+    let count = 0;
+    let total = 0;
+    for (const o of this.overdueByPerson().values()) {
+      count += o.count;
+      total += o.total;
+    }
+    return { count, total };
+  });
+
+  /** Per status, in the summary's order: how many claims on the sheet have it. */
+  readonly statusCounts = computed(() => {
+    const list = this.claims.list();
+    return CLAIM_STATUSES.map((status) => ({ status, count: list.filter((c) => c.status === status).length }));
+  });
 
   /**
    * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled

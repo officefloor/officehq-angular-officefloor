@@ -5,9 +5,6 @@ import { GRADES, People, gradeOn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 
-/** The claim statuses the summary counts, in the order it lists them. */
-const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
-
 // The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
 // added up, per period its due-total, and per status how many claims have it — all as the list shows them.
 @Component({
@@ -88,8 +85,5 @@ export class SummaryPanel {
   });
 
   /** Per status: how many claims on the sheet have it. */
-  protected readonly byStatus = computed(() => {
-    const list = this.claims.list();
-    return STATUSES.map((status) => ({ status, count: list.filter((c) => c.status === status).length }));
-  });
+  protected readonly byStatus = this.figures.statusCounts;
 }
