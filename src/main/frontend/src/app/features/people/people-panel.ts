@@ -540,30 +540,51 @@ export class PeoplePanel {
     return gradeOn(p, this.today());
   }
 
-  /** The names of the person's patrons, sorted, comma and space separated. */
+  /**
+   * Each patron's share in hundredths of a percent, in the order they were named: 100.00 split equally, each
+   * rounded half to even to two decimals, the remainder (100.00 less the shares added up) to the first named.
+   */
+  private patronShares(p: Person): { id: string; share: number }[] {
+    const ids = p.patrons ?? [];
+    const n = ids.length;
+    if (n === 0) return [];
+    const q = Math.floor(10_000 / n);
+    const r = 10_000 - q * n;
+    const each = 2 * r > n || (2 * r === n && q % 2 === 1) ? q + 1 : q;
+    return ids.map((id, i) => ({ id, share: i === 0 ? 10_000 - each * (n - 1) : each }));
+  }
+
+  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNames(p: Person): string {
     const byId = new Map(this.people.list().map((o) => [o.id, o.name]));
-    return (p.patrons ?? [])
-      .map((id) => byId.get(id))
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => a.localeCompare(b))
+    return this.patronShares(p)
+      .map(({ id, share }) => ({ name: byId.get(id), share }))
+      .filter((s): s is { name: string; share: number } => s.name !== undefined)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((s) => `${s.name} ${money(s.share)}`)
       .join(', ');
   }
 
   /**
-   * The person's backing in cents: their patrons' SETTLED claims dated within the 90 days up to and including
-   * the sheet's today, each at its frozen figure, added up; 0 with none.
+   * The person's backing in cents: over their patrons, the patron's figure (their SETTLED claims dated within the
+   * 90 days up to and including the sheet's today, each at its frozen figure, added up) times their share divided
+   * by 100, added up and rounded half to even; 0 with none.
    */
   protected backing(p: Person): number {
-    const ids = new Set(p.patrons ?? []);
-    if (ids.size === 0) return 0;
+    const shares = this.patronShares(p);
+    if (shares.length === 0) return 0;
     const today = this.today();
     if (!today) return 0;
     const from = addDays(today, -89);
-    return this.claims
-      .list()
-      .filter((c) => ids.has(c.personId) && c.status === 'SETTLED' && c.date >= from && c.date <= today)
-      .reduce((s, c) => s + (c.settledDue ? cents(c.settledDue) : 0), 0);
+    const figure = new Map<string, number>();
+    for (const c of this.claims.list()) {
+      if (c.status === 'SETTLED' && c.date >= from && c.date <= today) {
+        figure.set(c.personId, (figure.get(c.personId) ?? 0) + (c.settledDue ? cents(c.settledDue) : 0));
+      }
+    }
+    // Cents times hundredths of a percent: 10 000 of these make one cent.
+    const total = shares.reduce((s, { id, share }) => s + (figure.get(id) ?? 0) * share, 0);
+    return roundHalfEven(total, 10_000);
   }
 
   /** Opens the ticked claims together and shows how many were opened and refused. */
@@ -1068,4 +1089,13 @@ function csvValue(v: string): string {
 function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** The whole number nearest num / den (den > 0), a half going to the even one. */
+function roundHalfEven(num: number, den: number): number {
+  const q = Math.floor(num / den);
+  const r = num - q * den;
+  if (2 * r > den) return q + 1;
+  if (2 * r < den) return q;
+  return q % 2 === 0 ? q : q + 1;
 }

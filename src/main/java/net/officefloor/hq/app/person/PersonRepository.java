@@ -15,7 +15,8 @@ public class PersonRepository {
 
     private static final String COLUMNS =
             "id, sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
-                    + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
+                    + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',')"
+                    + " WITHIN GROUP (ORDER BY pp.named_seq) FROM person_patron pp"
                     + " WHERE pp.person_id = person.id) AS patron_ids,"
                     + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
                     + " FROM person_grade pg WHERE pg.person_id = person.id) AS grade_history,"
@@ -84,7 +85,7 @@ public class PersonRepository {
 
     private static List<Long> ids(String joined) {
         if (joined == null || joined.isBlank()) return List.of();
-        return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).sorted().toList();
+        return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).toList();
     }
 
     /** The sheet's people in the order they were added. */

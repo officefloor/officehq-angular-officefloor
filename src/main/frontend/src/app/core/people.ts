@@ -34,7 +34,7 @@ export interface Person {
   held: boolean;
   /** The person's holds, oldest first: their unstated OPEN and PENDING claims dated within one count in no live total. */
   holds: Hold[];
-  /** The ids of the people on the sheet the person has named as their patrons. */
+  /** The ids of the people on the sheet the person has named as their patrons, in the order they were named. */
   patrons: string[];
   /** Whether the signed-in user watches the person. */
   watched: boolean;
