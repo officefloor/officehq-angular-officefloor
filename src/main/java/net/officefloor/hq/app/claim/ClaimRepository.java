@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by, stated, stated_due_cents";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by, stated, stated_due_cents, corrects_number";
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +28,8 @@ public class ClaimRepository {
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
                 ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
                 rs.getObject("settled_due_cents", Long.class),
-                rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class));
+                rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
+                rs.getObject("corrects_number", Long.class));
     }
 
     /** The sheet's claims, newest first. */
@@ -45,26 +46,27 @@ public class ClaimRepository {
     }
 
     /** Adds a claim to a person on the sheet. */
-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note) {
+    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, Long corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_number) VALUES (?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setLong(3, amountCents);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
+            ps.setObject(6, corrects, java.sql.Types.BIGINT);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
     }
 
-    /** Changes a claim's amount, date and note. */
+    /** Changes a claim's amount, date, note and the number it corrects. */
     public void update(Claim c) {
-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ?",
-                c.amountCents(), Date.valueOf(c.date()), c.note(), c.id());
+        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ?",
+                c.amountCents(), Date.valueOf(c.date()), c.note(), c.corrects(), c.id());
     }
 
     /** Moves a claim from one status to another; false (and nothing changed) when it is no longer in the first. */
@@ -92,6 +94,13 @@ public class ClaimRepository {
     /** Records the user who opened a claim. */
     public void setOpenedBy(long id, String user) {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
+    }
+
+    /** The claim on the sheet with this number, or null. */
+    public Claim findByNumber(String sheetId, long number) {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_number = ?",
+                ClaimRepository::map, sheetId, number);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     /** The person's claims on the sheet, newest first. */

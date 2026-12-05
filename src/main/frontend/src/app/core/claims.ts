@@ -23,6 +23,8 @@ export interface Claim {
   stated: boolean;
   /** The figure bound at the statement, two decimals; "n/a" when it had none; "" when not stated. */
   statedDue: string;
+  /** For a correction (a negative amount), the number of the SETTLED claim it corrects; "" otherwise. */
+  corrects: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -67,7 +69,7 @@ export function overdue(c: Claim, termsDays: number, today: string): boolean {
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
 export function lateCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number): number {
-  if (fig === null || latePctBp === 0 || !overdue(c, termsDays, today)) return 0;
+  if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, termsDays, today)) return 0;
   const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(dueBy(c, termsDays) + 'T00:00:00Z')) / 86_400_000;
   const periods = Math.floor(days / 30);
   return periods === 0 ? 0 : dueCents(fig * periods, latePctBp);
@@ -78,25 +80,39 @@ export function dueWithCharge(c: Claim, fig: number | null, termsDays: number, t
   return fig === null ? null : fig + lateCharge(c, fig, termsDays, today, latePctBp);
 }
 
+/** A correction is a claim with a negative amount: it has no floor and no late charge. */
+export function isCorrection(c: Claim): boolean {
+  return cents(c.amount) < 0;
+}
+
 export interface ClaimFields {
   amount: string;
   /** Blank takes the sheet's today. */
   date: string;
   note: string;
+  /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
+  corrects: string;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
 export const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
-/** An amount ("12.5", "3.40") in whole cents. */
+/** A claim form's amount: up to two decimals, negative for a correction. */
+export const CLAIM_AMOUNT_PATTERN = /^-?\d+(\.\d{1,2})?$/;
+
+/** An amount ("12.5", "3.40", "-0.30") in whole cents. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const t = amount.trim();
+  const neg = t.startsWith('-');
+  const [whole, frac = ''] = (neg ? t.slice(1) : t).split('.');
+  const abs = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return neg ? -abs : abs;
 }
 
-/** Whole cents as an amount with two decimals. */
+/** Whole cents as an amount with two decimals ("-0.30" for a negative). */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const abs = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 /** The claims on the active sheet, newest first. */
@@ -173,7 +189,7 @@ export class Claims {
     return made.person;
   }
 
-  /** Saves a claim's amount, date and note; rejects (and changes nothing) when refused. */
+  /** Saves a claim's amount, date, note and the number it corrects; rejects (and changes nothing) when refused. */
   async edit(sheetId: string, user: string, id: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(
       this.http.put<Claim>(

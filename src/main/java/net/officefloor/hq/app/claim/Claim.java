@@ -6,29 +6,36 @@ import java.time.LocalDate;
  * A claim a person on a sheet makes: an amount in cents (0 or more), a date, a note, its status, its number
  * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed) and
  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
- * person's last statement (stated) with that figure in cents (null when it had none).
+ * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
+ * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
-        ClaimStatus status, Long number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents) {
+        ClaimStatus status, Long number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+        Long corrects) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects);
     }
 
     /** The same claim opened by another user (null for none). */
     public Claim withOpenedBy(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects);
+    }
+
+    /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
+    public boolean isCorrection() {
+        return amountCents < 0;
     }
 
     /** Whether the claim counts toward claimed, due and every total: OPEN and SETTLED do. */
@@ -62,7 +69,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * due; else 0. It is never bound by a statement: it follows the sheet's today.
      */
     public long lateChargeCents(Long figure, int termsDays, LocalDate today, long latePctBasisPoints) {
-        if (figure == null || latePctBasisPoints == 0 || !overdue(termsDays, today)) return 0;
+        if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(termsDays, today)) return 0;
         long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(termsDays), today) / 30;
         return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints);
     }
@@ -78,14 +85,16 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /** Cents as money with two decimals, e.g. "12.50". */
     public static String money(long cents) {
-        return String.format("%d.%02d", cents / 100, cents % 100);
+        long abs = Math.abs(cents);
+        return String.format("%s%d.%02d", cents < 0 ? "-" : "", abs / 100, abs % 100);
     }
 
     /**
      * A claim's live due on an amount in cents at a rate in hundredths of a percent, with the sheet's floor in
-     * cents: what is due, but at least the floor.
+     * cents: what is due, but at least the floor. A correction (a negative amount) has no floor.
      */
     public static long liveDueCents(long amountCents, long basisPoints, long floorCents) {
+        if (amountCents < 0) return dueCents(amountCents, basisPoints);
         return Math.max(dueCents(amountCents, basisPoints), floorCents);
     }
 

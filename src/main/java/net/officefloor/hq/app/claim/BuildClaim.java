@@ -8,6 +8,6 @@ import net.officefloor.plugin.variable.Val;
 public class BuildClaim {
     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository) {
         return repository.insert(sheet.id(), person.id(), request.amountCents(),
-                request.dateOr(sheet.todayDate()), request.note());
+                request.dateOr(sheet.todayDate()), request.note(), request.corrects());
     }
 }

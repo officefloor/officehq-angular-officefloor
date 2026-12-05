@@ -7,28 +7,52 @@ import java.time.format.ResolverStyle;
 import java.util.regex.Pattern;
 
 /**
- * The rules every new or edited claim keeps: an amount of 0.00 or more with up to two decimals, a date
+ * The rules every new or edited claim keeps: an amount with up to two decimals (a negative
+ * one only as a correction naming the claim it corrects), a date
  * that is a real yyyy-MM-dd date (blank = the sheet's today) and a note of at most 2000 characters.
  */
 public final class ClaimFieldsCheck {
-    private static final Pattern AMOUNT = Pattern.compile("(\\d{1,13})(?:\\.(\\d{1,2}))?");
+    private static final Pattern AMOUNT = Pattern.compile("(-?)(\\d{1,13})(?:\\.(\\d{1,2}))?");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
     private ClaimFieldsCheck() {
     }
 
-    /** The claim's fields once checked; throws when one breaks a rule. */
+    private static final Pattern NUMBER = Pattern.compile("\\d{1,18}");
+
+    /** The claim's fields once checked (naming no claim it corrects); throws when one breaks a rule. */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote) throws InvalidClaimException {
+        return check(rawAmount, rawDate, rawNote, null);
+    }
+
+    /**
+     * The claim's fields once checked; throws when one breaks a rule. A negative amount is a correction: it
+     * must name, by number, the claim it corrects ({@code rawCorrects}); for any other amount that is ignored.
+     */
+    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects)
+            throws InvalidClaimException {
+        String corrects = rawCorrects == null ? "" : rawCorrects.trim();
         String amount = rawAmount == null ? "" : rawAmount.trim();
         String date = rawDate == null ? "" : rawDate.trim();
         String note = rawNote == null ? "" : rawNote.trim();
         var m = AMOUNT.matcher(amount);
         if (!m.matches()) {
-            throw new InvalidClaimException("The amount must be a number of 0.00 or more, with up to two decimals.");
+            throw new InvalidClaimException("The amount must be a number with up to two decimals.");
         }
-        String fraction = m.group(2) == null ? "0" : (m.group(2) + "0").substring(0, 2);
-        long cents = Long.parseLong(m.group(1)) * 100 + Long.parseLong(fraction);
+        String fraction = m.group(3) == null ? "0" : (m.group(3) + "0").substring(0, 2);
+        long cents = Long.parseLong(m.group(2)) * 100 + Long.parseLong(fraction);
+        if (!m.group(1).isEmpty()) cents = -cents;
+        Long correctsNumber = null;
+        if (cents < 0) {
+            if (corrects.isEmpty()) {
+                throw new InvalidClaimException("A negative amount is a correction: name the number of the settled claim it corrects.");
+            }
+            if (!NUMBER.matcher(corrects).matches()) {
+                throw new InvalidClaimException("The claim corrected must be given by its number.");
+            }
+            correctsNumber = Long.parseLong(corrects);
+        }
         LocalDate parsed = null;
         if (!date.isEmpty()) {
             try {
@@ -40,6 +64,6 @@ public final class ClaimFieldsCheck {
         if (note.length() > 2000) {
             throw new InvalidClaimException("The note is too long.");
         }
-        return new ValidClaim(cents, parsed, note);
+        return new ValidClaim(cents, parsed, note, correctsNumber);
     }
 }

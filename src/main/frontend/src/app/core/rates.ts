@@ -66,10 +66,12 @@ export class Rates {
 
   /**
    * A claim's live due on an amount in cents at a grade's rate in force on a date, in cents: what is
-   * due, but at least the sheet's floor; null when no rate applies.
+   * due, but at least the sheet's floor (a correction, a negative amount, has no floor); null when no
+   * rate applies.
    */
   due(amountCents: number, grade: Grade, date: string): number | null {
     const r = this.inForce(grade, date);
+    if (r !== undefined && amountCents < 0) return dueCents(amountCents, basisPoints(r.pct));
     return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct)), this.settings.floorCents());
   }
 
