@@ -141,6 +141,16 @@ import { Settings } from '../../core/settings';
           >
             Edit
           </button>
+          <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+          <input
+            [id]="'claim-inline-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-inline-amount"
+            [value]="inlineAmount()[c.id] ?? ''"
+            (input)="setInlineAmount(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-inline-save" (click)="saveInline(c)"
+            [attr.aria-label]="'Save the new amount of claim of ' + c.amount + ' on ' + c.date">Save amount</button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
           <select
             [id]="'claim-reassign-to-' + c.id"
@@ -204,6 +214,8 @@ export class PersonClaims {
   protected readonly newDate = signal<Record<string, string>>({});
   /** The amount typed to split off a claim, by claim id. */
   protected readonly splitAmount = signal<Record<string, string>>({});
+  /** The amount typed to change a DRAFT claim's amount in its row, by claim id. */
+  protected readonly inlineAmount = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
   /** Whether the editor this user left open (the claim they hold locked) was looked for since the sheet loaded. */
@@ -373,6 +385,49 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The claim could not be split.');
+    }
+  }
+
+  protected setInlineAmount(id: string, amount: string): void {
+    this.inlineAmount.update((m) => ({ ...m, [id]: amount }));
+    this.setRowError(id, '');
+  }
+
+  /**
+   * Saves the amount typed in a claim's row, keeping its date, note and the number it corrects: the claim form's
+   * rules apply (a DRAFT only, not locked by another user, not in a closed period, not for a viewer); a refusal
+   * shows the error on its row.
+   */
+  protected async saveInline(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const amount = (this.inlineAmount()[c.id] ?? '').trim();
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) {
+      this.setRowError(c.id, 'The amount must be a number with up to two decimals.');
+      return;
+    }
+    if (c.status !== 'DRAFT') {
+      this.setRowError(c.id, `A ${c.status} claim cannot be edited; only a DRAFT can. To change it, void it and add a new one.`);
+      return;
+    }
+    try {
+      await this.store.edit(sheet.id, this.session.user() ?? '', c.id, {
+        amount,
+        date: c.date,
+        note: c.note,
+        corrects: c.corrects ?? '',
+      });
+      this.inlineAmount.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+      // Saving releases the lock: an editor this user had open on the claim is closed.
+      if (this.editing() === c.id) this.reset();
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be saved.');
     }
   }
 
