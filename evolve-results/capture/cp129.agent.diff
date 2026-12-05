@@ -1,0 +1,129 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index 0c139a190..97617dfec 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
+-import { Grade, People, Person, gradeIn, gradeOn } from './people';
++import { Grade, GradeFrom, People, Person, gradeIn, gradeOn } from './people';
+ import { Period, Periods } from './periods';
+ import { Rates, dueCents } from './rates';
+ import { Session } from './session';
+@@ -30,6 +30,21 @@ export class Figures {
+     return this.settings.graceOn(gradeOn(p, c.date), c.date);
+   }
+ 
++  /**
++   * The due a claim's row shows: the due fixed when it was settled; otherwise the figure bound at its
++   * person's last statement; otherwise its due at its person's dated grade in force on the claim's date,
++   * or n/a when none is — with its late charge on top while it is overdue.
++   */
++  claimDue(grades: readonly GradeFrom[], c: Claim): string {
++    const grade = gradeIn(grades, c.date);
++    const today = this.session.sheet()?.today ?? '';
++    const halfUp = this.claims.roundsHalfUp(c, this.settings.policyDate(today));
++    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
++    const grace = grade ? this.settings.graceOn(grade, c.date) : 0;
++    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, grace);
++    return d === null ? 'n/a' : money(d);
++  }
++
+   /**
+    * The sheet's due-total in cents: everyone's due-total (retired people included) added up, skipping the ones
+    * that are n/a, and leaving out the single highest and lowest when three or more people have one (see trimmedSum).
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index bf674c61e..c57fa08e6 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,9 +1,9 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, dueWithCharge, figure, money, overdue } from '../../core/claims';
++import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, shownTags, overdue } from '../../core/claims';
+ import { GradeFrom, People, gradeIn } from '../../core/people';
++import { Figures } from '../../core/figures';
+ import { Periods } from '../../core/periods';
+-import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+ import { VoidReasons } from '../../core/void-reasons';
+@@ -253,8 +253,8 @@ export class PersonClaims {
+ 
+   protected readonly store = inject(Claims);
+   private readonly session = inject(Session);
+-  private readonly rates = inject(Rates);
+   protected readonly periods = inject(Periods);
++  private readonly figures = inject(Figures);
+   protected readonly settings = inject(Settings);
+   private readonly people = inject(People);
+   /** The other people on the sheet a claim can be moved to. */
+@@ -316,13 +316,7 @@ export class PersonClaims {
+    * when none is — with its late charge on top while it is overdue.
+    */
+   protected due(c: Claim): string {
+-    if (c.settledDue) return c.settledDue;
+-    const grade = gradeIn(this.grades(), c.date);
+-    const today = this.session.sheet()?.today ?? '';
+-    const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
+-    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+-    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(c));
+-    return d === null ? 'n/a' : money(d);
++    return this.figures.claimDue(this.grades(), c);
+   }
+ 
+   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 2f1e1bdee..3e6d64288 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -111,6 +111,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
+       <app-import-people-box />
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++        <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+       </p>
+       <p>
+         <input
+@@ -1198,11 +1199,40 @@ export class PeoplePanel {
+     for (const p of this.people.list()) {
+       lines.push([p.name, this.gradeToday(p), p.retired ? p.retiredFrom : '', this.shown(this.personDue(p))]);
+     }
++    this.download(lines, `people-${this.session.sheet()?.id ?? 'sheet'}.csv`);
++  }
++
++  /**
++   * Downloads the claims as CSV: a header line, then one line per claim — people in list order (retired people
++   * included), each person's claims oldest first — with the figures as their rows show them.
++   */
++  protected exportClaimsCsv(): void {
++    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
++    const all = this.claims.list();
++    for (const p of this.people.list()) {
++      const mine = all.filter((c) => c.personId === p.id).reverse();
++      for (const c of mine) {
++        lines.push([
++          p.name,
++          c.number ?? '',
++          c.date,
++          c.amount,
++          this.figures.claimDue(p.grades ?? [], c),
++          c.status,
++          this.periods.containing(c.dueBy)?.name ?? '',
++        ]);
++      }
++    }
++    this.download(lines, `claims-${this.session.sheet()?.id ?? 'sheet'}.csv`);
++  }
++
++  /** Saves the lines as a CSV file (values quoted as csvValue, each line ended by a line feed). */
++  private download(lines: string[][], name: string): void {
+     const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
++    a.download = name;
+     document.body.appendChild(a);
+     a.click();
+     a.remove();
