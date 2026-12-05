@@ -48,6 +48,8 @@ export interface Person {
   clashing: boolean;
   /** The id of the sheet the person was transferred from; "" when they were never transferred. */
   origin: string;
+  /** The person's past retirements, in the order they ended: each from its from-date to the day they were unretired. */
+  pastRetirements: Hold[];
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -229,6 +231,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/retire`,
         { from },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Unretires the person on the sheet's today; rejects (and changes nothing) when they are not retired. */
+  async unretire(sheetId: string, user: string, id: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/unretire`,
+        null,
         { headers: headers(user) },
       ),
     );

@@ -10,13 +10,14 @@ import net.officefloor.hq.app.claim.Claim;
  * their patrons; {@code grade} is the grade in force on the sheet's today and {@code grades} every grade
  * recorded for them, oldest first, each with its from-date ("" from the beginning of time); {@code watched} whether
  * the signed-in user watches them; {@code clashing} whether their name or an alias is already used on another sheet
- * of the sheet's tree; {@code origin} the sheet they were transferred from ("" when never transferred).
+ * of the sheet's tree; {@code origin} the sheet they were transferred from ("" when never transferred);
+ * {@code pastRetirements} each past retirement (from, to the day unretired), in the order they ended.
  */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         java.util.List<HoldResponse> holds,
         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
-        java.util.List<String> aliases, boolean clashing, String origin) {
+        java.util.List<String> aliases, boolean clashing, String origin, java.util.List<HoldResponse> pastRetirements) {
 
     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
     public record GradeResponse(String grade, String from) {
@@ -57,6 +58,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                         .toList(),
                 watched, p.terms() == null ? "" : String.valueOf(p.terms()),
                 p.contact() == null ? "" : p.contact(), p.aliases(), clashing,
-                p.originSheetId() == null ? "" : p.originSheetId());
+                p.originSheetId() == null ? "" : p.originSheetId(),
+                p.pastRetirements().stream().map(r -> new HoldResponse(r.from().toString(), r.to().toString())).toList());
     }
 }

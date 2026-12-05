@@ -24,6 +24,8 @@ public class PersonRepository {
                     + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS hold_list,"
                     + " (SELECT LISTAGG(pa.alias, '\n') WITHIN GROUP (ORDER BY pa.alias_key, pa.alias)"
                     + " FROM person_alias pa WHERE pa.person_id = person.id) AS alias_list,"
+                    + " (SELECT LISTAGG(CAST(pr.from_date AS VARCHAR) || ':' || CAST(pr.to_date AS VARCHAR), ',')"
+                    + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS retirement_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -43,7 +45,7 @@ public class PersonRepository {
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
                 rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
-                rs.getString("origin_sheet_id"));
+                rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -290,6 +292,13 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = ? WHERE id = ?", java.sql.Date.valueOf(from), id);
     }
 
+    /** Unretires the person: their retirement from {@code from} is kept as a past one ending {@code on}. */
+    public void unretire(long id, java.time.LocalDate from, java.time.LocalDate on) {
+        jdbc.update("INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)", id,
+                java.sql.Date.valueOf(from), java.sql.Date.valueOf(on));
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ?", id);
+    }
+
     /** Adds a hold to the person. */
     public void addHold(long id, Hold hold) {
         jdbc.update("INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)", id,
@@ -350,6 +359,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person WHERE id = ?", f);

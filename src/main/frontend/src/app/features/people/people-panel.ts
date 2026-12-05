@@ -350,6 +350,18 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
             >
               Retire
             </button>
+            <button
+              type="button"
+              data-testid="person-unretire"
+              [attr.aria-label]="'Unretire ' + p.name"
+              [attr.aria-busy]="retiring()[p.id] ?? false"
+              (click)="unretire(p)"
+            >
+              Unretire
+            </button>
+            @for (r of p.pastRetirements ?? []; track $index) {
+              <span data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</span>
+            }
             — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             @for (h of p.holds; track $index) {
@@ -1096,6 +1108,24 @@ export class PeoplePanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(p.id, reason || 'The person could not be retired: the date must be yyyy-mm-dd.');
+    } finally {
+      this.retiring.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /** Unretires the person on the sheet's today. A refusal (not retired) shows the error on the row. */
+  protected async unretire(p: Person): Promise<void> {
+    if (this.retiring()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.retiring.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.unretire(sheet.id, user, p.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || p.name + ' could not be unretired: they are not retired.');
     } finally {
       this.retiring.update((m) => ({ ...m, [p.id]: false }));
     }

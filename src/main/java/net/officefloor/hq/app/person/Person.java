@@ -11,16 +11,17 @@ import java.util.List;
  * their holds (each from a from-date to an optional to-date: their OPEN and PENDING claims dated within one, and not bound
  * by a statement, count in no live total), and the ids of
  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
- * are compared, and the sheet they were transferred from (null when never transferred).
+ * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
+ * (each from its from-date to the day they were unretired), in the order they ended.
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases,
-        String originSheetId) implements java.io.Serializable {
+        String originSheetId, List<Hold> pastRetirements) implements java.io.Serializable {
 
     /** A person who has had no statement and is not retired. */
     public Person(long id, String sheetId, String name, String grade, long version) {
-        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null);
+        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of());
     }
 
     /** The grade in force on a date: the one with the latest from-date on or before it. */
@@ -59,6 +60,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** Whether a claim on this date is refused because it falls after the person's retirement date. */
     public boolean retiredBefore(LocalDate date) {
         return retiredFrom != null && date.isAfter(retiredFrom);
+    }
+
+    /** The past retirement a claim on this date falls within (after its from, before its to), or null when none. */
+    public Hold pastRetirementOver(LocalDate date) {
+        return pastRetirements.stream().filter(r -> date.isAfter(r.from()) && date.isBefore(r.to()))
+                .findFirst().orElse(null);
     }
 
     /** Whether the person has any hold, whatever its dates. */
