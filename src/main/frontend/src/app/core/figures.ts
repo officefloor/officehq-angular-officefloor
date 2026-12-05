@@ -120,6 +120,19 @@ export class Figures {
   });
 
   /**
+   * The sheet's due in cents split by age: every person's age buckets (see agedByPerson) added up. Not trimmed.
+   */
+  readonly sheetAged = computed(() => {
+    const sum = { upTo30: 0, upTo60: 0, over60: 0 };
+    for (const a of this.agedByPerson().values()) {
+      sum.upTo30 += a.upTo30;
+      sum.upTo60 += a.upTo60;
+      sum.over60 += a.over60;
+    }
+    return sum;
+  });
+
+  /**
    * The sheet's overdue count and overdue-total in cents: everyone's added up, the total leaving out the single
    * highest and lowest person's when three or more people (see trimmedSum).
    */

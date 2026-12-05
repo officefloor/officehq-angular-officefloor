@@ -45,6 +45,11 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
         — open total <strong data-testid="rollup-open-total">{{ money(figures.sheetSplit().open) }}</strong>
       </p>
       <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotalMoney() }}</strong></p>
+      <p>
+        Aged 0–30 <strong data-testid="rollup-aged-0-30">{{ money(figures.sheetAged().upTo30) }}</strong>
+        — 31–60 <strong data-testid="rollup-aged-31-60">{{ money(figures.sheetAged().upTo60) }}</strong>
+        — 61+ <strong data-testid="rollup-aged-61">{{ money(figures.sheetAged().over60) }}</strong>
+      </p>
       @if (figures.tagDues().length) {
         <ul aria-label="Due total by tag" data-testid="tag-due-totals">
           @for (t of figures.tagDues(); track t.tag) {
