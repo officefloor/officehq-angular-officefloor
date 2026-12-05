@@ -1,0 +1,161 @@
+diff --git a/src/main/frontend/src/app/core/consolidated.ts b/src/main/frontend/src/app/core/consolidated.ts
+index d617c3f32..28e15f10e 100644
+--- a/src/main/frontend/src/app/core/consolidated.ts
++++ b/src/main/frontend/src/app/core/consolidated.ts
+@@ -158,6 +158,20 @@ export class Consolidated {
+     }
+   }
+ 
++  /**
++   * Per grade: another sheet's summary due-totals (cents) as its own screen shows them at the as-of date ("" for
++   * live); null when no sheet with that id exists (it is not created by asking).
++   */
++  async gradeDuesOf(id: string, user: string, asOf: string): Promise<Record<string, number> | null> {
++    const exists = await firstValueFrom(
++      new HttpClient(this.backend).get<boolean>(`/api/sheets/${encodeURIComponent(id.trim())}/exists`, {
++        headers: new HttpHeaders({ 'X-User': user }),
++      }),
++    );
++    if (!exists) return null;
++    return (await this.figuresOf(id.trim(), user, asOf)).grades;
++  }
++
+   /**
+    * A sheet's figures as its own screen shows them at the as-of date ("" for live), worked out by the same services
+    * on a copy of their own that reads the store as of that date.
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6b1bd0f98..26d504da9 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -17,6 +17,7 @@ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
+ import { SummaryPanel } from '../summary/summary-panel';
++import { SheetCompareBox } from '../sheet-compare/sheet-compare-box';
+ import { ClassicSummaryPanel } from '../classic-summary/classic-summary-panel';
+ import { DupClaimsBox } from '../dup-claims/dup-claims-box';
+ import { TreeSearchBox } from '../tree-search/tree-search-box';
+@@ -24,7 +25,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
++  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -118,6 +119,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+         <app-templates-panel />
+         <app-notes-panel />
+         <app-summary-panel />
++        <app-sheet-compare-box />
+         <app-classic-summary-panel />
+         <app-people-panel />
+         <app-dup-claims-box />
+diff --git a/src/main/frontend/src/app/features/sheet-compare/sheet-compare-box.ts b/src/main/frontend/src/app/features/sheet-compare/sheet-compare-box.ts
+new file mode 100644
+index 000000000..27701a7f3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/sheet-compare/sheet-compare-box.ts
+@@ -0,0 +1,73 @@
++import { Component, inject, signal } from '@angular/core';
++import { AsOf } from '../../core/as-of';
++import { money } from '../../core/claims';
++import { Consolidated } from '../../core/consolidated';
++import { Figures } from '../../core/figures';
++import { Session } from '../../core/session';
++
++/** A read of another sheet's per-grade due-totals, for one id. */
++interface Pending {
++  id: string;
++  dues: Promise<Record<string, number> | null>;
++}
++
++// Compares this sheet with another, by id: one line per grade of this sheet,
++// "<grade> <this sheet's summary due-total> <the other sheet's>" (0.00 for a grade the other sheet has no one on);
++// a sheet that does not exist gives no lines.
++@Component({
++  selector: 'app-sheet-compare-box',
++  template: `
++    <form (submit)="compare($event)" aria-label="Compare with another sheet">
++      <label for="compare-sheet">Compare with sheet id</label>
++      <input id="compare-sheet" data-testid="compare-sheet" [value]="other()" (input)="typed(value($event))" />
++      <button type="submit" data-testid="compare">Compare sheets</button>
++    </form>
++    @if (lines().length) {
++      <ul aria-label="Sheet comparison">
++        @for (l of lines(); track $index) {
++          <li data-testid="compare-line">{{ l }}</li>
++        }
++      </ul>
++    }
++  `,
++})
++export class SheetCompareBox {
++  private readonly session = inject(Session);
++  private readonly figures = inject(Figures);
++  private readonly consolidated = inject(Consolidated);
++  private readonly asOf = inject(AsOf);
++  protected readonly other = signal('');
++  protected readonly lines = signal<string[]>([]);
++  /** The other sheet read ahead as its id is typed, so a compare answers promptly. */
++  private pending: Pending | null = null;
++  private run = 0;
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected typed(id: string): void {
++    this.other.set(id);
++    this.pending = id.trim() ? this.read(id) : null;
++  }
++
++  private read(id: string): Pending {
++    const dues = this.consolidated.gradeDuesOf(id, this.session.user() ?? '', this.asOf.date()).catch(() => null);
++    return { id: id.trim(), dues };
++  }
++
++  protected async compare(e: Event): Promise<void> {
++    e.preventDefault();
++    const run = ++this.run;
++    this.lines.set([]);
++    const id = this.other().trim();
++    if (!id) return;
++    const read = this.pending?.id === id ? this.pending : this.read(id);
++    this.pending = null;
++    const theirs = await read.dues;
++    if (run !== this.run || !theirs) return;
++    this.lines.set(
++      this.figures.gradeDues().map((g) => `${g.grade} ${money(g.due)} ${money(theirs[g.grade] ?? 0)}`),
++    );
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetExists.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetExists.java
+new file mode 100644
+index 000000000..9a4c027ca
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetExists.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds whether a sheet with this id exists (has been loaded); never creates it. */
++public class RespondWithSheetExists {
++    public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets,
++            ObjectResponse<Boolean> response) {
++        response.send(sheets.exists(sheetId.trim()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/exists.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/exists.GET.yml
+new file mode 100644
+index 000000000..ae7245b8d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/exists.GET.yml
+@@ -0,0 +1,4 @@
++# Whether a sheet with this id exists (has been loaded); reading never creates it.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheetExists
++  govern: [ readonly-transaction ]

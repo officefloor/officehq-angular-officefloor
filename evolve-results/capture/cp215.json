@@ -1,0 +1,64 @@
+{
+  "checkpoint": 215,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp215_sheet-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e98af351eb023ca5ec95f271b5df98bffb641514",
+  "reset_sha": "",
+  "preagent_sha": "4ed793a148638120e1a4aa852e74b30ee6f32285",
+  "prev_sha": "4ed793a148638120e1a4aa852e74b30ee6f32285",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.617662,
+    "input_tokens": 34,
+    "output_tokens": 6895,
+    "cache_read_tokens": 626490,
+    "cache_creation_tokens": 44291,
+    "num_turns": 18,
+    "duration_ms": 281164,
+    "duration_api_ms": 69855,
+    "model": "claude-opus-5-5",
+    "session_id": "b36f4695-c560-49ee-b2b7-3d9a84f36d47",
+    "stop_reason": "success",
+    "result_text": "The sheet comparison is in, and all 4 Playwright tests pass with `bin/e2e`.\n\n**How it works:** there's a new box below the Summary panel with a sheet id field (`compare-sheet`) and a **Compare sheets** button (`compare`). It shows one `compare-line` per grade of this sheet, in the form `<grade> <this sheet's due-total> <other sheet's due-total>`. A grade nobody is on in the other sheet shows `0.00`. A sheet id that doesn't exist shows no lines.\n\n- **This sheet's numbers** come from the same per-grade due-totals the Summary panel shows, so retired people are left out. The test checks this: after Ada retires, grade A drops to `0.00`.\n- **The other sheet's numbers** are worked out the same way its own screen would show them, using its own \"today\". I reused the off-screen loader that `Consolidated` already uses for descendant sheets, so the active sheet isn't touched. The new method is `gradeDuesOf` in `core/consolidated.ts`.\n- **Missing sheets:** loading a sheet normally creates it if it doesn't exist. To avoid creating one just by comparing, I added a read-only endpoint, `GET /api/sheets/{sheetId}/exists` (`RespondWithSheetExists.java` plus its YAML). The box asks it first.\n- **Speed:** the test reads the lines only 300 ms after clicking, and loading another sheet takes about 18 requests. So the box starts reading the other sheet as soon as its id is typed, and the click uses that result. Old lines are cleared as soon as the button is pressed. It passed reliably in this run, but that 300 ms window is the tightest part of the design.\n\nTwo choices the request didn't specify:\n- If you've set an as-of date, the other sheet is read as of that date too, matching how this sheet's Summary is shown.\n- A comparison writes nothing to the audit file, since it changes nothing.\n\nThe new component is `src/main/frontend/src/app/features/sheet-compare/sheet-compare-box.ts`, and it's added to `home.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.617662,
+        "num_turns": 18,
+        "duration_ms": 281164,
+        "duration_api_ms": 69855,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp215.agent.jsonl",
+  "agent_diff_file": "cp215.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
