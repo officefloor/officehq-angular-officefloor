@@ -127,6 +127,8 @@ import {
         <span data-testid="setting-score-mid-current">{{ settings.current().scoreMid ?? '' }}</span>
         — high:
         <span data-testid="setting-score-high-current">{{ settings.current().scoreHigh ?? '' }}</span>
+        — log:
+        <span data-testid="setting-score-log-current">{{ settings.current().scoreLog ?? '' }}</span>
       </p>
       <p>
         Proof kinds:
@@ -441,6 +443,16 @@ import {
           (input)="scoreHigh.set(value($event)); scoreHighTouched.set(true); settingsError.set('')"
           (focus)="scoreHighTouched.set(true)"
         />
+        <label for="setting-score-log"
+          >Score log (on: changing the sheet's today records everyone's score on the day being left; blank: off)</label
+        >
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLog()"
+          (input)="scoreLog.set(value($event)); scoreLogTouched.set(true); settingsError.set('')"
+          (focus)="scoreLogTouched.set(true)"
+        />
         <label for="setting-proof-kinds"
           >Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label
         >
@@ -750,6 +762,9 @@ export class SettingsPanel {
   protected readonly scoreHigh = signal('');
   /** The high score threshold was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly scoreHighTouched = signal(false);
+  protected readonly scoreLog = signal('');
+  /** The score log switch was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly scoreLogTouched = signal(false);
   protected readonly proofKinds = signal('');
   /** The proof kinds were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly proofKindsTouched = signal(false);
@@ -918,6 +933,8 @@ export class SettingsPanel {
     const saveScoreMid = this.scoreMidTouched();
     const scoreHigh = this.scoreHigh().trim();
     const saveScoreHigh = this.scoreHighTouched();
+    const scoreLog = this.scoreLog().trim();
+    const saveScoreLog = this.scoreLogTouched();
     const proofKinds = this.proofKinds().trim();
     const saveProofKinds = this.proofKindsTouched();
     const parent = this.parent().trim();
@@ -959,6 +976,7 @@ export class SettingsPanel {
         !saveReviewSla &&
         !saveScoreMid &&
         !saveScoreHigh &&
+        !saveScoreLog &&
         !saveProofKinds &&
         !saveParent &&
         !savePot &&
@@ -1062,6 +1080,10 @@ export class SettingsPanel {
     }
     if (saveScoreHigh && !SCORE_THRESHOLD_PATTERN.test(scoreHigh)) {
       this.settingsError.set('The high score threshold must be a whole number, or blank.');
+      return;
+    }
+    if (saveScoreLog && scoreLog !== '' && scoreLog !== 'on') {
+      this.settingsError.set('The score log must be on, or blank.');
       return;
     }
     if (saveProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => PROOF_KINDS.includes(k.trim().toLowerCase()))) {
@@ -1204,6 +1226,11 @@ export class SettingsPanel {
         await this.settings.setScoreHigh(sheet.id, user, scoreHigh);
         this.scoreHigh.set('');
         this.scoreHighTouched.set(false);
+      }
+      if (saveScoreLog) {
+        await this.settings.setScoreLog(sheet.id, user, scoreLog);
+        this.scoreLog.set('');
+        this.scoreLogTouched.set(false);
       }
       if (saveProofKinds) {
         await this.settings.setProofKinds(sheet.id, user, proofKinds);

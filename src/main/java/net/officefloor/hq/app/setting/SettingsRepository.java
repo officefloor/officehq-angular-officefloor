@@ -554,6 +554,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
     }
 
+    /** Whether the sheet's score log switch is on (not dated). */
+    public boolean scoreLog(String sheetId) {
+        List<Boolean> found = jdbc.query("SELECT score_log FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getBoolean(1), sheetId);
+        return !found.isEmpty() && found.get(0);
+    }
+
+    /** Sets the sheet's score log switch. */
+    public void setScoreLog(String sheetId, boolean on) {
+        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, sheetId);
+    }
+
     /** The sheet's proof kinds (not dated), in the order set; empty when there are none. */
     public List<String> proofKinds(String sheetId) {
         List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?",

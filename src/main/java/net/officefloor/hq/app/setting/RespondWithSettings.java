@@ -22,6 +22,7 @@ public class RespondWithSettings {
                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
                         .withDefaultGrade(repository.defaultGrade(sheet))
                         .withScoreThresholds(repository.scoreMid(sheet), repository.scoreHigh(sheet))
+                        .withScoreLog(repository.scoreLog(sheet))
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }

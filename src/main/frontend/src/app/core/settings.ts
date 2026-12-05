@@ -54,6 +54,8 @@ export interface SheetSettings {
   scoreMid?: string;
   /** The high score threshold (a whole number, not dated); "" when blank. */
   scoreHigh?: string;
+  /** The score log switch (not dated): "on", or "" when off. */
+  scoreLog?: string;
   /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
   proofKinds?: string;
   /** The default grade (not dated; A, B or C): the grade a quick-added person, or an import line with a blank grade, takes; "" for none (A). */
@@ -165,6 +167,7 @@ const EMPTY: SheetSettings = {
   reviewSla: '',
   scoreMid: '',
   scoreHigh: '',
+  scoreLog: '',
   proofKinds: '',
   gradeGrace: {},
   gradeProofThreshold: {},
@@ -520,6 +523,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/score-high`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the score log switch ("on", or "" off); rejects (and changes nothing) when refused. */
+  async setScoreLog(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/score-log`,
           { value },
           { headers: headers(user) },
         ),

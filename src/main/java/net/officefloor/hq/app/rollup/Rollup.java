@@ -62,6 +62,8 @@ public class Rollup {
             long claimed = 0;
             long due = 0;
             long overdue = 0;
+            long settled = 0;
+            int overdueCount = 0;
             boolean kept = false;
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
@@ -74,11 +76,15 @@ public class Rollup {
                 Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
-                if (c.overdue(today, grace)) overdue += figure == null ? 0 : figure;
+                if (c.status() == ClaimStatus.SETTLED) settled += figure == null ? 0 : figure;
+                if (c.overdue(today, grace)) {
+                    overdue += figure == null ? 0 : figure;
+                    overdueCount++;
+                }
             }
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
-            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue));
+            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue, settled, overdueCount));
             claimedTotal += claimed;
             if (personDue != null) dueFigures.add(personDue);
             overdueFigures.add(overdue);
