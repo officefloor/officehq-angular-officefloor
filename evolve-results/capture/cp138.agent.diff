@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index bf165c1d1..09f0538e1 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -209,6 +209,21 @@ export class People {
+     this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
+   }
+ 
++  /**
++   * Gives the person a grade from the sheet's today from their row, as the person form would; rejects (and
++   * changes nothing) when refused.
++   */
++  async inlineGrade(sheetId: string, user: string, id: string, grade: Grade): Promise<void> {
++    const person = await firstValueFrom(
++      this.http.post<Person>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/grade`,
++        { grade },
++        { headers: headers(user) },
++      ),
++    );
++    this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
++  }
++
+   /**
+    * Takes the person's statement, as of a date on or before the sheet's today (blank = now); rejects (and
+    * changes nothing) when refused.
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 0302ed3e5..e2e16a348 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -317,6 +317,25 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Edit
+             </button>
++            <label [for]="'inline-grade-' + p.id">Grade from today</label>
++            <select
++              [id]="'inline-grade-' + p.id"
++              data-testid="person-inline-grade"
++              (change)="setInlineGrade(p.id, gradeOf($event))"
++            >
++              @for (g of grades; track g) {
++                <option [value]="g" [selected]="g === (inlineGrade()[p.id] ?? gradeToday(p))">{{ g }}</option>
++              }
++            </select>
++            <button
++              type="button"
++              data-testid="person-inline-grade-save"
++              [attr.aria-label]="'Save the grade of ' + p.name"
++              [attr.aria-busy]="inlineGrading()[p.id] ?? false"
++              (click)="saveInlineGrade(p)"
++            >
++              Save grade
++            </button>
+             — claimed
+             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
+             — due
+@@ -581,6 +600,9 @@ export class PeoplePanel {
+ 
+   /** The from-date typed for retiring a person, by person id. */
+   protected readonly retireDate = signal<Record<string, string>>({});
++  /** The grade chosen on each row's grade select, until it is saved. */
++  protected readonly inlineGrade = signal<Record<string, Grade>>({});
++  protected readonly inlineGrading = signal<Record<string, boolean>>({});
+   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
+   protected readonly retiring = signal<Record<string, boolean>>({});
+ 
+@@ -1164,6 +1186,35 @@ export class PeoplePanel {
+     }
+   }
+ 
++  protected setInlineGrade(id: string, grade: Grade): void {
++    this.inlineGrade.update((m) => ({ ...m, [id]: grade }));
++    this.setRowError(id, '');
++  }
++
++  /** Records the grade chosen on the row from the sheet's today, as the person form would. A refusal shows the error on the row. */
++  protected async saveInlineGrade(p: Person): Promise<void> {
++    if (this.inlineGrading()[p.id]) return;
++    this.setRowError(p.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const user = this.session.user() ?? '';
++    const grade = this.inlineGrade()[p.id] ?? this.gradeToday(p);
++    this.inlineGrading.update((m) => ({ ...m, [p.id]: true }));
++    try {
++      await this.people.inlineGrade(sheet.id, user, p.id, grade);
++      this.inlineGrade.update((m) => {
++        const next = { ...m };
++        delete next[p.id];
++        return next;
++      });
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setRowError(p.id, reason || 'The grade could not be saved.');
++    } finally {
++      this.inlineGrading.update((m) => ({ ...m, [p.id]: false }));
++    }
++  }
++
+   protected setRetireDate(id: string, date: string): void {
+     this.retireDate.update((m) => ({ ...m, [id]: date }));
+     this.setRowError(id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+new file mode 100644
+index 000000000..15ee3fc8f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+@@ -0,0 +1,32 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Records the row's grade from the sheet's today exactly as saving the person form with it (and a blank
++ * from-date) would: the grade already in force on the sheet's today records nothing, but the person's version
++ * still moves on. The person as it now is goes to the next step.
++ */
++public class ApplyInlineGrade {
++    public Person apply(@Val InlineGradeRequest request, @Val Person person, PersonRepository repository,
++            SheetRepository sheets) throws InvalidPersonException, PersonConflictException {
++        // the same name checks the person form makes on a save
++        DuplicatePersonNameCheck.check(repository, person.sheetId(), person.name(), person.id());
++        DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), person.name(), person.id());
++        for (String alias : person.aliases()) {
++            if (repository.nameInSheets(sheets.tree(person.sheetId()), alias, person.id())) {
++                throw new InvalidPersonException("The alias \"" + alias + "\" is already in use in this sheet's tree.");
++            }
++        }
++        if (!repository.update(person.id(), person.version(), person.name())) {
++            throw new PersonConflictException("Someone else has saved this person meanwhile; try again.");
++        }
++        LocalDate today = sheets.today(person.sheetId());
++        if (!request.grade().equals(person.gradeOn(today))) {
++            repository.setGrade(person.id(), request.grade(), today);
++        }
++        return repository.find(person.sheetId(), person.id());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java b/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java
+new file mode 100644
+index 000000000..cfdf26219
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of a row's grade save: the grade (A, B or C) the person has from the sheet's today. */
++public record InlineGradeRequest(String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java b/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java
+new file mode 100644
+index 000000000..78b2dbc2a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads a row's grade save from the body; refuses a grade other than A, B or C. */
++public class ValidateInlineGrade {
++    public void validate(@RequestBody InlineGradeRequest request, Out<InlineGradeRequest> body)
++            throws InvalidPersonException {
++        String grade = request == null || request.grade() == null ? "" : request.grade().trim();
++        if (!ValidatePerson.GRADES.contains(grade)) {
++            throw new InvalidPersonException("The grade must be A, B or C.");
++        }
++        body.set(new InlineGradeRequest(grade));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+new file mode 100644
+index 000000000..b812ea602
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+@@ -0,0 +1,31 @@
++# Give one person a grade from the sheet's today, from their row, exactly as saving the person form with it
++# would (PERSON_EDITED, then what it moved: ROLLUP, TOTALS). Validate first so an invalid body is a 400.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.person.ValidateInlineGrade
++  next: load
++load:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.ApplyInlineGrade
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.RecordPersonEdited
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPerson
++  govern: [ transaction ]

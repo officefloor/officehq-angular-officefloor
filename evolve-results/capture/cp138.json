@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5272676b2817defb9c70f2c3808034a1deceafe3",
+  "reset_sha": "",
+  "preagent_sha": "9dc424377884b040b76183e899d360f3b8dd160b",
+  "prev_sha": "9dc424377884b040b76183e899d360f3b8dd160b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8950712,
+    "input_tokens": 6,
+    "output_tokens": 852,
+    "cache_read_tokens": 127796,
+    "cache_creation_tokens": 952,
+    "num_turns": 2,
+    "duration_ms": 9723,
+    "duration_api_ms": 98279,
+    "model": "claude-opus-5-5",
+    "session_id": "594931b8-26c5-4032-b32f-2cf7d1ab7d36",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select and a save button. Saving records the chosen grade from the sheet's today, the same way saving the person form with a blank from-date does. All 4 tests in the `bin/e2e` spec pass.\n\nThe first run had 3 passing and 1 failing. The failure was a refused connection on the first page load because the server wasn't up yet, not a wrong result. A full re-run passed all 4, so that start-up failure may come back now and then.\n\n**How it behaves:**\n- **When it saves:** it writes `PERSON_EDITED`, then a `ROLLUP` and `TOTALS` line if the totals changed. It also bumps the person's version, so someone who already has that person's editor open will have their save refused. The test checks this case.\n- **When it refuses:**\n  - A viewer or an archived sheet is refused, with the message shown in the row's `person-error`.\n  - Only A, B and C are offered, so choosing \"D\" fails in the browser and nothing is sent.\n  - It runs the same name and alias clash checks as the form.\n  - A refused save writes nothing and adds no audit line.\n- **Choosing the grade already in force today** records no new grade, as the form does, but still bumps the version and writes `PERSON_EDITED`.\n\n**Files:**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/grade` (`.../people/{personId}/grade.POST.yml`). It runs the same steps as the person edit, except the update step: viewer check, load, take figures, update, `RecordPersonEdited`, `RecordPersonRollup`, respond. The three new classes are `InlineGradeRequest`, `ValidateInlineGrade` and `ApplyInlineGrade`, in `src/main/java/net/officefloor/hq/app/person/`.\n- **Front end:**\n  - `core/people.ts` has a new `inlineGrade()` call.\n  - `features/people/people-panel.ts` adds the `person-inline-grade` select and the `person-inline-grade-save` button to each row.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8950712,
+        "num_turns": 2,
+        "duration_ms": 9723,
+        "duration_api_ms": 98279,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
