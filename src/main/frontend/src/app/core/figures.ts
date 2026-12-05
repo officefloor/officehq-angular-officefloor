@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
-import { Grade, People, Person, gradeIn, gradeOn } from './people';
+import { Grade, GradeFrom, People, Person, gradeIn, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates, dueCents } from './rates';
 import { Session } from './session';
@@ -28,6 +28,21 @@ export class Figures {
   /** A claim's grace days: those of its person's grade in force on its date, in force on it (0 for none). */
   private grace(p: Person, c: Claim): number {
     return this.settings.graceOn(gradeOn(p, c.date), c.date);
+  }
+
+  /**
+   * The due a claim's row shows: the due fixed when it was settled; otherwise the figure bound at its
+   * person's last statement; otherwise its due at its person's dated grade in force on the claim's date,
+   * or n/a when none is — with its late charge on top while it is overdue.
+   */
+  claimDue(grades: readonly GradeFrom[], c: Claim): string {
+    const grade = gradeIn(grades, c.date);
+    const today = this.session.sheet()?.today ?? '';
+    const halfUp = this.claims.roundsHalfUp(c, this.settings.policyDate(today));
+    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+    const grace = grade ? this.settings.graceOn(grade, c.date) : 0;
+    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, grace);
+    return d === null ? 'n/a' : money(d);
   }
 
   /**

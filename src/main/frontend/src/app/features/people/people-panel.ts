@@ -111,6 +111,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
       <app-import-people-box />
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+        <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
       </p>
       <p>
         <input
@@ -1198,11 +1199,40 @@ export class PeoplePanel {
     for (const p of this.people.list()) {
       lines.push([p.name, this.gradeToday(p), p.retired ? p.retiredFrom : '', this.shown(this.personDue(p))]);
     }
+    this.download(lines, `people-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Downloads the claims as CSV: a header line, then one line per claim — people in list order (retired people
+   * included), each person's claims oldest first — with the figures as their rows show them.
+   */
+  protected exportClaimsCsv(): void {
+    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
+    const all = this.claims.list();
+    for (const p of this.people.list()) {
+      const mine = all.filter((c) => c.personId === p.id).reverse();
+      for (const c of mine) {
+        lines.push([
+          p.name,
+          c.number ?? '',
+          c.date,
+          c.amount,
+          this.figures.claimDue(p.grades ?? [], c),
+          c.status,
+          this.periods.containing(c.dueBy)?.name ?? '',
+        ]);
+      }
+    }
+    this.download(lines, `claims-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+  }
+
+  /** Saves the lines as a CSV file (values quoted as csvValue, each line ended by a line feed). */
+  private download(lines: string[][], name: string): void {
     const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();

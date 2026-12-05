@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, shownTags, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
+import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
-import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { VoidReasons } from '../../core/void-reasons';
@@ -253,8 +253,8 @@ export class PersonClaims {
 
   protected readonly store = inject(Claims);
   private readonly session = inject(Session);
-  private readonly rates = inject(Rates);
   protected readonly periods = inject(Periods);
+  private readonly figures = inject(Figures);
   protected readonly settings = inject(Settings);
   private readonly people = inject(People);
   /** The other people on the sheet a claim can be moved to. */
@@ -316,13 +316,7 @@ export class PersonClaims {
    * when none is — with its late charge on top while it is overdue.
    */
   protected due(c: Claim): string {
-    if (c.settledDue) return c.settledDue;
-    const grade = gradeIn(this.grades(), c.date);
-    const today = this.session.sheet()?.today ?? '';
-    const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
-    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(c));
-    return d === null ? 'n/a' : money(d);
+    return this.figures.claimDue(this.grades(), c);
   }
 
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
