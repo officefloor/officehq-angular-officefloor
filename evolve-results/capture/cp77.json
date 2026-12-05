@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "27f45d42351a7790d381b2c7cea16f772531ddb8",
+  "reset_sha": "",
+  "preagent_sha": "d2f3372b08e4ee745ba137741369a5dba457627b",
+  "prev_sha": "d2f3372b08e4ee745ba137741369a5dba457627b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8861176000000001,
+    "input_tokens": 42,
+    "output_tokens": 10889,
+    "cache_read_tokens": 957528,
+    "cache_creation_tokens": 59583,
+    "num_turns": 24,
+    "duration_ms": 291712,
+    "duration_api_ms": 100064,
+    "model": "claude-opus-5-5",
+    "session_id": "ee3575d7-9baf-4d5a-a7a8-40b2d9745c19",
+    "stop_reason": "success",
+    "result_text": "The note threshold is in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**What it does**\n- **New setting.** `note-threshold` is an amount (blank means none) that can be dated from a day, the same way the floor is. Saving it writes `SETTING_CHANGED ... key=note-threshold value=<amount>`, with `from=<date>` added when a date is given.\n- **The rule.** A claim can't be opened with an empty note if its due is above the threshold in force on the claim's date. Opening it alone is refused with the usual error on the claim, and nothing is written to the store or the audit file. With the bulk button, it's left as it is and counted as refused.\n- **Which due is compared.** It's the same figure the existing proof-threshold check uses: the claim's due with its late charge and at least the floor in force on its date. In the main test, a 10.00 claim at a 10% rate shows a due of 2.00 because of the 2.00 floor, so it's refused against a 1.50 threshold.\n\n**Where the changes are**\n- **Server:** the endpoint is `PUT /api/sheets/{sheetId}/settings/note-threshold`. Its steps are `ValidateNoteThreshold`, `SaveNoteThreshold` and `RecordNoteThresholdChanged`, copied from the proof-threshold ones. `SettingsRepository` gets the threshold lookups. A new `NoteCheck` does the rule, and both `OpenClaim` and `OpenSelectedClaims` call it.\n- **Settings response:** `noteThreshold` is added as the last field, including in the past-date (\"as of\") view.\n- **Front end:** the settings panel has the value and from-date inputs, the current value (`setting-note-threshold-current`), the same input check as the other amounts, and a `setNoteThreshold` call.\n- **No database change.** Dated settings are already stored in a general key/value table.\n\n**Decision for you:** when a claim is split, the new part is opened automatically, and the note check doesn't apply to that. The request only mentions opening a claim alone or by the bulk button. If split parts should follow the rule too, it's a one-line addition in `SplitClaim`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8861176000000001,
+        "num_turns": 24,
+        "duration_ms": 291712,
+        "duration_api_ms": 100064,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
