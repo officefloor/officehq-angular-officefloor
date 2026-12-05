@@ -399,6 +399,10 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
                 figures.personPeriodDue(p, period)
               }}</span>
+              carried
+              <span [attr.data-testid]="'person-period-' + period.name + '-carried'">{{
+                figures.personPeriodCarry(p, period)
+              }}</span>
             }
             @if (overdueByPerson().get(p.id); as o) {
               @if (columns.shows('overdue-count')) {— overdue <span data-testid="person-overdue-count">{{ o.count }}</span>}

@@ -1,5 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
+import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
 import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Rates, dueCents } from './rates';
@@ -350,6 +350,54 @@ export class Figures {
   personPeriodDue(person: Person, period: Period): string {
     if (period.closed) return period.personTotals?.[person.id] ?? money(0);
     return money(this.personPeriodDues().get(person.id)?.get(period.id) ?? 0);
+  }
+
+  /**
+   * Each person's carried figure for each period in cents, by person id then period id: the dues as shown now (as in
+   * personPeriodDues) of their claims that count at the end of the period (see Claims.countsAtEnd), due by in a
+   * period ending before this one starts, and still OPEN or PENDING at the end of this period by the status log.
+   */
+  readonly personPeriodCarried = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const byPerson = new Map<string, Person>(this.people.list().map((p) => [p.id, p]));
+    const periods = this.periods.sorted();
+    const out = new Map<string, Map<string, number>>();
+    for (const person of this.people.list()) out.set(person.id, new Map());
+    for (const c of this.claims.list()) {
+      const person = byPerson.get(c.personId);
+      const own: Period | undefined = this.periods.containing(c.dueBy);
+      if (!person || !own) continue;
+      let due: number | null = null;
+      for (const period of periods) {
+        if (!(own.to < period.from)) continue;
+        const status = statusAt(c, period.to);
+        if (status !== 'OPEN' && status !== 'PENDING') continue;
+        if (!this.claims.countsAtEnd(c, period.to)) continue;
+        if (due === null) {
+          const halfUp = this.halfUp(c, policy);
+          due = c.settledDue
+            ? cents(c.settledDue)
+            : (dueWithCharge(
+                c,
+                figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp, c.mark)),
+                today,
+                (d: string) => this.settings.latePctBp(d),
+                this.settings.floorCents(c.date),
+                halfUp,
+                this.grace(person, c),
+              ) ?? 0);
+        }
+        const carried = out.get(person.id)!;
+        carried.set(period.id, (carried.get(period.id) ?? 0) + due);
+      }
+    }
+    return out;
+  });
+
+  /** A person's carried figure for a period, two decimals (see personPeriodCarried); 0.00 with nothing carried. */
+  personPeriodCarry(person: Person, period: Period): string {
+    return money(this.personPeriodCarried().get(person.id)?.get(period.id) ?? 0);
   }
 
   /**
