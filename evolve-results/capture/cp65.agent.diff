@@ -1,0 +1,154 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 2da8a11bf..93c55e41a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -68,11 +68,16 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+      * no rate applies).
+      */
+     public Long figure(Long live) {
+-        if (status == ClaimStatus.SETTLED && settledDueCents != null) return settledDueCents;
++        if (frozen()) return settledDueCents;
+         if (stated && status != ClaimStatus.PENDING) return statedDueCents;
+         return live;
+     }
+ 
++    /** Whether the claim has a due frozen at settling: SETTLED, or a settled claim since voided (which keeps it). */
++    private boolean frozen() {
++        return (status == ClaimStatus.SETTLED || status == ClaimStatus.VOID) && settledDueCents != null;
++    }
++
+     /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
+     public boolean keepsFigure() {
+         return (status == ClaimStatus.SETTLED && settledDueCents != null)
+@@ -125,7 +130,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+             long floorCents, boolean halfUp) {
+         if (figure == null) return null;
+         long due = figure + lateChargeCents(figure, today, latePctOn, halfUp);
+-        if (isCorrection() || (status == ClaimStatus.SETTLED && settledDueCents != null)) return due;
++        if (isCorrection() || frozen()) return due;
+         return Math.max(due, floorCents);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+index 8411fa4cd..b666e78d0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+@@ -46,6 +46,13 @@ public class ClaimLog {
+                 user == null ? "" : user, Date.valueOf(today), due);
+     }
+ 
++    /** The date of the claim's latest log line in the status (null when it never had it). */
++    public LocalDate lastOn(String sheetId, long claimId, ClaimStatus status) {
++        List<Date> found = jdbc.queryForList("SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
++                + " AND status = ? ORDER BY id DESC LIMIT 1", Date.class, sheetId, claimId, status.name());
++        return found.isEmpty() ? null : found.get(0).toLocalDate();
++    }
++
+     /** The claim's log lines, oldest first. */
+     public List<String> lines(String sheetId, long claimId) {
+         return jdbc.query("SELECT status, by_user, on_date, due_cents FROM claim_log"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+index 160931a07..31a232ab2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+@@ -6,13 +6,23 @@ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+-/** Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it keeps; the claim goes on. */
++/**
++ * Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it keeps, and — for a claim that was
++ * SETTLED — reversed= its frozen figure ("n/a" when none); the claim goes on.
++ */
+ public class RecordClaimVoided {
+-    public Claim record(@Parameter Claim claim,
++    public Claim record(@Parameter VoidedClaim voided,
+             HttpServletRequest request, ClaimLog log,
+             PersonRepository people, Audit audit) {
++        Claim claim = voided.claim();
+         log.record(claim, AuditLine.user(request));
+-        ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people);
++        if (voided.wasSettled()) {
++            Long cents = claim.settledDueCents();
++            ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people,
++                    "reversed=" + (cents == null ? "n/a" : Claim.money(cents)));
++        } else {
++            ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people);
++        }
+         return claim;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+index 7d0e6c3c1..3baab323f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+@@ -1,20 +1,43 @@
+ package net.officefloor.hq.app.claim;
+ 
++import java.time.LocalDate;
+ import jakarta.servlet.http.HttpServletRequest;
+ import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Moves the claim to VOID, refusing it when the user's role may not void (the permission matrix) or its status
+  * does not allow; the claim keeps the number it had (a number is never reused) and goes on to the next step.
++ * A SETTLED claim may be voided only by a steward, and only within {@value #SETTLED_VOID_DAYS} days of its
++ * settlement (the status log's last SETTLED date) by the sheet's today; it keeps its frozen figure, which leaves
++ * every total.
+  */
+ public class VoidClaim {
+-    public Claim apply(@Val Claim claim, ClaimRepository repository, SettingsRepository settings,
+-            HttpServletRequest request) throws InvalidClaimStatusException {
+-        if (!settings.allowed(claim.sheetId(), AuditLine.user(request), "void")) {
++    static final int SETTLED_VOID_DAYS = 7;
++
++    public VoidedClaim apply(@Val Claim claim, ClaimRepository repository, SettingsRepository settings,
++            SheetRepository sheets, ClaimLog log, HttpServletRequest request) throws InvalidClaimStatusException {
++        String user = AuditLine.user(request);
++        if (!settings.allowed(claim.sheetId(), user, "void")) {
+             throw new InvalidClaimStatusException("Your role may not void a claim.");
+         }
+-        return ClaimStatusChange.to(claim, ClaimStatus.VOID, repository);
++        if (claim.status() != ClaimStatus.SETTLED) {
++            return new VoidedClaim(ClaimStatusChange.to(claim, ClaimStatus.VOID, repository), false);
++        }
++        if (!"steward".equals(settings.role(claim.sheetId(), user))) {
++            throw new InvalidClaimStatusException("Only a steward can void a SETTLED claim.");
++        }
++        LocalDate settledOn = log.lastOn(claim.sheetId(), claim.id(), ClaimStatus.SETTLED);
++        LocalDate today = sheets.today(claim.sheetId());
++        if (settledOn == null || today.isAfter(settledOn.plusDays(SETTLED_VOID_DAYS))) {
++            throw new InvalidClaimStatusException("A SETTLED claim can be voided only within " + SETTLED_VOID_DAYS
++                    + " days of its settlement" + (settledOn == null ? "." : " on " + settledOn + "."));
++        }
++        if (!repository.changeStatus(claim.id(), ClaimStatus.SETTLED, ClaimStatus.VOID)) {
++            throw new InvalidClaimStatusException("A SETTLED claim cannot become VOID.");
++        }
++        return new VoidedClaim(claim.withStatus(ClaimStatus.VOID), true);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/VoidedClaim.java b/src/main/java/net/officefloor/hq/app/claim/VoidedClaim.java
+new file mode 100644
+index 000000000..5e0d9eaea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/VoidedClaim.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A claim just voided, and whether it was SETTLED before (then its frozen figure is reversed). */
++public record VoidedClaim(Claim claim, boolean wasSettled) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+index 028410dcf..480b87282 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+@@ -1,4 +1,5 @@
+-# Move a claim to VOID; refused (409, nothing written) when its status does not allow it.
++# Move a claim to VOID; refused (409, nothing written) when its status does not allow it, or — for a SETTLED
++# claim — when the user is not a steward or it was settled more than 7 days before the sheet's today.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+   next: load
