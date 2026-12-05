@@ -1,8 +1,8 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
-import { People, Person, gradeOn } from './people';
+import { Grade, People, Person, gradeIn, gradeOn } from './people';
 import { Period, Periods } from './periods';
-import { Rates } from './rates';
+import { Rates, dueCents } from './rates';
 import { Session } from './session';
 import { Settings } from './settings';
 
@@ -119,6 +119,35 @@ export class Figures {
     }
     return out;
   });
+
+  /**
+   * A preview of a candidate rate (hundredths of a percent) for a grade, saving nothing: how many OPEN and PENDING
+   * claims of people on that grade on the claim's date would show a different due were that rate the grade's on
+   * every date, and the sum of the differences in cents (new due minus the one shown now). A claim bound by a
+   * statement keeps its figure; a settled claim is not counted.
+   */
+  previewRate(grade: Grade, rateBp: number): { count: number; diff: number } {
+    const today = this.session.sheet()?.today ?? '';
+    const policy = this.settings.policyDate(today);
+    const people = new Map(this.people.list().map((p) => [p.id, p]));
+    let count = 0;
+    let diff = 0;
+    for (const c of this.claims.list()) {
+      if (!isOpen(c)) continue;
+      const p = people.get(c.personId);
+      if (!p || gradeIn(p.grades ?? [], c.date) !== grade) continue;
+      const halfUp = this.claims.roundsHalfUp(c, policy);
+      const grace = this.grace(p, c);
+      const latePct = (d: string) => this.settings.latePctBp(d);
+      const floor = this.settings.floorCents(c.date);
+      const now = dueWithCharge(c, figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp)), today, latePct, floor, halfUp, grace);
+      const next = dueWithCharge(c, figure(c, () => dueCents(cents(c.amount), rateBp, halfUp)), today, latePct, floor, halfUp, grace);
+      if (now === next) continue;
+      count++;
+      diff += (next ?? 0) - (now ?? 0);
+    }
+    return { count, diff };
+  }
 
   /** Per status, in the summary's order: how many claims on the sheet have it. */
   readonly statusCounts = computed(() => {

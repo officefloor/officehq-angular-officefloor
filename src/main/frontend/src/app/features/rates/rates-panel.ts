@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { GRADES, Grade } from '../../core/people';
-import { FROM_PATTERN, PCT_PATTERN, Rates } from '../../core/rates';
+import { money } from '../../core/claims';
+import { Figures } from '../../core/figures';
+import { FROM_PATTERN, PCT_PATTERN, Rates, basisPoints } from '../../core/rates';
 import { Session } from '../../core/session';
 
 // The sheet's rates: per grade the one in force on the sheet's today, a form that sets a rate
@@ -60,6 +62,36 @@ import { Session } from '../../core/session';
       @if (error()) {
         <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
       }
+      <form (submit)="preview($event)">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          (change)="previewGrade.set(gradeOf($event)); clearPreview()"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          inputmode="decimal"
+          data-testid="rate-preview-pct"
+          [value]="previewPct()"
+          (input)="previewPct.set(value($event)); clearPreview()"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+      </form>
+      @if (previewError()) {
+        <p role="alert" data-testid="rate-preview-error">{{ previewError() }}</p>
+      }
+      @if (previewResult(); as r) {
+        <p aria-live="polite">
+          <span data-testid="rate-preview-count">{{ r.count }}</span> claims would change, by
+          <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+        </p>
+      }
       <ul data-testid="rate-list">
         @for (r of rates.sorted(); track r.grade + '-' + r.from) {
           <li [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from || 'start')">
@@ -84,6 +116,11 @@ export class RatesPanel {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal('');
+  private readonly figures = inject(Figures);
+  protected readonly previewGrade = signal<Grade>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewError = signal('');
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
 
@@ -97,6 +134,25 @@ export class RatesPanel {
 
   protected gradeOf(e: Event): Grade {
     return (e.target as HTMLSelectElement).value as Grade;
+  }
+
+  protected clearPreview(): void {
+    this.previewError.set('');
+    this.previewResult.set(null);
+  }
+
+  /** Shows what the candidate rate would change; saves nothing. */
+  protected preview(e: Event): void {
+    e.preventDefault();
+    this.clearPreview();
+    const pct = this.previewPct().trim();
+    if (!PCT_PATTERN.test(pct)) {
+      this.previewError.set('The rate must be a percent of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    const r = this.figures.previewRate(this.previewGrade(), basisPoints(pct));
+    // Shown on the next tick so a repeated press with the same result is told apart.
+    setTimeout(() => this.previewResult.set({ count: r.count, diff: money(r.diff) }));
   }
 
   protected async submit(e: Event): Promise<void> {
