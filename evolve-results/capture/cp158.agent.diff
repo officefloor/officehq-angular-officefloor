@@ -1,0 +1,469 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d32a0e716..63e708b11 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -13,6 +13,7 @@ import { Periods } from './periods';
+ import { Rates } from './rates';
+ import { Settings } from './settings';
+ import { UserLocale } from './user-locale';
++import { UserColumns } from './user-columns';
+ 
+ export interface Sheet {
+   id: string;
+@@ -38,6 +39,7 @@ export class Session {
+   private readonly settings = inject(Settings);
+   private readonly asOf = inject(AsOf);
+   private readonly locale = inject(UserLocale);
++  private readonly columns = inject(UserColumns);
+ 
+   readonly user = signal<string | null>(null);
+   /** The active sheet as the store holds it, with its own today. */
+@@ -78,6 +80,8 @@ export class Session {
+     this.settings.reset();
+     this.locale.current.set('en');
+     void this.locale.load(name).catch(() => undefined);
++    this.columns.hidden.set([]);
++    void this.columns.load(name).catch(() => undefined);
+   }
+ 
+   /** Re-reads the sheet from the store; a sheet never loaded before starts empty. */
+@@ -100,6 +104,7 @@ export class Session {
+       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
+       this.plans.fetch(sheet.id, this.user() ?? ''),
+       this.locale.load(this.user() ?? ''),
++      this.columns.load(this.user() ?? ''),
+     ]);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+diff --git a/src/main/frontend/src/app/core/user-columns.ts b/src/main/frontend/src/app/core/user-columns.ts
+new file mode 100644
+index 000000000..03964d302
+--- /dev/null
++++ b/src/main/frontend/src/app/core/user-columns.ts
+@@ -0,0 +1,68 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** The people-list columns a user may switch off, in the order the chooser lists them. */
++export const COLUMNS = [
++  'claimed',
++  'due-total',
++  'statement-count',
++  'stated-total',
++  'statement-date',
++  'overdue-count',
++  'overdue-total',
++  'patrons',
++  'backing',
++  'excess',
++  'hold',
++  'retired',
++  'terms',
++  'contact',
++  'aliases',
++] as const;
++export type Column = (typeof COLUMNS)[number];
++
++/**
++ * The people-list columns the signed-in user has switched off, saved per user (none until chosen). It only
++ * changes which cells the people list shows; every figure stays as it is.
++ */
++@Injectable({ providedIn: 'root' })
++export class UserColumns {
++  private readonly http = inject(HttpClient);
++
++  readonly hidden = signal<readonly string[]>([]);
++  readonly hiddenSet = computed(() => new Set(this.hidden()));
++  /** The last save, so a re-read waits for it rather than reading the store before it is written. */
++  private saving: Promise<unknown> = Promise.resolve();
++
++  private url(user: string): string {
++    return `/api/users/${encodeURIComponent(user.trim())}/columns`;
++  }
++
++  shows(column: Column): boolean {
++    return !this.hiddenSet().has(column);
++  }
++
++  /** Re-reads the user's column choice from the store. */
++  async load(user: string): Promise<void> {
++    await this.saving.catch(() => undefined);
++    if (!user.trim()) {
++      this.hidden.set([]);
++      return;
++    }
++    const got = await firstValueFrom(this.http.get<{ hidden: string[] }>(this.url(user)));
++    this.hidden.set(got.hidden ?? []);
++  }
++
++  /** Switches a column on or off for the user, shown at once and saved to the store. */
++  set(user: string, column: Column, shown: boolean): Promise<void> {
++    const next = COLUMNS.filter((c) => (c === column ? !shown : this.hiddenSet().has(c)));
++    this.hidden.set(next);
++    if (!user.trim()) return Promise.resolve();
++    const save = this.saving
++      .catch(() => undefined)
++      .then(() => firstValueFrom(this.http.put<{ hidden: string[] }>(this.url(user), { hidden: next })));
++    this.saving = save;
++    return save.then(() => undefined);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 162e1d074..f6eaa6e38 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -6,6 +6,7 @@ import { Figures } from '../../core/figures';
+ import { Periods } from '../../core/periods';
+ import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
++import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
+ import { Settings } from '../../core/settings';
+ import { Pools } from '../../core/pools';
+ import { PoolCuts } from '../../core/pool-cuts';
+@@ -302,6 +303,20 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+       @if (bulkRetireError() && !bulkRetireErrorRow()) {
+         <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
+       }
++      <fieldset>
++        <legend>Columns shown</legend>
++        @for (c of columnChoices; track c) {
++          <label>
++            <input
++              type="checkbox"
++              [attr.data-testid]="'column-' + c"
++              [checked]="columns.shows(c)"
++              (change)="setColumn(c, checked($event))"
++            />
++            {{ c }}
++          </label>
++        }
++      </fieldset>
+       <ul data-testid="person-list">
+         @for (p of sortedListed(); track p.id) {
+           <li [attr.data-testid]="'person-row-' + p.id">
+@@ -332,8 +347,8 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               Down
+             </button>
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+-            — terms <span data-testid="person-terms">{{ p.terms }}</span>
+-            — contact <span data-testid="person-contact">{{ p.contact }}</span>
++            @if (columns.shows('terms')) {— terms <span data-testid="person-terms">{{ p.terms }}</span>}
++            @if (columns.shows('contact')) {— contact <span data-testid="person-contact">{{ p.contact }}</span>}
+             @if (p.tags) {<span> — tags </span>}<span data-testid="person-tags">{{ shownPersonTags(p) }}</span>
+             @if (p.origin) { — from sheet }<span data-testid="person-origin">{{ p.origin }}</span>
+             <button
+@@ -363,10 +378,14 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Save grade
+             </button>
+-            — claimed
+-            <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
+-            — due
+-            <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
++            @if (columns.shows('claimed')) {
++              — claimed
++              <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
++            }
++            @if (columns.shows('due-total')) {
++              — due
++              <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
++            }
+             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
+             @let split = figures.splitByPerson().get(p.id);
+             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
+@@ -382,12 +401,12 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               }}</span>
+             }
+             @if (overdueByPerson().get(p.id); as o) {
+-              — overdue <span data-testid="person-overdue-count">{{ o.count }}</span>
+-              totalling <span data-testid="person-overdue-total">{{ money(o.total) }}</span>
++              @if (columns.shows('overdue-count')) {— overdue <span data-testid="person-overdue-count">{{ o.count }}</span>}
++              @if (columns.shows('overdue-total')) {— overdue total <span data-testid="person-overdue-total">{{ money(o.total) }}</span>}
+             }
+-            — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+-            @if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
+-            @if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>
++            @if (columns.shows('statement-count')) {— statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
++            @if (columns.shows('stated-total')) {@if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>}
++            @if (columns.shows('statement-date')) {@if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>}
+             <label [for]="'statement-asof-' + p.id">as of</label>
+             <input
+               type="date"
+@@ -414,7 +433,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Cancel statement
+             </button>
+-            — retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
++            @if (columns.shows('retired')) {— retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>}
+             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+             <label [for]="'retire-date-' + p.id">Retire from</label>
+             <input
+@@ -449,7 +468,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               <span data-testid="person-snapshot-line">{{ s }}</span>
+             }
+             — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
+-            — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
++            @if (columns.shows('hold')) {— on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
+             @for (h of p.holds; track $index) {
+               <span data-testid="person-hold-line">{{ h.from }} to {{ h.to || 'open' }}</span>
+             }
+@@ -490,7 +509,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               {{ p.watched ? 'Unwatch' : 'Watch' }}
+             </button>
+             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+-            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
++            @if (columns.shows('aliases')) {— aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>}
+             <label [for]="'alias-input-' + p.id">Add alias</label>
+             <input
+               [id]="'alias-input-' + p.id"
+@@ -507,9 +526,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Add alias
+             </button>
+-            — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
+-            — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
+-            — excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>
++            @if (columns.shows('patrons')) {— patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>}
++            @if (columns.shows('backing')) {— backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>}
++            @if (columns.shows('excess')) {— excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>}
+             <label [for]="'patron-select-' + p.id">Add patron</label>
+             <select
+               [id]="'patron-select-' + p.id"
+@@ -595,6 +614,8 @@ export class PeoplePanel {
+   private readonly settings = inject(Settings);
+   private readonly session = inject(Session);
+   protected readonly grades = GRADES;
++  protected readonly columns = inject(UserColumns);
++  protected readonly columnChoices = COLUMNS;
+   protected readonly name = signal('');
+   protected readonly grade = signal<Grade>('A');
+   /** The date an edited grade is in force from; blank means the sheet's today. */
+@@ -1438,6 +1459,11 @@ export class PeoplePanel {
+     return (e.target as HTMLInputElement).value;
+   }
+ 
++  /** Switches a people-list column on or off for the signed-in user. */
++  protected setColumn(column: Column, shown: boolean): void {
++    void this.columns.set(this.session.user() ?? '', column, shown).catch(() => undefined);
++  }
++
+   protected checked(e: Event): boolean {
+     return (e.target as HTMLInputElement).checked;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java b/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java
+new file mode 100644
+index 000000000..f725c1032
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java
+@@ -0,0 +1,32 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.Arrays;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores the people-list columns each user has switched off (none when never chosen). */
++@Repository
++public class ColumnsRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public ColumnsRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The columns the user has switched off; none when never chosen. */
++    public List<String> find(String user) {
++        List<String> found = jdbc.queryForList("SELECT hidden FROM user_columns WHERE user_name = ?", String.class, user);
++        if (found.isEmpty() || found.get(0).isEmpty()) return List.of();
++        return Arrays.asList(found.get(0).split(","));
++    }
++
++    /** Saves the columns the user has switched off. */
++    public void save(String user, List<String> hidden) {
++        String text = String.join(",", hidden);
++        if (jdbc.update("UPDATE user_columns SET hidden = ? WHERE user_name = ?", text, user) == 0) {
++            jdbc.update("INSERT INTO user_columns (user_name, hidden) VALUES (?, ?)", user, text);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java b/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java
+new file mode 100644
+index 000000000..28cb95731
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** The columns a user switches off. */
++public record ColumnsRequest(List<String> hidden) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java b/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java
+new file mode 100644
+index 000000000..a348df828
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** An invalid column choice is refused with 400. */
++public class HandleInvalidColumns {
++    public void handle(@Parameter InvalidColumnsException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java b/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java
+new file mode 100644
+index 000000000..35a613fa7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.columns;
++
++/** A column choice that cannot be saved. */
++public class InvalidColumnsException extends Exception {
++    public InvalidColumnsException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/RespondWithColumns.java b/src/main/java/net/officefloor/hq/app/columns/RespondWithColumns.java
+new file mode 100644
+index 000000000..8d72c476e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/RespondWithColumns.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the people-list columns the user has switched off (none when never chosen). */
++public class RespondWithColumns {
++    public void respond(@PathVariable("user") String user, ColumnsRepository repository,
++            ObjectResponse<UserColumns> response) {
++        String name = user == null ? "" : user.trim();
++        response.send(new UserColumns(name, repository.find(name)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/SaveColumns.java b/src/main/java/net/officefloor/hq/app/columns/SaveColumns.java
+new file mode 100644
+index 000000000..c7b8585a5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/SaveColumns.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Saves the user's column choice (no audit line). */
++public class SaveColumns {
++    public void save(@Val UserColumns columns, ColumnsRepository repository) {
++        repository.save(columns.user(), columns.hidden());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/UserColumns.java b/src/main/java/net/officefloor/hq/app/columns/UserColumns.java
+new file mode 100644
+index 000000000..2d195a70b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/UserColumns.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** The people-list columns a user has switched off. */
++public record UserColumns(String user, List<String> hidden) {
++    /** The people-list columns a user may switch off. */
++    public static final List<String> CHOICES = List.of("claimed", "due-total", "statement-count", "stated-total",
++            "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "excess", "hold", "retired",
++            "terms", "contact", "aliases");
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ValidateColumns.java b/src/main/java/net/officefloor/hq/app/columns/ValidateColumns.java
+new file mode 100644
+index 000000000..303375a96
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ValidateColumns.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the columns switched off; refuses a blank user name or a column that is not one of the choices. */
++public class ValidateColumns {
++    public void validate(@PathVariable("user") String user, @RequestBody ColumnsRequest request,
++            Out<UserColumns> body) throws InvalidColumnsException {
++        String name = user == null ? "" : user.trim();
++        if (name.isEmpty()) throw new InvalidColumnsException("Sign in to choose columns.");
++        List<String> asked = request == null || request.hidden() == null ? List.of() : request.hidden();
++        for (String c : asked) {
++            if (c == null || !UserColumns.CHOICES.contains(c.trim())) {
++                throw new InvalidColumnsException("The columns must be among " + String.join(", ", UserColumns.CHOICES) + ".");
++            }
++        }
++        // kept in the order of the choices, each once
++        List<String> hidden = UserColumns.CHOICES.stream()
++                .filter(c -> asked.stream().anyMatch(a -> c.equals(a.trim())))
++                .toList();
++        body.set(new UserColumns(name, hidden));
++    }
++}
+diff --git a/src/main/resources/db/migration/V84__user_columns.sql b/src/main/resources/db/migration/V84__user_columns.sql
+new file mode 100644
+index 000000000..143077bb0
+--- /dev/null
++++ b/src/main/resources/db/migration/V84__user_columns.sql
+@@ -0,0 +1,6 @@
++-- Each user's choice of people-list columns (by signed-in name, across every sheet): the columns switched off,
++-- comma separated. A user with no row sees every column.
++CREATE TABLE user_columns (
++    user_name VARCHAR(200)  PRIMARY KEY,
++    hidden    VARCHAR(1000) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml
+new file mode 100644
+index 000000000..edc5e1e2e
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.columns.HandleInvalidColumns
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/columns.GET.yml b/src/main/resources/officefloor/rest/api/users/{user}/columns.GET.yml
+new file mode 100644
+index 000000000..f57e794df
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/columns.GET.yml
+@@ -0,0 +1,4 @@
++# The people-list columns the user has switched off (none when never chosen).
++respond:
++  class: net.officefloor.hq.app.columns.RespondWithColumns
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/columns.PUT.yml b/src/main/resources/officefloor/rest/api/users/{user}/columns.PUT.yml
+new file mode 100644
+index 000000000..069d143eb
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/columns.PUT.yml
+@@ -0,0 +1,12 @@
++# Choose the people-list columns the user switches off. Validate first so a bad choice is a 400 before anything
++# is written. No audit line.
++validate:
++  class: net.officefloor.hq.app.columns.ValidateColumns
++  next: save
++save:
++  class: net.officefloor.hq.app.columns.SaveColumns
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.columns.RespondWithColumns
++  govern: [ transaction ]
