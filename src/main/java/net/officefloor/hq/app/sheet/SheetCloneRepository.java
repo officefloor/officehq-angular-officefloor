@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Copies a sheet to a new, never used id: its today, settings, roles, delegations, permissions, rates, holidays,
- * void reasons, templates, used tags, people (grades, terms, contacts, aliases, holds, retirements, patrons in the
+ * void reasons, templates, notes, used tags, people (grades, terms, contacts, aliases, holds, retirements, patrons in the
  * order named, plans with the dates they have made claims for), pools and members, periods (all open, nothing fixed) and claims (status, frozen figures, dates,
  * notes, tags, references, logs, comments and lines). Statements are not copied: every person starts with none and every
  * claim unbound. Each claim that had a number is numbered afresh by the clone's own numbering, in the order the
@@ -68,6 +68,10 @@ public class SheetCloneRepository {
         for (Long id : ids("SELECT id FROM claim_template WHERE sheet_id = ? ORDER BY id", from)) {
             jdbc.update("INSERT INTO claim_template (sheet_id, name, amount_cents, note)"
                     + " SELECT ?, name, amount_cents, note FROM claim_template WHERE id = ?", to, id);
+        }
+        for (Long id : ids("SELECT id FROM sheet_note WHERE sheet_id = ? ORDER BY id", from)) {
+            jdbc.update("INSERT INTO sheet_note (sheet_id, added_on, added_by, text)"
+                    + " SELECT ?, added_on, added_by, text FROM sheet_note WHERE id = ?", to, id);
         }
         jdbc.update("INSERT INTO sheet_tag (sheet_id, tag) SELECT ?, tag FROM sheet_tag WHERE sheet_id = ?", to, from);
 

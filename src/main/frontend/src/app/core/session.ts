@@ -9,6 +9,7 @@ import { VoidReasons } from './void-reasons';
 import { Pools } from './pools';
 import { Crews } from './crews';
 import { Templates } from './templates';
+import { Notes } from './notes';
 import { Plans } from './plans';
 import { Periods } from './periods';
 import { Openings } from './openings';
@@ -39,6 +40,7 @@ export class Session {
   private readonly pools = inject(Pools);
   private readonly crews = inject(Crews);
   private readonly templates = inject(Templates);
+  private readonly notes = inject(Notes);
   private readonly plans = inject(Plans);
   private readonly settings = inject(Settings);
   private readonly asOf = inject(AsOf);
@@ -82,6 +84,7 @@ export class Session {
     this.pools.list.set([]);
     this.crews.list.set([]);
     this.templates.list.set([]);
+    this.notes.list.set([]);
     this.plans.list.set([]);
     this.settings.reset();
     this.locale.current.set('en');
@@ -96,7 +99,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -111,6 +114,7 @@ export class Session {
       this.plans.fetch(sheet.id, this.user() ?? ''),
       this.crews.fetch(sheet.id, this.user() ?? ''),
       this.openings.fetch(sheet.id, this.user() ?? ''),
+      this.notes.fetch(sheet.id, this.user() ?? ''),
       this.locale.load(this.user() ?? ''),
       this.columns.load(this.user() ?? ''),
     ]);
@@ -129,6 +133,7 @@ export class Session {
     this.holidays.list.set(holidays);
     this.voidReasons.list.set(voidReasons);
     this.templates.list.set(templates);
+    this.notes.list.set(notes);
     this.plans.list.set(plans);
     this.pools.list.set(pools);
     this.crews.list.set(crews);

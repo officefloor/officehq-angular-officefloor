@@ -1,0 +1,4 @@
+# The sheet's notes, newest first (none for a sheet never used); at an as-of date, those added by then.
+respond:
+  class: net.officefloor.hq.app.note.RespondWithNotes
+  govern: [ readonly-transaction ]
