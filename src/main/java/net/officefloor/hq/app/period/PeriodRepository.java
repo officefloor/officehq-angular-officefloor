@@ -42,6 +42,11 @@ public class PeriodRepository {
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", totalCents, id);
     }
 
+    /** Reopens the period: no longer closed, its due-total live again. */
+    public void reopen(long id) {
+        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ?", id);
+    }
+
     /** Locks the sheet's row so periods are added to it one at a time. */
     public void lockSheet(String sheetId) {
         jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);

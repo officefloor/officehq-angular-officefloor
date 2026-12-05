@@ -66,6 +66,18 @@ export class Periods {
     );
     this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
   }
+
+  /** Reopens a closed period, making its due-total live again; rejects (and changes nothing) when refused. */
+  async reopen(sheetId: string, user: string, id: string): Promise<void> {
+    const period = await firstValueFrom(
+      this.http.post<Period>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/reopen`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
+  }
 }
 
 function headers(user: string): HttpHeaders {

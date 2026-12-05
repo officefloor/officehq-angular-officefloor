@@ -8,7 +8,7 @@ import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
-// closed) and whether it is closed, with a button that closes it.
+// closed) and whether it is closed, with a button that closes it and one that reopens it (a steward only).
 @Component({
   selector: 'app-periods-panel',
   template: `
@@ -55,6 +55,8 @@ import { Settings } from '../../core/settings';
               <button type="button" data-testid="period-close" (click)="close(p)"
                 [attr.aria-label]="'Close period ' + p.name">Close</button>
             }
+            <button type="button" data-testid="period-reopen" (click)="reopen(p)"
+              [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="period-error">{{ message }}</p>
             }
@@ -117,6 +119,19 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be closed.' }));
+    }
+  }
+
+  /** Reopens a closed period (a steward only), making its due-total live; a refusal shows the error on its row. */
+  protected async reopen(p: Period): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+    try {
+      await this.periods.reopen(sheet.id, this.session.user() ?? '', p.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
     }
   }
 

@@ -27,4 +27,9 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
     public Period closedWith(long totalCents) {
         return new Period(id, sheetId, name, from, to, true, totalCents);
     }
+
+    /** This period reopened: its due-total live again. */
+    public Period reopened() {
+        return new Period(id, sheetId, name, from, to, false, null);
+    }
 }
