@@ -1,0 +1,4 @@
+# The sheet's holidays, by date (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.holiday.RespondWithHolidays
+  govern: [ readonly-transaction ]

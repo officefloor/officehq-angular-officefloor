@@ -17,12 +17,12 @@ import net.officefloor.plugin.variable.Val;
  */
 public class CheckQuickAddPeriod {
     public void check(@Val QuickAddName name, @Val ValidClaim request, @Val Sheet sheet, PersonRepository people,
-            PeriodRepository periods, SettingsRepository settings) throws ClaimInClosedPeriodException {
+            PeriodRepository periods, SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
         Person found = people.findByName(sheet.id(), name.name());
         int terms = found != null ? found.termsOn(settings, date)
                 : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, date);
-        LocalDate dueBy = date.plusDays(terms);
+        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
         Period closed = periods.closedContaining(sheet.id(), dueBy);
         if (closed != null) {
             throw new ClaimInClosedPeriodException("The claim's due-by " + dueBy + " is in closed period "

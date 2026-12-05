@@ -21,7 +21,7 @@ import net.officefloor.plugin.variable.Val;
 public class SplitClaim {
     public ClaimSplit apply(@Val Claim claim, @Val ValidSplit body, ClaimRepository repository,
             PersonRepository people, SheetRepository sheets, SettingsRepository settings, PeriodRepository periods,
-            HttpServletRequest request) throws InvalidClaimStatusException, InvalidClaimException {
+            HttpServletRequest request, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws InvalidClaimStatusException, InvalidClaimException {
         String user = AuditLine.user(request);
         if (!settings.allowed(claim.sheetId(), user, "open")) {
             throw new InvalidClaimStatusException("Your role may not open a claim, so it may not split one.");
@@ -43,7 +43,7 @@ public class SplitClaim {
         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
         Person person = people.find(claim.sheetId(), claim.personId());
         LocalDate date = claim.date();
-        LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
+        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, person.termsOn(settings, date));
         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
                 claim.lateEntry());
         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);

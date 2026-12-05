@@ -18,7 +18,8 @@ import net.officefloor.plugin.variable.Val;
  */
 public class CheckClaimPaste {
     public void check(@Val ClaimPasteRequest request, @Val Sheet sheet, PersonRepository people,
-            PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings, Out<PastedClaims> checked)
+            PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings,
+            net.officefloor.hq.app.holiday.HolidayRepository holidays, Out<PastedClaims> checked)
             throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException {
         List<PastedClaim> lines = new ArrayList<>();
         String[] raw = request.text().split("\\r?\\n", -1);
@@ -43,7 +44,7 @@ public class CheckClaimPaste {
             }
             try {
                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
-                ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
+                ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
             } catch (ClaimInClosedPeriodException e) {
                 throw new ClaimInClosedPeriodException(at + e.getMessage());
             }

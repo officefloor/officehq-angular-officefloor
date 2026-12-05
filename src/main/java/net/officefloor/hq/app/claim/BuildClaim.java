@@ -13,9 +13,9 @@ import net.officefloor.plugin.variable.Val;
  */
 public class BuildClaim {
     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
-            SettingsRepository settings) {
+            SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
-        LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
+        LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
         return repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
                 request.corrects(), dueBy);
     }

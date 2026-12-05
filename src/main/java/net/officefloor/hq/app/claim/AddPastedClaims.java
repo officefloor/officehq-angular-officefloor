@@ -17,13 +17,13 @@ import net.officefloor.plugin.variable.Val;
 public class AddPastedClaims {
     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
-            Audit audit) {
+            Audit audit, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
         String user = AuditLine.user(request);
         for (PastedClaim line : pasted.lines()) {
             ValidClaim valid = line.claim();
             Person person = line.person();
             LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
-            LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
+            LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
             Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
                     valid.corrects(), dueBy);
             log.record(claim, user);
