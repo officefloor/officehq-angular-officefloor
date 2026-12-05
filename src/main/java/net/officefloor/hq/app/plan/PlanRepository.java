@@ -25,9 +25,9 @@ public class PlanRepository {
     private List<Plan> query(String where, Object... args) {
         List<Plan> found = jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
                 rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9),
-                List.of()), args);
+                List.of(), List.of()), args);
         return found.stream().map(p -> new Plan(p.id(), p.sheetId(), p.personId(), p.amountCents(), p.start(), p.every(),
-                p.end(), p.generated(), p.day(), pauses(p.id()))).toList();
+                p.end(), p.generated(), p.day(), pauses(p.id()), changes(p.id()))).toList();
     }
 
     /** The plan's pauses, in the order they were made. */
@@ -35,6 +35,19 @@ public class PlanRepository {
         return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
                 (rs, i) -> new PlanPause(rs.getDate(1).toLocalDate(),
                         rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate()), planId);
+    }
+
+    /** The plan's amount changes, oldest first. */
+    private List<PlanChange> changes(long planId) {
+        return jdbc.query("SELECT changed_on, amount_cents FROM plan_change WHERE plan_id = ? ORDER BY id",
+                (rs, i) -> new PlanChange(rs.getDate(1).toLocalDate(), rs.getLong(2)), planId);
+    }
+
+    /** Changes the plan's amount on the day given: claims generated from then on take it. */
+    public void changeAmount(long planId, LocalDate on, long amountCents) {
+        jdbc.update("UPDATE plan SET amount_cents = ? WHERE id = ?", amountCents, planId);
+        jdbc.update("INSERT INTO plan_change (plan_id, changed_on, amount_cents) VALUES (?, ?, ?)", planId,
+                Date.valueOf(on), amountCents);
     }
 
     /** Pauses the plan from the day given. */

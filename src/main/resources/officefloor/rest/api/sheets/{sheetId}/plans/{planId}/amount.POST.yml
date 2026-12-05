@@ -1,0 +1,28 @@
+# Change a plan's amount on the sheet's today (PLAN_CHANGED name= start= amount=). Claims generated from then on take
+# the new amount; those already generated keep theirs. A bad amount is refused (400), as is a viewer or an archived
+# sheet.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.plan.ValidatePlanAmount
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: plan
+plan:
+  class: net.officefloor.hq.app.plan.LoadPlan
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.plan.ChangePlanAmount
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.plan.RecordPlanChanged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlan
+  govern: [ transaction ]

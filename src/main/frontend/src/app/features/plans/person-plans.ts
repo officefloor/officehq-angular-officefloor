@@ -59,7 +59,18 @@ import { Session } from '../../core/session';
       <ul [attr.aria-label]="'Plans for ' + personName()">
         @for (pl of mine(); track pl.id) {
           <li [attr.data-testid]="'plan-row-' + pl.id">
-            <span data-testid="plan-amount">{{ pl.amount }}</span>
+            <label [for]="'plan-row-amount-' + pl.id">Amount</label>
+            <input
+              [id]="'plan-row-amount-' + pl.id"
+              inputmode="decimal"
+              data-testid="plan-amount"
+              [value]="pl.amount"
+              (input)="clearErrors()"
+              #amountInput
+            />
+            <button type="button" data-testid="plan-amount-save" (click)="changeAmount(pl.id, amountInput.value)">
+              Save amount
+            </button>
             from <span data-testid="plan-start">{{ pl.start }}</span>
             @if (pl.day != null) {
               monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
@@ -72,6 +83,13 @@ import { Session } from '../../core/session';
             — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
             <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause</button>
             <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume</button>
+            @if (pl.changes.length > 0) {
+              <ul [attr.aria-label]="'Amount changes'">
+                @for (c of pl.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ c }}</li>
+                }
+              </ul>
+            }
             @if (rowError()?.id === pl.id) {
               <p role="alert" data-testid="plan-error">{{ rowError()?.message }}</p>
             }
@@ -115,6 +133,19 @@ export class PersonPlans {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.set({ id: planId, message: reason || (paused ? 'The plan could not be paused.' : 'The plan could not be resumed.') });
+    }
+  }
+
+  /** Changes a plan's amount; a refusal shows on the plan's row. */
+  protected async changeAmount(planId: string, amount: string): Promise<void> {
+    this.clearErrors();
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.plans.changeAmount(sheet.id, this.session.user() ?? '', planId, amount);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.set({ id: planId, message: reason || 'The plan amount could not be changed.' });
     }
   }
 

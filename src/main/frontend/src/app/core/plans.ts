@@ -20,6 +20,8 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused now (paused and not yet resumed): its dates from the pause on are skipped. */
   paused: boolean;
+  /** The plan's amount changes, oldest first, each as `<date> amount=<amount>`. */
+  changes: string[];
 }
 
 /** The plan form's fields as typed. */
@@ -71,6 +73,21 @@ export class Plans {
       this.http.post<Plan>(
         `/api/sheets/${encodeURIComponent(sheetId)}/plans/${encodeURIComponent(planId)}/${paused ? 'pause' : 'resume'}`,
         null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
+  }
+
+  /**
+   * Changes a plan's amount from the sheet's today and shows it as now stored; claims generated from then on take
+   * it. Rejects (and changes nothing) when refused: a bad amount.
+   */
+  async changeAmount(sheetId: string, user: string, planId: string, amount: string): Promise<void> {
+    const plan = await firstValueFrom(
+      this.http.post<Plan>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/plans/${encodeURIComponent(planId)}/amount`,
+        { amount },
         { headers: headers(user) },
       ),
     );
