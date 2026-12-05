@@ -11,6 +11,7 @@ import { Crews } from './crews';
 import { Templates } from './templates';
 import { Plans } from './plans';
 import { Periods } from './periods';
+import { Openings } from './openings';
 import { Rates } from './rates';
 import { Settings } from './settings';
 import { UserLocale } from './user-locale';
@@ -32,6 +33,7 @@ export class Session {
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
+  private readonly openings = inject(Openings);
   private readonly holidays = inject(Holidays);
   private readonly voidReasons = inject(VoidReasons);
   private readonly pools = inject(Pools);
@@ -74,6 +76,7 @@ export class Session {
     this.rates.list.set([]);
     this.rates.inherited.set([]);
     this.periods.list.set([]);
+    this.openings.list.set([]);
     this.holidays.list.set([]);
     this.voidReasons.list.set([]);
     this.pools.list.set([]);
@@ -93,7 +96,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -107,6 +110,7 @@ export class Session {
       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
       this.plans.fetch(sheet.id, this.user() ?? ''),
       this.crews.fetch(sheet.id, this.user() ?? ''),
+      this.openings.fetch(sheet.id, this.user() ?? ''),
       this.locale.load(this.user() ?? ''),
       this.columns.load(this.user() ?? ''),
     ]);
@@ -121,6 +125,7 @@ export class Session {
     this.rates.list.set(rates);
     this.rates.inherited.set(inherited);
     this.periods.list.set(periods);
+    this.openings.list.set(openings);
     this.holidays.list.set(holidays);
     this.voidReasons.list.set(voidReasons);
     this.templates.list.set(templates);

@@ -3,6 +3,7 @@ import { Crews } from './crews';
 import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, reviewLate, tagsOf } from './claims';
 import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
+import { Openings } from './openings';
 import { Rates, dueCents } from './rates';
 import { Session } from './session';
 import { Settings } from './settings';
@@ -22,6 +23,7 @@ export class Figures {
   private readonly people = inject(People);
   private readonly claims = inject(Claims);
   private readonly periods = inject(Periods);
+  private readonly openings = inject(Openings);
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
@@ -388,7 +390,8 @@ export class Figures {
   /**
    * Each person's carried figure for each period in cents, by person id then period id: the dues as shown now (as in
    * personPeriodDues) of their claims that count at the end of the period (see Claims.countsAtEnd), due by in a
-   * period ending before this one starts, and still OPEN or PENDING at the end of this period by the status log.
+   * period ending before this one starts, and still OPEN or PENDING at the end of this period by the status log;
+   * plus their opening balances pasted for the period.
    */
   readonly personPeriodCarried = computed(() => {
     const today = this.session.sheet()?.today ?? '';
@@ -424,6 +427,12 @@ export class Figures {
         const carried = out.get(person.id)!;
         carried.set(period.id, (carried.get(period.id) ?? 0) + due);
       }
+    }
+    // opening balances pasted for a period add to the person's carried figure for it
+    for (const [personId, openings] of this.openings.byPerson()) {
+      const carried = out.get(personId);
+      if (!carried) continue;
+      for (const [periodId, amount] of openings) carried.set(periodId, (carried.get(periodId) ?? 0) + amount);
     }
     return out;
   });

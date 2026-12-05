@@ -430,6 +430,7 @@ public class PersonRepository {
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+        jdbc.update("UPDATE opening SET person_id = ? WHERE person_id = ?", t, f);
         combineStatements(f, t);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
@@ -478,6 +479,7 @@ public class PersonRepository {
         jdbc.update("UPDATE crew SET lead_id = NULL WHERE lead_id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM opening WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
         jdbc.update("UPDATE plan SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
@@ -508,6 +510,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", f, f);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", f);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM opening WHERE person_id = ?", f);
         combineStatements(f, t);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);

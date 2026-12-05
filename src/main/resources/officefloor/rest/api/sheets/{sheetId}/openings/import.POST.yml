@@ -1,0 +1,20 @@
+# Paste lines of name,period,amount: every line is checked first; when any fails, nothing is written (refused).
+# Otherwise each adds its amount to the person's carried figure for the period (OPENING_SET).
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.opening.ValidateOpeningImport
+  govern: [ transaction ]
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: set
+set:
+  class: net.officefloor.hq.app.opening.SetImportedOpenings
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.opening.RespondWithOpeningImport
+  govern: [ transaction ]

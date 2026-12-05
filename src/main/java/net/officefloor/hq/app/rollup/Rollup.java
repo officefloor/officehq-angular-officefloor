@@ -149,7 +149,8 @@ public class Rollup {
      * Each person's carried figure in cents for the period from..to (inclusive), by person id in the order they were
      * added (0 with nothing carried): their claims due by in another of the sheet's periods that ends before
      * {@code from}, still OPEN or PENDING at the end of {@code to} as the status log records it, and not left out by
-     * the live rules (as in {@link #periodDueByPerson}), each adding its due as shown now (as there).
+     * the live rules (as in {@link #periodDueByPerson}), each adding its due as shown now (as there); plus the
+     * person's opening balances pasted for the period.
      */
     public Map<Long, Long> periodCarriedByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.effective(sheetId);
@@ -181,6 +182,12 @@ public class Rollup {
                             p.graceOn(settings, c.date()));
             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
+        // opening balances pasted for this period add to the carried figure of a person still on the sheet
+        jdbc.query("SELECT o.person_id, SUM(o.amount_cents) FROM opening o JOIN period pd ON pd.id = o.period_id"
+                + " WHERE o.sheet_id = ? AND pd.sheet_id = ? AND pd.from_date = ? AND pd.to_date = ? GROUP BY o.person_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    if (out.containsKey(rs.getLong(1))) out.merge(rs.getLong(1), rs.getLong(2), Long::sum);
+                }, sheetId, sheetId, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
         return out;
     }
 

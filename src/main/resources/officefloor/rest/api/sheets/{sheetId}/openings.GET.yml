@@ -1,0 +1,4 @@
+# Every person's opening balance for every period on the sheet (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.opening.RespondWithOpenings
+  govern: [ readonly-transaction ]

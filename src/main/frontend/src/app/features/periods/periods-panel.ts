@@ -5,11 +5,13 @@ import { Figures } from '../../core/figures';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
+import { ImportOpeningsBox } from '../import-openings/import-openings-box';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
 // closed), its cap on each person's open claims (blank: none) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
 @Component({
   selector: 'app-periods-panel',
+  imports: [ImportOpeningsBox],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -110,6 +112,7 @@ import { Settings } from '../../core/settings';
           </li>
         }
       </ul>
+      <app-import-openings-box />
     </section>
   `,
 })
