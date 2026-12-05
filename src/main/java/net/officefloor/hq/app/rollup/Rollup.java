@@ -212,7 +212,15 @@ public class Rollup {
      * just left the sheet) the TOTALS line is written whenever the totals changed, even when nobody's ROLLUP moved.
      */
     public void record(String sheetId, String user, Figures before, boolean leaving) {
-        Figures after = figures(sheetId);
+        record(sheetId, user, before, figures(sheetId), leaving);
+    }
+
+    /** Audits the figures that moved on the sheet from {@code before} to {@code after}, by the user. */
+    public void record(String sheetId, String user, Figures before, Figures after) {
+        record(sheetId, user, before, after, false);
+    }
+
+    private void record(String sheetId, String user, Figures before, Figures after, boolean leaving) {
         boolean moved = leaving;
         for (Map.Entry<Long, Figures.PersonFigures> e : after.people().entrySet()) {
             Figures.PersonFigures now = e.getValue();

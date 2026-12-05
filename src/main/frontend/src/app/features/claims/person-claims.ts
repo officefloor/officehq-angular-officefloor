@@ -197,6 +197,16 @@ import { AuditLog } from '../../core/audit-log';
           />
           <button type="button" data-testid="claim-split" (click)="split(c)"
             [attr.aria-label]="'Split an amount off claim of ' + c.amount + ' on ' + c.date">Split</button>
+          <label [for]="'claim-settle-part-amount-' + c.id">Settle part</label>
+          <input
+            [id]="'claim-settle-part-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-settle-part-amount"
+            [value]="settlePartAmount()[c.id] ?? ''"
+            (input)="setSettlePartAmount(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-settle-part" (click)="settlePart(c)"
+            [attr.aria-label]="'Settle part of claim of ' + c.amount + ' on ' + c.date">Settle part</button>
           <label [for]="'claim-reject-reason-' + c.id">Reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -371,6 +381,8 @@ export class PersonClaims {
   protected readonly deferDate = signal<Record<string, string>>({});
   /** The new date typed to re-date a claim to, by claim id. */
   protected readonly newDate = signal<Record<string, string>>({});
+  /** The amount typed to part-settle off a claim, by claim id. */
+  protected readonly settlePartAmount = signal<Record<string, string>>({});
   /** The amount typed to split off a claim, by claim id. */
   protected readonly splitAmount = signal<Record<string, string>>({});
   /** The amount typed to change a DRAFT claim's amount in its row, by claim id. */
@@ -650,6 +662,34 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The claim could not be split.');
+    }
+  }
+
+  protected setSettlePartAmount(id: string, amount: string): void {
+    this.settlePartAmount.update((m) => ({ ...m, [id]: amount }));
+    this.setRowError(id, '');
+  }
+
+  /** Part-settles the amount typed for it off a claim; a refusal shows the error on its row. */
+  protected async settlePart(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const amount = (this.settlePartAmount()[c.id] ?? '').trim();
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) {
+      this.setRowError(c.id, 'The amount to settle must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.store.settlePart(sheet.id, this.session.user() ?? '', c.id, amount);
+      this.settlePartAmount.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'Part of the claim could not be settled.');
     }
   }
 

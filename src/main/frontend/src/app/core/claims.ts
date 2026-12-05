@@ -589,6 +589,21 @@ export class Claims {
   }
 
   /**
+   * Part-settles an OPEN claim: splits the amount off it and settles the new claim at once (PENDING above the
+   * clerk limit); rejects (and changes nothing) when refused. Re-reads the claims so both show.
+   */
+  async settlePart(sheetId: string, user: string, id: string, amount: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/settle-part`,
+        { amount },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
    * Defers an OPEN claim until a date after the sheet's today; rejects (and changes nothing) when refused. Re-reads
    * the claims so a statement unbinding it shows.
    */

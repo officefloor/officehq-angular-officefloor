@@ -22,7 +22,14 @@ public class SplitClaim {
     public ClaimSplit apply(@Val Claim claim, @Val ValidSplit body, ClaimRepository repository,
             PersonRepository people, SheetRepository sheets, SettingsRepository settings, PeriodRepository periods,
             HttpServletRequest request, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws InvalidClaimStatusException, InvalidClaimException {
-        String user = AuditLine.user(request);
+        return split(claim, body.amountCents(), AuditLine.user(request), repository, people, sheets, settings,
+                periods, holidays);
+    }
+
+    /** Splits the amount off the claim as the user; refused (as above) when not allowed. */
+    static ClaimSplit split(Claim claim, long part, String user, ClaimRepository repository,
+            PersonRepository people, SheetRepository sheets, SettingsRepository settings, PeriodRepository periods,
+            net.officefloor.hq.app.holiday.HolidayRepository holidays) throws InvalidClaimStatusException, InvalidClaimException {
         if (!settings.allowed(claim.sheetId(), user, "open")) {
             throw new InvalidClaimStatusException("Your role may not open a claim, so it may not split one.");
         }
@@ -32,7 +39,6 @@ public class SplitClaim {
         if (claim.deferredOn(sheets.today(claim.sheetId()))) {
             throw new InvalidClaimStatusException("A deferred claim cannot be split.");
         }
-        long part = body.amountCents();
         if (part <= 0 || part >= claim.amountCents()) {
             throw new InvalidClaimException("The amount split off must be more than 0.00 and less than "
                     + Claim.money(claim.amountCents()) + ".");

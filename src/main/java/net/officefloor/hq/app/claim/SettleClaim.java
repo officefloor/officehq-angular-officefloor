@@ -34,6 +34,15 @@ public class SettleClaim {
             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
             throws InvalidClaimStatusException {
         Long due = check(claim, user, repository, people, rates, settings, sheets);
+        return fix(claim, user, due, repository, settings);
+    }
+
+    /**
+     * Settles the claim, already checked, as the user at the due given, or moves it to PENDING when the user is a
+     * clerk and the due is above the sheet's clerk limit.
+     */
+    static Claim fix(Claim claim, String user, Long due, ClaimRepository repository, SettingsRepository settings)
+            throws InvalidClaimStatusException {
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
                 && !"steward".equals(settings.role(claim.sheetId(), user))) {
             Long limit = settings.clerkLimit(claim.sheetId());
