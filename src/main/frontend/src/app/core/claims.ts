@@ -161,7 +161,8 @@ export function overdue(c: Claim, today: string, grace: number): boolean {
  * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus its grace
  * days, then plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries before it (compounding),
  * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived).
- * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
+ * It follows the sheet's today, except while the claim is bound by a statement (its bound figure has the charge as
+ * shown then). A settled claim has it frozen in its due.
  */
 export function lateCharge(
   c: Claim,
@@ -186,7 +187,8 @@ export function lateCharge(
 
 /**
  * A claim's due in cents: its figure (null for none) with its late charge on top, then, last, at least the floor
- * in force on its date (`floorCents`). A settled claim's fixed due and a correction take no floor.
+ * in force on its date (`floorCents`). A settled claim's fixed due and a correction take no floor. A claim bound by
+ * a statement (not settled) shows its bound figure as it is: its due as shown then, late charge and floor included.
  */
 export function dueWithCharge(
   c: Claim,
@@ -198,6 +200,7 @@ export function dueWithCharge(
   grace: number,
 ): number | null {
   if (fig === null) return null;
+  if (c.stated && !(c.status === 'SETTLED' && c.settledDue)) return fig;
   const due = fig + lateCharge(c, fig, today, latePctOn, halfUp, grace);
   if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) return due;
   return Math.max(due, floorCents);

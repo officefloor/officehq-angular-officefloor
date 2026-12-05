@@ -167,8 +167,8 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
      * (its due-by plus the grace days {@code grace}, then plus 30, 60, 90 ... days, from {@code latePctOn}) of the
      * figure plus the charges of the boundaries before it (compounding), each rounded like due, added up; a
-     * boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived). It is never bound by a statement: it follows the
-     * sheet's today.
+     * boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived). It follows the sheet's today,
+     * except while the claim is bound by a statement: its bound figure already has the charge as shown then.
      */
     public long lateChargeCents(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
             boolean halfUp, int grace) {
@@ -186,11 +186,14 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     /**
      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
      * on top (a settled claim's due already has it frozen in); then, last, at least the floor in force on its
-     * date ({@code floorCents}). A settled claim's fixed due and a correction take no floor.
+     * date ({@code floorCents}). A settled claim's fixed due and a correction take no floor. A claim bound by a
+     * statement (and not settled) shows its bound figure as it is: that is its due as shown at the statement, late
+     * charge and floor included, and it no longer follows the sheet's today.
      */
     public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
             long floorCents, boolean halfUp, int grace) {
         if (figure == null) return null;
+        if (stated && !frozen()) return figure;
         long due = figure + lateChargeCents(figure, today, latePctOn, halfUp, grace);
         if (isCorrection() || frozen()) return due;
         return Math.max(due, floorCents);

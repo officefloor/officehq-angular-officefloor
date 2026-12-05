@@ -19,13 +19,13 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Takes the person's statement on the sheet's today: works out their due-total as it is now (the sum of their
  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
- * counting claim to the rate figure it has now (not the floored one; its late charge and the floor are never bound: they follow the sheet's today, though
- * they count in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
+ * counting claim to its due as shown now (late charge and floor included: while bound it no longer follows the
+ * sheet's today; a claim already bound keeps the figure it was bound to) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
  * <p>
  * Taken as of a date (on or before the sheet's today; a later one is refused), it works from the sheet as it
  * stood at the end of that date (every change made while the sheet's today was on or before it, none made later;
  * refused when the person was not on the sheet then), with that date standing in for the sheet's today in every
- * figure: it binds the claims of theirs that counted then to their figures as they stood then, unbinds every
+ * figure: it binds the claims of theirs that counted then to their dues as shown then, unbinds every
  * other claim of theirs, and records the statement on that date.
  */
 public class TakeStatement {
@@ -58,7 +58,7 @@ public class TakeStatement {
                     person.graceOn(settings, c.date()));
             total += due == null ? 0 : due;
             counted++;
-            claims.setStated(c.id(), true, figure);
+            claims.setStated(c.id(), true, due);
         }
         Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
                 !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total,
@@ -95,7 +95,7 @@ public class TakeStatement {
             Long due = c.dueWithCharge(figure, date, then::latePct, then.floor(c.date()), halfUp,
                     then.graceOn(was, c.date()));
             total += due == null ? 0 : due;
-            bound.put(c.id(), figure);
+            bound.put(c.id(), due);
         }
         for (Claim c : claims.listForPerson(person.sheetId(), person.id())) {
             if (bound.containsKey(c.id())) {
