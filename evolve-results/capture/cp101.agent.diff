@@ -1,0 +1,213 @@
+diff --git a/src/main/frontend/src/app/core/audit-log.ts b/src/main/frontend/src/app/core/audit-log.ts
+new file mode 100644
+index 000000000..b0792ed4e
+--- /dev/null
++++ b/src/main/frontend/src/app/core/audit-log.ts
+@@ -0,0 +1,21 @@
++import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
++import { Injectable, inject } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** Reads a sheet's audit lines as the audit file holds them, newest first. */
++@Injectable({ providedIn: 'root' })
++export class AuditLog {
++  private readonly http = inject(HttpClient);
++
++  /** The sheet's audit lines, newest first; with a name, only the lines about that person. */
++  fetch(sheetId: string, user: string, name: string): Promise<string[]> {
++    let params = new HttpParams();
++    if (name.trim()) params = params.set('name', name.trim());
++    return firstValueFrom(
++      this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit`, {
++        headers: new HttpHeaders({ 'X-User': user }),
++        params,
++      }),
++    );
++  }
++}
+diff --git a/src/main/frontend/src/app/features/audit/audit-viewer.ts b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+new file mode 100644
+index 000000000..34ca355b2
+--- /dev/null
++++ b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+@@ -0,0 +1,59 @@
++import { Component, inject, signal } from '@angular/core';
++import { AuditLog } from '../../core/audit-log';
++import { Session } from '../../core/session';
++
++// The audit viewer: a name filter, a show button and the sheet's audit lines, newest first.
++@Component({
++  selector: 'app-audit-viewer',
++  template: `
++    <section aria-labelledby="audit-heading">
++      <h2 id="audit-heading">Audit</h2>
++      <form (submit)="show($event)">
++        <label for="audit-filter">Person name (blank for every line)</label>
++        <input
++          id="audit-filter"
++          data-testid="audit-filter"
++          [value]="filter()"
++          (input)="filter.set(value($event)); error.set('')"
++        />
++        <button type="submit" data-testid="audit-show">Show audit</button>
++        @if (error()) {
++          <p role="alert" data-testid="audit-error">{{ error() }}</p>
++        }
++      </form>
++      <ol data-testid="audit-list">
++        @for (line of lines(); track $index) {
++          <li data-testid="audit-line">{{ line }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class AuditViewer {
++  private readonly audit = inject(AuditLog);
++  private readonly session = inject(Session);
++  protected readonly filter = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal('');
++  /** Counts presses, so only the latest press's answer is shown. */
++  private seq = 0;
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async show(e: Event): Promise<void> {
++    e.preventDefault();
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const mine = ++this.seq;
++    this.lines.set([]);
++    try {
++      const lines = await this.audit.fetch(sheet.id, this.session.user() ?? '', this.filter());
++      if (mine === this.seq) this.lines.set(lines);
++    } catch {
++      if (mine === this.seq) this.error.set('The audit could not be read.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index bb5d108db..1fbffd55b 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,6 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
++import { AuditViewer } from '../audit/audit-viewer';
+ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
+ import { HolidaysPanel } from '../holidays/holidays-panel';
+@@ -13,7 +14,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, VoidReasonsPanel],
++  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -74,6 +75,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+         <app-void-reasons-panel />
+         <app-summary-panel />
+         <app-people-panel />
++        <app-audit-viewer />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index a7f8f41d1..b33362b28 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -6,6 +6,9 @@ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.nio.file.StandardOpenOption;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
+ import java.util.Set;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+@@ -80,6 +83,46 @@ public class Audit {
+         return delegator == null ? entry : entry + " for=" + delegator;
+     }
+ 
++    /**
++     * The audit lines of a sheet exactly as the file holds them, newest first. With a name, only the lines about
++     * that person: those carrying name=<the name> or person=<the name>, compared as names are compared (case and
++     * surrounding spaces ignored). Reads the file; it keeps no record of its own.
++     */
++    public synchronized List<String> lines(String sheetId, String name) {
++        List<String> all;
++        try {
++            all = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String who = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++        List<String> out = new ArrayList<>();
++        for (int i = all.size() - 1; i >= 0; i--) {
++            String line = all.get(i);
++            Matcher m = HEAD.matcher(line);
++            if (!m.find() || !m.group(2).equals(sheet)) continue;
++            if (!who.isEmpty() && !about(line, who)) continue;
++            out.add(line);
++        }
++        return out;
++    }
++
++    /** Whether a line carries name=<who> or person=<who> (who already trimmed and lower-cased). */
++    private static boolean about(String line, String who) {
++        String lower = line.toLowerCase(Locale.ROOT);
++        for (String key : new String[] { " name=", " person=" }) {
++            int at = lower.indexOf(key);
++            while (at >= 0) {
++                int start = at + key.length();
++                int end = start + who.length();
++                if (lower.startsWith(who, start) && (end == lower.length() || lower.charAt(end) == ' ')) return true;
++                at = lower.indexOf(key, at + 1);
++            }
++        }
++        return false;
++    }
++
+     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
+     public synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java b/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java
+new file mode 100644
+index 000000000..49e832142
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Responds with the sheet's audit lines as the file holds them, newest first, optionally only those about a name. */
++public class RespondWithAuditLines {
++    public void respond(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "name", required = false) String name, Audit audit,
++            ObjectResponse<List<String>> response) {
++        response.send(audit.lines(sheetId, name));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+new file mode 100644
+index 000000000..1c930cca5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+@@ -0,0 +1,3 @@
++# The sheet's audit lines as the audit file holds them, newest first; ?name= keeps only the lines about that person.
++respond:
++  class: net.officefloor.hq.app.audit.RespondWithAuditLines
