@@ -1,0 +1,4 @@
+# Whether a sheet with this id exists (has been loaded); reading never creates it.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheetExists
+  govern: [ readonly-transaction ]

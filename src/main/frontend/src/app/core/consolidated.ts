@@ -159,6 +159,20 @@ export class Consolidated {
   }
 
   /**
+   * Per grade: another sheet's summary due-totals (cents) as its own screen shows them at the as-of date ("" for
+   * live); null when no sheet with that id exists (it is not created by asking).
+   */
+  async gradeDuesOf(id: string, user: string, asOf: string): Promise<Record<string, number> | null> {
+    const exists = await firstValueFrom(
+      new HttpClient(this.backend).get<boolean>(`/api/sheets/${encodeURIComponent(id.trim())}/exists`, {
+        headers: new HttpHeaders({ 'X-User': user }),
+      }),
+    );
+    if (!exists) return null;
+    return (await this.figuresOf(id.trim(), user, asOf)).grades;
+  }
+
+  /**
    * A sheet's figures as its own screen shows them at the as-of date ("" for live), worked out by the same services
    * on a copy of their own that reads the store as of that date.
    */
