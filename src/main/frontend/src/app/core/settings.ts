@@ -33,7 +33,28 @@ export interface SheetSettings {
   dated?: Record<string, DatedValue[]>;
   /** The proof threshold with two decimals: a claim whose due is above it needs a proof to be settled; "" for none. */
   proofThreshold?: string;
+  /**
+   * The permission matrix as set: by action, the roles that may take it, comma separated. An action left out is
+   * blank and keeps the standing rule (see DEFAULT_PERMISSIONS).
+   */
+  permissions?: Record<string, string>;
 }
+
+/** The actions the permission matrix covers. */
+export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+
+/** The roles allowed each action while its permission entry is blank. */
+export const DEFAULT_PERMISSIONS: Record<string, string> = {
+  open: 'clerk,steward',
+  settle: 'clerk,steward',
+  void: 'clerk,steward',
+  reassign: 'steward',
+  close: 'clerk,steward',
+  reopen: 'steward',
+};
+
+/** A comma separated list of roles (clerk, steward), or blank. */
+export const PERMISSION_PATTERN = /^(\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*)?$/;
 
 /** A value recorded for a dated setting: in force from its from-date (yyyy-mm-dd); "" for none. */
 export interface DatedValue {
@@ -80,6 +101,7 @@ const EMPTY: SheetSettings = {
   cap: '',
   dated: {},
   proofThreshold: '',
+  permissions: {},
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -265,6 +287,19 @@ export class Settings {
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/proof-threshold`,
           { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the roles that may take an action ("" the standing rule); rejects (and changes nothing) when refused. */
+  async setPermission(sheetId: string, user: string, action: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/permissions/${encodeURIComponent(action)}`,
+          { value },
           { headers: headers(user) },
         ),
       ),

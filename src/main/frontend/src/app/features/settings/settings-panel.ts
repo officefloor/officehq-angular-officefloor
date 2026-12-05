@@ -7,6 +7,9 @@ import {
   FLOOR_PATTERN,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
+  DEFAULT_PERMISSIONS,
+  PERMISSION_ACTIONS,
+  PERMISSION_PATTERN,
   POLICY_DATE_PATTERN,
   PROOF_THRESHOLD_PATTERN,
   ROLES,
@@ -77,6 +80,18 @@ import {
           <span>(none)</span>
         }
       </p>
+      <h3>Permissions</h3>
+      <ul>
+        @for (a of actions; track a) {
+          <li>
+            {{ a }}:
+            <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ settings.current().permissions?.[a] ?? '' }}</span>
+            @if (!settings.current().permissions?.[a]) {
+              <span>(standing rule: {{ defaultPermissions[a] }})</span>
+            }
+          </li>
+        }
+      </ul>
       <form (submit)="saveSettings($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -220,6 +235,16 @@ import {
           [value]="proofThresholdFrom()"
           (input)="proofThresholdFrom.set(value($event)); proofThresholdTouched.set(true); settingsError.set('')"
         />
+        @for (a of actions; track a) {
+          <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated: clerk, steward; blank: the standing rule)</label>
+          <input
+            [id]="'setting-perm-' + a"
+            [attr.data-testid]="'setting-perm-' + a"
+            [value]="permFor(a)"
+            (input)="setPerm(a, value($event))"
+            (focus)="touchPerm(a)"
+          />
+        }
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError()) {
@@ -300,6 +325,10 @@ export class SettingsPanel {
   /** The from-date typed for each grade's terms, by grade. */
   protected readonly gradeTermsFrom = signal<Record<string, string>>({});
   protected readonly settingsError = signal('');
+  protected readonly actions = PERMISSION_ACTIONS;
+  protected readonly defaultPermissions = DEFAULT_PERMISSIONS;
+  /** The permission entries typed into (or focused) since the last save, by action: only those are saved. */
+  protected readonly perms = signal<Record<string, string>>({});
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly roleError = signal('');
@@ -314,6 +343,21 @@ export class SettingsPanel {
   protected setGradeTermsFrom(grade: string, v: string): void {
     this.gradeTermsFrom.update((t) => ({ ...t, [grade]: v }));
     this.settingsError.set('');
+  }
+
+  /** The roles typed for an action since the last save. */
+  protected permFor(action: string): string {
+    return this.perms()[action] ?? '';
+  }
+
+  protected setPerm(action: string, v: string): void {
+    this.perms.update((t) => ({ ...t, [action]: v }));
+    this.settingsError.set('');
+  }
+
+  /** Focusing an entry saves it (clearing an already blank one still saves it). */
+  protected touchPerm(action: string): void {
+    if (!(action in this.perms())) this.perms.update((t) => ({ ...t, [action]: '' }));
   }
 
   protected value(e: Event): string {
@@ -343,8 +387,10 @@ export class SettingsPanel {
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
     const saveProofThreshold = this.proofThresholdTouched();
+    const perms = Object.entries(this.perms()).map(([a, v]) => [a, v.trim()] as const);
     const saveLimit =
       this.limitTouched() ||
+      (perms.length === 0 &&
       (!saveFloor &&
         !saveTerms &&
         gradeTerms.length === 0 &&
@@ -352,7 +398,7 @@ export class SettingsPanel {
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
         !saveCap &&
-        !saveProofThreshold);
+        !saveProofThreshold));
     const froms = {
       limit: this.limitFrom().trim(),
       floor: this.floorFrom().trim(),
@@ -411,6 +457,10 @@ export class SettingsPanel {
       this.settingsError.set('The proof threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
+    if (perms.some(([, v]) => !PERMISSION_PATTERN.test(v))) {
+      this.settingsError.set('The roles must be a comma separated list of clerk and steward, or blank.');
+      return;
+    }
     this.busy.set(true);
     try {
       const user = this.session.user() ?? '';
@@ -462,6 +512,13 @@ export class SettingsPanel {
         await this.settings.setProofThreshold(sheet.id, user, proofThreshold, froms.proofThreshold);
         this.proofThresholdFrom.set('');
         this.proofThresholdTouched.set(false);
+      }
+      for (const [a, v] of perms) {
+        await this.settings.setPermission(sheet.id, user, a, v);
+        this.perms.update((t) => {
+          const { [a]: _, ...rest } = t;
+          return rest;
+        });
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');

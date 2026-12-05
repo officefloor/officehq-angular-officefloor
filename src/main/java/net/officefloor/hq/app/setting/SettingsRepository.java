@@ -45,6 +45,42 @@ public class SettingsRepository {
                 sheetId, user, role);
     }
 
+    /** The actions the permission matrix covers, in the order shown. */
+    public static final List<String> PERMISSION_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The roles allowed an action when the sheet's permission matrix leaves it blank. */
+    public static String defaultRoles(String action) {
+        return "reassign".equals(action) || "reopen".equals(action) ? "steward" : "clerk,steward";
+    }
+
+    /** The permission matrix as set, by action: each action set to its roles (comma separated); blank ones left out. */
+    public java.util.Map<String, String> permissions(String sheetId) {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT action, roles FROM sheet_permission WHERE sheet_id = ?",
+                rs -> {
+                    out.put(rs.getString("action"), rs.getString("roles"));
+                }, sheetId);
+        return out;
+    }
+
+    /** Sets the roles allowed an action (blank: the standing rule). */
+    public void setPermission(String sheetId, String action, String roles) {
+        if (roles == null || roles.isEmpty()) {
+            jdbc.update("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?", sheetId, action);
+        } else {
+            jdbc.update("MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)",
+                    sheetId, action, roles);
+        }
+    }
+
+    /** Whether the user's role on the sheet may take the action, by the sheet's permission matrix. */
+    public boolean allowed(String sheetId, String user, String action) {
+        List<String> found = jdbc.queryForList(
+                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?", String.class, sheetId, action);
+        String roles = found.isEmpty() ? defaultRoles(action) : found.get(0);
+        return java.util.Arrays.asList(roles.split(",")).contains(role(sheetId, user));
+    }
+
     /** The sheet's today; null when the sheet does not exist yet. */
     private java.time.LocalDate today(String sheetId) {
         List<java.time.LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",

@@ -192,7 +192,7 @@ export class Claims {
   /**
    * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
    * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
-   * sheet's today, or unstated, open then and dated within one of its person's holds.
+   * sheet's today, or unstated, open now and dated within one of its person's holds.
    */
   countsAtEnd(c: Claim, end: string): boolean {
     const status = statusAt(c, end);
@@ -200,7 +200,7 @@ export class Claims {
     if (deferred(c, this.today())) return false;
     const holds = this.people.list().find((p) => p.id === c.personId)?.holds ?? [];
     const held = holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
-    return !(status !== 'SETTLED' && !c.stated && held);
+    return !(isOpen(c) && !c.stated && held);
   }
 
   /** Each person's claimed (counted claims only), in cents, by person id. */

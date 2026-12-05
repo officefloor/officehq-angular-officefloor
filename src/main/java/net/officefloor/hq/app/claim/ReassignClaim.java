@@ -8,17 +8,17 @@ import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet: it keeps its number and date,
+ * A user whose role the permission matrix allows to reassign (a steward by default) moves a DRAFT, OPEN or PENDING claim to another person on the sheet: it keeps its number and date,
  * loses any figure a statement bound it to, and is listed as the new person's newest claim. Refused, changing
- * nothing, for a user who is not a steward, a SETTLED or VOID claim, the claim's own person, or a date after
+ * nothing, for a user whose role may not reassign, a SETTLED or VOID claim, the claim's own person, or a date after
  * the new person retired. The claim as it now is goes on.
  */
 public class ReassignClaim {
     public Claim apply(@Val Claim claim, @Val ReassignRequest body, ClaimRepository repository,
             PersonRepository people, SettingsRepository settings, HttpServletRequest request)
             throws InvalidClaimStatusException, InvalidClaimException, ClaimAfterRetirementException {
-        if (!"steward".equals(settings.role(claim.sheetId(), AuditLine.user(request)))) {
-            throw new InvalidClaimStatusException("Only a steward can move a claim to another person.");
+        if (!settings.allowed(claim.sheetId(), AuditLine.user(request), "reassign")) {
+            throw new InvalidClaimStatusException("Your role may not move a claim to another person.");
         }
         if (claim.status() != ClaimStatus.DRAFT && !claim.status().isOpen()) {
             throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be moved to another person.");

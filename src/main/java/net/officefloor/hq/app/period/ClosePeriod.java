@@ -1,15 +1,21 @@
 package net.officefloor.hq.app.period;
 
+import jakarta.servlet.http.HttpServletRequest;
+import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
  * Closes the period, fixing each person's due-total for it, and so its own (their sum), as they are now (later rate changes do not alter it); refuses a period
- * already closed. The closed period goes on.
+ * already closed, or a user whose role may not close (the permission matrix). The closed period goes on.
  */
 public class ClosePeriod {
-    public Period close(@Val Period period, PeriodRepository repository, Rollup rollup)
-            throws InvalidPeriodException {
+    public Period close(@Val Period period, PeriodRepository repository, Rollup rollup, SettingsRepository settings,
+            HttpServletRequest request) throws InvalidPeriodException {
+        if (!settings.allowed(period.sheetId(), AuditLine.user(request), "close")) {
+            throw new InvalidPeriodException("Your role may not close a period.");
+        }
         if (period.closed()) {
             throw new InvalidPeriodException("Period " + period.name() + " is already closed.");
         }

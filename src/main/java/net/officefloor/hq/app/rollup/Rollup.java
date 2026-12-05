@@ -94,7 +94,7 @@ public class Rollup {
      * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
      * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
-     * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open at the end and
+     * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
      * dated within one of their holds). Each adds its due as shown now — its settled due, else its stated figure,
      * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
      * with its late charge on the sheet's today on top.
@@ -117,7 +117,7 @@ public class Rollup {
             if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
             Person p = byId.get(c.personId());
             if (p == null || c.deferredOn(today)
-                    || (endStatus.isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
+                    || (c.status().isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);

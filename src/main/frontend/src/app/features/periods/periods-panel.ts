@@ -6,7 +6,7 @@ import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
-// closed) and whether it is closed, with a button that closes it and one that reopens it (a steward only).
+// closed) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
 @Component({
   selector: 'app-periods-panel',
   template: `
@@ -93,7 +93,7 @@ export class PeriodsPanel {
     }
   }
 
-  /** Reopens a closed period (a steward only), making its due-total live; a refusal shows the error on its row. */
+  /** Reopens a closed period (by the roles the permission matrix allows), making its due-total live; a refusal shows the error on its row. */
   protected async reopen(p: Period): Promise<void> {
     const sheet = this.session.sheet();
     if (!sheet) return;

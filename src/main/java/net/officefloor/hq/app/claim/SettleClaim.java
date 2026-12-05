@@ -32,6 +32,9 @@ public class SettleClaim {
     static Claim settle(Claim claim, String user, ClaimRepository repository, PersonRepository people,
             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
             throws InvalidClaimStatusException {
+        if (!settings.allowed(claim.sheetId(), user, "settle")) {
+            throw new InvalidClaimStatusException("Your role may not settle a claim.");
+        }
         if (claim.status() == ClaimStatus.OPEN && claim.openedBy() != null
                 && claim.openedBy().equals(user)) {
             throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");

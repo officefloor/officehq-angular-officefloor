@@ -23,6 +23,9 @@ public class OpenClaim {
     /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */
     static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
+        if (!settings.allowed(claim.sheetId(), user, "open")) {
+            throw new InvalidClaimStatusException("Your role may not open a claim.");
+        }
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
         return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);

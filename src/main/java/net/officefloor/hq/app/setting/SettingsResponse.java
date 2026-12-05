@@ -9,11 +9,13 @@ import java.util.List;
  * has of its own in days, by grade (a grade with none is left out: it uses the sheet's terms), and the cap
  * (two decimals; "" for none) — each of these figures the one in force on the sheet's today — and every value
  * recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold), oldest from-date first,
- * and the proof threshold in force on the sheet's today (two decimals; "" for none).
+ * and the proof threshold in force on the sheet's today (two decimals; "" for none), and the permission matrix as
+ * set: by action, its roles comma separated (an action left blank, keeping the standing rule, is left out).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
-        java.util.Map<String, List<DatedValue>> dated, String proofThreshold) {
+        java.util.Map<String, List<DatedValue>> dated, String proofThreshold,
+        java.util.Map<String, String> permissions) {
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
     public record DatedValue(String from, String value) {
@@ -26,7 +28,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 policyDateText(repository.policyDateSet(sheetId)),
                 policyDateText(repository.periodNumberingFrom(sheetId)), gradeTerms(sheetId, repository),
                 SettingsRepository.money(repository.cap(sheetId)), dated(sheetId, repository),
-                SettingsRepository.money(repository.proofThreshold(sheetId)));
+                SettingsRepository.money(repository.proofThreshold(sheetId)), repository.permissions(sheetId));
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
