@@ -49,6 +49,8 @@ export interface Claim {
   voidReason?: string;
   /** Its comments, in the order written: `<user> on <date>: <text>`. */
   comments?: string[];
+  /** The number of the bulk settle (batch) that settled it; "" when none (e.g. settled one at a time). */
+  batch?: string;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -222,6 +224,12 @@ export class Claims {
   private readonly people = inject(People);
 
   readonly list = signal<Claim[]>([]);
+
+  /** The number of the sheet's last bulk-settle batch; "" when there has been none. */
+  readonly lastBatch = computed(() => {
+    const last = Math.max(0, ...this.list().map((c) => Number(c.batch || 0)));
+    return last > 0 ? String(last) : '';
+  });
 
   /** The active sheet's today (yyyy-mm-dd; "" with no sheet): it decides which claims are deferred. */
   readonly today = signal('');

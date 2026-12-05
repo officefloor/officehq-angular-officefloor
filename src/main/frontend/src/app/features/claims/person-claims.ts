@@ -202,6 +202,7 @@ import { VoidReasons } from '../../core/void-reasons';
               <li data-testid="claim-log-line">{{ line }}</li>
             }
           </ol>
+          <span>Batch <strong data-testid="claim-batch">{{ c.batch ?? '' }}</strong></span>
           <ol data-testid="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
             @for (line of c.comments ?? []; track $index) {
               <li data-testid="claim-comments-line">{{ line }}</li>

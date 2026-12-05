@@ -308,4 +308,26 @@ public class ClaimRepository {
                 String.class, sheetId, id);
         return found.isEmpty() ? null : found.get(0);
     }
+
+    /** The number the sheet's next bulk-settle batch takes: one more than the last, 1 when there has been none. */
+    public int nextSettleBatch(String sheetId) {
+        Integer last = jdbc.queryForObject("SELECT MAX(settle_batch) FROM claim WHERE sheet_id = ?", Integer.class,
+                sheetId);
+        return last == null ? 1 : last + 1;
+    }
+
+    /** Records the bulk-settle batch that settled the claim. */
+    public void setSettleBatch(String sheetId, long id, int batch) {
+        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, id);
+    }
+
+    /** The bulk-settle batch of each claim on the sheet that has one, by claim id. */
+    public Map<Long, Integer> settleBatches(String sheetId) {
+        Map<Long, Integer> batches = new HashMap<>();
+        jdbc.query("SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL",
+                rs -> {
+                    batches.put(rs.getLong(1), rs.getInt(2));
+                }, sheetId);
+        return batches;
+    }
 }

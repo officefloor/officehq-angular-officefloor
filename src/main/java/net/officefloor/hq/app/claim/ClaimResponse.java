@@ -10,13 +10,13 @@ import java.util.List;
  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
  * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
- * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written).
+ * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
-        String voidReason, List<String> comments) {
+        String voidReason, List<String> comments, String batch) {
     public static ClaimResponse from(Claim c) {
         return from(c, List.of());
     }
@@ -39,6 +39,12 @@ public record ClaimResponse(String id, String personId, String amount, String da
     /** The claim as the screen shows it, with its status log, lock holder, void reason and comment lines. */
     public static ClaimResponse from(Claim c, List<String> log, String lockedBy, String voidReason,
             List<String> comments) {
+        return from(c, log, lockedBy, voidReason, comments, null);
+    }
+
+    /** As above, with the number of the bulk-settle batch that settled it (null for none). */
+    public static ClaimResponse from(Claim c, List<String> log, String lockedBy, String voidReason,
+            List<String> comments, Integer batch) {
         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
                 Claim.money(c.amountCents()),
                 c.date().toString(), c.note(), c.status().name(),
@@ -51,6 +57,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.splitFrom() == null ? "" : c.splitFrom(), lockedBy == null ? "" : lockedBy,
                 c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString(),
                 c.ref() == null ? "" : c.ref(), c.tags() == null ? "" : c.tags(),
-                voidReason == null ? "" : voidReason, comments);
+                voidReason == null ? "" : voidReason, comments,
+                batch == null ? "" : String.valueOf(batch));
     }
 }

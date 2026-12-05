@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Settles each selected claim in list order (people in the order they were added, newest claim first within a
  * person), exactly as settling it alone would — fixing its due (or moving it to PENDING above a clerk's limit)
  * and auditing CLAIM_SETTLED / CLAIM_PENDING then what it moved (ROLLUP, TOTALS). A claim that goes to PENDING
- * counts as settled. A selected claim that cannot be settled (not on the sheet, dated in a closed period, or a
+ * counts as settled. A bulk settle that settles at least one claim is a batch, numbered 1, 2, ... on the sheet in
+ * the order the batches happen; each claim it settles records that number. A selected claim that cannot be settled (not on the sheet, dated in a closed period, or a
  * status / user that does not allow it) is left as it is and counted as refused.
  */
 public class SettleSelectedClaims {
@@ -47,6 +48,7 @@ public class SettleSelectedClaims {
         List<Claim> all = claims.list(sheet);
         int settled = 0;
         int found = 0;
+        Integer batch = null;
         for (Person p : people.list(sheet)) {
             for (Claim listed : all) {
                 if (listed.personId() != p.id() || !selected.contains(listed.id())) continue;
@@ -69,6 +71,8 @@ public class SettleSelectedClaims {
                         WatcherNotices.notify(audit, watches, people, now, user);
                     }
                     rollup.record(sheet, user, before);
+                    if (batch == null) batch = claims.nextSettleBatch(sheet);
+                    claims.setSettleBatch(sheet, now.id(), batch);
                     settled++;
                 } catch (ClaimInClosedPeriodException | InvalidClaimStatusException e) {
                     refused++;

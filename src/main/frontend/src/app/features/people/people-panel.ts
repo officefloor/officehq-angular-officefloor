@@ -136,6 +136,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
         >
           Settle selected claims
         </button>
+        <span>Last batch <strong data-testid="bulk-settle-batch">{{ claims.lastBatch() }}</strong></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">
             settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,

@@ -33,9 +33,10 @@ public class RespondWithClaims {
         Map<Long, String> locked = locks.bySheet(sheet);
         Map<Long, String> reasons = repository.voidReasons(sheet);
         Map<Long, List<String>> said = comments.linesBySheet(sheet, null);
+        Map<Long, Integer> batches = repository.settleBatches(sheet);
         response.send(repository.list(sheet).stream()
                 .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
-                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of())))
+                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())))
                 .toList());
     }
 }

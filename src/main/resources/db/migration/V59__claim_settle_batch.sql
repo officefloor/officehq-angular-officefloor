@@ -1,0 +1,3 @@
+-- The number of the bulk settle (batch) that last settled the claim (or moved it to PENDING), numbered 1, 2, ...
+-- per sheet in the order the batches happen; NULL when no bulk settle ever settled it.
+ALTER TABLE claim ADD COLUMN settle_batch INT;
