@@ -478,6 +478,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET escalate_after_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's review SLA in days (not dated); null when none. */
+    public Integer reviewSla(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT review_sla_days FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's review SLA (null: none). */
+    public void setReviewSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET review_sla_days = ? WHERE id = ?", days, sheetId);
+    }
+
     /** The sheet's pot in cents (not dated); null when there is none. */
     public Long pot(String sheetId) {
         List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",

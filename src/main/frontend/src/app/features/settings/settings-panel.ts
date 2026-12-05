@@ -105,6 +105,13 @@ import {
         }
       </p>
       <p>
+        Review SLA (days):
+        <span data-testid="setting-review-sla-current">{{ settings.current().reviewSla ?? '' }}</span>
+        @if (!settings.current().reviewSla) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ settings.current().parent ?? '' }}</span>
         @if (!settings.current().parent) {
@@ -345,6 +352,17 @@ import {
           [value]="escalateAfter()"
           (input)="escalateAfter.set(value($event)); escalateAfterTouched.set(true); settingsError.set('')"
           (focus)="escalateAfterTouched.set(true)"
+        />
+        <label for="setting-review-sla"
+          >Review SLA (a REVIEW claim is late once the day it went to review plus this many days is before the sheet's today; blank: none)</label
+        >
+        <input
+          id="setting-review-sla"
+          inputmode="numeric"
+          data-testid="setting-review-sla"
+          [value]="reviewSla()"
+          (input)="reviewSla.set(value($event)); reviewSlaTouched.set(true); settingsError.set('')"
+          (focus)="reviewSlaTouched.set(true)"
         />
         <label for="setting-parent">Parent sheet (a grade with no rate of its own takes the parent's; blank: none)</label>
         <input
@@ -624,6 +642,9 @@ export class SettingsPanel {
   protected readonly escalateAfter = signal('');
   /** The escalation gap was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly escalateAfterTouched = signal(false);
+  protected readonly reviewSla = signal('');
+  /** The review SLA was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly reviewSlaTouched = signal(false);
   protected readonly parent = signal('');
   /** The parent sheet was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly parentTouched = signal(false);
@@ -764,6 +785,8 @@ export class SettingsPanel {
     const saveGraceDays = this.graceDaysTouched();
     const escalateAfter = this.escalateAfter().trim();
     const saveEscalateAfter = this.escalateAfterTouched();
+    const reviewSla = this.reviewSla().trim();
+    const saveReviewSla = this.reviewSlaTouched();
     const parent = this.parent().trim();
     const saveParent = this.parentTouched();
     const pot = this.pot().trim();
@@ -797,6 +820,7 @@ export class SettingsPanel {
         !saveEntryDate &&
         !saveGraceDays &&
         !saveEscalateAfter &&
+        !saveReviewSla &&
         !saveParent &&
         !savePot &&
         !saveAlertThreshold &&
@@ -880,6 +904,10 @@ export class SettingsPanel {
     }
     if (saveEscalateAfter && !GRACE_DAYS_PATTERN.test(escalateAfter)) {
       this.settingsError.set('The escalation gap must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveReviewSla && !GRACE_DAYS_PATTERN.test(reviewSla)) {
+      this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank.');
       return;
     }
     if (saveFiscalStartMonth && !FISCAL_START_MONTH_PATTERN.test(fiscalStartMonth)) {
@@ -988,6 +1016,11 @@ export class SettingsPanel {
         await this.settings.setEscalateAfter(sheet.id, user, escalateAfter);
         this.escalateAfter.set('');
         this.escalateAfterTouched.set(false);
+      }
+      if (saveReviewSla) {
+        await this.settings.setReviewSla(sheet.id, user, reviewSla);
+        this.reviewSla.set('');
+        this.reviewSlaTouched.set(false);
       }
       if (saveParent) {
         await this.settings.setParent(sheet.id, user, parent);

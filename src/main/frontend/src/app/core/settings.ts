@@ -48,6 +48,8 @@ export interface SheetSettings {
   graceDays?: string;
   /** The escalation gap (a whole number of days, not dated): a reminder at least this long after the previous one escalates the claim; "" when off. */
   escalateAfter?: string;
+  /** The review SLA (a whole number of days, not dated): a REVIEW claim is late once its review day plus these is before the sheet's today; "" for none. */
+  reviewSla?: string;
   /** The delegations of the steward role, oldest first. */
   delegations?: Delegation[];
   /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
@@ -147,6 +149,7 @@ const EMPTY: SheetSettings = {
   permissions: {},
   graceDays: '',
   escalateAfter: '',
+  reviewSla: '',
   gradeGrace: {},
   gradeProofThreshold: {},
   delegations: [],
@@ -423,6 +426,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/escalate-after`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the review SLA ("" none); rejects (and changes nothing) when refused. */
+  async setReviewSla(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/review-sla`,
           { value },
           { headers: headers(user) },
         ),

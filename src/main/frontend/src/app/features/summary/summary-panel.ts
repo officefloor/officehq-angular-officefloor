@@ -7,7 +7,7 @@ import { Session } from '../../core/session';
 import { VoidReasons } from '../../core/void-reasons';
 
 // The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
-// added up and how many of them are active, per period its due-total, and per status how many claims have it — all as the list shows them.
+// added up and how many of them are active, per period its due-total, and per status how many claims have it (and how many REVIEW claims are review-late) — all as the list shows them.
 @Component({
   selector: 'app-summary-panel',
   template: `
@@ -56,6 +56,10 @@ import { VoidReasons } from '../../core/void-reasons';
               <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
             </tr>
           }
+          <tr>
+            <th scope="row">REVIEW late</th>
+            <td data-testid="summary-review-late-count">{{ reviewLateCount() }}</td>
+          </tr>
         </tbody>
       </table>
       @if (byVoidReason().length) {
@@ -128,4 +132,7 @@ export class SummaryPanel {
 
   /** Per status: how many claims on the sheet have it. */
   protected readonly byStatus = this.figures.statusCounts;
+
+  /** How many REVIEW claims are past the sheet's review SLA. */
+  protected readonly reviewLateCount = this.figures.reviewLateCount;
 }

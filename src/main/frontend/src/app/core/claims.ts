@@ -128,6 +128,25 @@ function plusDays(date: string, days: number): string {
 }
 
 /**
+ * The claim's review day (yyyy-mm-dd): the sheet's today when it last went to REVIEW, from its status log; "" when
+ * it never did.
+ */
+export function reviewDay(c: Claim): string {
+  const line = [...(c.log ?? [])].reverse().find((l) => l.startsWith('REVIEW '));
+  return line?.match(/ on (\d{4}-\d{2}-\d{2})/)?.[1] ?? '';
+}
+
+/**
+ * Whether a claim is review-late: it is REVIEW, the sheet has a review SLA ("" for none: never late), and its review
+ * day plus the SLA days is before the sheet's today.
+ */
+export function reviewLate(c: Claim, today: string, sla: string): boolean {
+  if (c.status !== 'REVIEW' || !today || !/^\d+$/.test(sla ?? '')) return false;
+  const day = reviewDay(c);
+  return !!day && plusDays(day, parseInt(sla, 10)) < today;
+}
+
+/**
  * Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) plus
  * its grace days (those of its person's grade in force on its date; 0 for none) is before the sheet's today.
  */

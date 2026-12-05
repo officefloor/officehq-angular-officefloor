@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Crews } from './crews';
-import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
+import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, reviewLate, tagsOf } from './claims';
 import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Rates, dueCents } from './rates';
@@ -179,6 +179,13 @@ export class Figures {
   readonly statusCounts = computed(() => {
     const list = this.claims.list();
     return CLAIM_STATUSES.map((status) => ({ status, count: list.filter((c) => c.status === status).length }));
+  });
+
+  /** How many claims on the sheet are review-late (REVIEW past the sheet's review SLA). */
+  readonly reviewLateCount = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const sla = this.settings.current().reviewSla ?? '';
+    return this.claims.list().filter((c) => reviewLate(c, today, sla)).length;
   });
 
   /**
