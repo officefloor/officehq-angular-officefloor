@@ -4,17 +4,44 @@ import java.io.Serializable;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.setting.DelegationResponse;
+import net.officefloor.hq.app.setting.RoleResponse;
 import net.officefloor.hq.app.setting.SettingsRepository;
 
 /**
  * A sheet as it stood after a change: its people, claims, rates, dated settings (by key, oldest from-date first)
- * and policy date as set (null: blank), with the sheet's today when the change was made.
+ * and policy date as set (null: blank), with the sheet's today when the change was made; and its periods, each
+ * claim's status log lines (by claim id), the roles, the permission matrix as set, the period numbering date
+ * (null: off), the grace days (null: off), the delegations, every watch (by user, the people's ids) and whether
+ * it was archived.
  */
 public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> claims, List<Rate> rates,
-        Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet) implements Serializable {
+        Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet, List<Period> periods,
+        Map<Long, List<String>> claimLog, List<RoleResponse> roles, Map<String, String> permissions,
+        LocalDate periodNumberingFrom, Integer graceDays, List<DelegationResponse> delegations,
+        Map<String, Set<Long>> watches, boolean archived) implements Serializable {
+
+    /** A sheet before any change was made to it: nothing on it, nothing set. */
+    public static SheetSnapshot empty(LocalDate today) {
+        return new SheetSnapshot(today, List.of(), List.of(), List.of(), Map.of(), null, List.of(), Map.of(),
+                List.of(), Map.of(), null, null, List.of(), Map.of(), false);
+    }
+
+    /** The ids of the people the user watched then. */
+    public Set<Long> watchedBy(String user) {
+        return watches.getOrDefault(user, Set.of());
+    }
+
+    /** The value of a dated key in force on a date then, or {@code start} when none is recorded by then. */
+    public long valueOrStart(String key, LocalDate date, long start) {
+        Long v = valueOn(key, date);
+        return v == null ? start : v;
+    }
 
     /** The person with this id then, or null when not on the sheet then. */
     public Person person(long id) {

@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { AsOf } from './as-of';
 import { Claims } from './claims';
 import { People } from './people';
 import { Periods } from './periods';
@@ -24,13 +25,30 @@ export class Session {
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
   private readonly settings = inject(Settings);
+  private readonly asOf = inject(AsOf);
 
   readonly user = signal<string | null>(null);
-  readonly sheet = signal<Sheet | null>(null);
+  /** The active sheet as the store holds it, with its own today. */
+  private readonly stored = signal<Sheet | null>(null);
+  /**
+   * The active sheet as the screen shows it: while an as-of date is set, that date stands in for the sheet's
+   * today in every figure.
+   */
+  readonly sheet = computed<Sheet | null>(() => {
+    const sheet = this.stored();
+    const asOf = this.asOf.date();
+    return sheet && asOf ? { ...sheet, today: asOf } : sheet;
+  });
+  /** The sheet's own today, as the store holds it ("" with no sheet). */
+  readonly storedToday = computed(() => this.stored()?.today ?? '');
+  /** The as-of date the screen is shown at, once the sheet has been read as of it ("" for none). */
+  readonly asOfShown = signal('');
 
   signIn(name: string): void {
     this.user.set(name.trim());
-    this.sheet.set(null);
+    this.stored.set(null);
+    this.asOf.date.set('');
+    this.asOfShown.set('');
     this.people.list.set([]);
     this.claims.list.set([]);
     this.claims.today.set('');
@@ -53,8 +71,9 @@ export class Session {
       this.periods.fetch(sheet.id, this.user() ?? ''),
       this.settings.fetch(sheet.id, this.user() ?? ''),
     ]);
-    this.sheet.set(sheet);
-    this.claims.today.set(sheet.today);
+    this.stored.set(sheet);
+    this.claims.today.set(this.asOf.date() || sheet.today);
+    this.asOfShown.set(this.asOf.date());
     this.people.list.set(people);
     this.claims.list.set(claims);
     this.claims.selected.set(new Set());
@@ -77,8 +96,8 @@ export class Session {
     );
     // the settings shown are the ones in force on the sheet's today: re-read them for the new today
     const settings = await this.settings.fetch(sheet.id, this.user() ?? '');
-    this.sheet.set(sheet);
-    this.claims.today.set(sheet.today);
+    this.stored.set(sheet);
+    this.claims.today.set(this.asOf.date() || sheet.today);
     this.settings.current.set(settings);
   }
 
@@ -90,6 +109,35 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(current.id)}/archive`, null, { headers }),
     );
-    this.sheet.set(sheet);
+    this.stored.set(sheet);
   }
+
+  /**
+   * Shows the active sheet as of a date (yyyy-mm-dd; "" clears it, showing the sheet as it is now): re-reads
+   * it as it stood at the end of that date. Rejects (and changes nothing) when the date is not a date.
+   */
+  async setAsOf(date: string): Promise<void> {
+    const value = date.trim();
+    if (value && !isDate(value)) throw new Error('The as-of date must be a date (yyyy-mm-dd).');
+    const was = this.asOf.date();
+    this.asOf.date.set(value);
+    const current = this.stored();
+    if (!current) {
+      this.asOfShown.set(value);
+      return;
+    }
+    try {
+      await this.loadSheet(current.id);
+    } catch (err) {
+      this.asOf.date.set(was);
+      throw err;
+    }
+  }
+}
+
+/** Whether the text is a real date written yyyy-mm-dd. */
+function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const d = new Date(text + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
 }

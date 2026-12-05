@@ -35,6 +35,26 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 repository.delegations(sheetId));
     }
 
+    /**
+     * The sheet's settings as they stood at the end of a date (see SheetHistory.asOf), each figure the one in
+     * force on that date.
+     */
+    public static SettingsResponse of(net.officefloor.hq.app.history.SheetSnapshot then, java.time.LocalDate date) {
+        java.util.Map<String, String> gradeTerms = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Long days = then.valueOn("terms-" + g, date);
+            if (days != null) gradeTerms.put(g, String.valueOf(days));
+        }
+        return new SettingsResponse(SettingsRepository.money(then.valueOn("clerk-limit", date)), then.roles(),
+                SettingsRepository.money(then.floor(date)),
+                String.valueOf(then.valueOrStart("terms", date, SettingsRepository.DEFAULT_TERMS)),
+                SettingsRepository.money(then.latePct(date)), policyDateText(then.policyDateSet()),
+                policyDateText(then.periodNumberingFrom()), gradeTerms, SettingsRepository.money(then.cap(date)),
+                dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
+                then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
+                then.delegations());
+    }
+
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
         java.util.Map<String, String> out = new java.util.TreeMap<>();
         repository.gradeTerms(sheetId).forEach((g, d) -> out.put(g, String.valueOf(d)));
@@ -42,8 +62,13 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
     }
 
     private static java.util.Map<String, List<DatedValue>> dated(String sheetId, SettingsRepository repository) {
+        return dated(repository.history(sheetId));
+    }
+
+    private static java.util.Map<String, List<DatedValue>> dated(
+            java.util.Map<String, List<SettingsRepository.Dated>> history) {
         java.util.Map<String, List<DatedValue>> out = new java.util.TreeMap<>();
-        repository.history(sheetId).forEach((key, values) -> out.put(key, values.stream()
+        history.forEach((key, values) -> out.put(key, values.stream()
                 .map(d -> new DatedValue(d.from(), d.value() == null ? ""
                         : key.startsWith("terms") ? String.valueOf(d.value()) : SettingsRepository.money(d.value())))
                 .toList()));

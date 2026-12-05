@@ -10,7 +10,7 @@ import java.util.Map;
  * the same way, but claims dated inside it can still be added and changed.
  */
 public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
-        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) {
+        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) implements java.io.Serializable {
 
     public Period(long id, String sheetId, String name, LocalDate from, LocalDate to) {
         this(id, sheetId, name, from, to, false, null, Map.of(), false);

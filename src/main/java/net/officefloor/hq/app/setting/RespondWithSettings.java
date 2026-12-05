@@ -1,12 +1,22 @@
 package net.officefloor.hq.app.setting;
 
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
+import net.officefloor.hq.app.history.AsOfView;
+import net.officefloor.hq.app.history.SheetHistory;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Responds with the sheet's settings: its clerk limit and the roles it assigns. */
+/**
+ * Responds with the sheet's settings: its clerk limit and the roles it assigns; at the screen's as-of date, as
+ * they stood at the end of it, each figure the one in force on that date.
+ */
 public class RespondWithSettings {
-    public void respond(@PathVariable("sheetId") String sheetId, SettingsRepository repository,
-            ObjectResponse<SettingsResponse> response) {
-        response.send(SettingsResponse.of(sheetId.trim(), repository));
+    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+            SettingsRepository repository, SheetHistory history, ObjectResponse<SettingsResponse> response) {
+        String sheet = sheetId.trim();
+        LocalDate asOf = AsOfView.of(request);
+        response.send(asOf != null ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+                : SettingsResponse.of(sheet, repository));
     }
 }

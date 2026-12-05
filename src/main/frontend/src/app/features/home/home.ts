@@ -31,7 +31,7 @@ import { SummaryPanel } from '../summary/summary-panel';
       }
       @if (session.sheet(); as sheet) {
         <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
-        <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+        <p>Today <strong data-testid="sheet-today">{{ session.storedToday() }}</strong></p>
         <form (submit)="saveToday($event)">
           <label for="sheet-today">Change today</label>
           <input
@@ -47,6 +47,24 @@ import { SummaryPanel } from '../summary/summary-panel';
           Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
         </p>
+        <form (submit)="setAsOf($event)">
+          <p>
+            As of <strong data-testid="sheet-asof">{{ session.asOfShown() }}</strong>
+          </p>
+          <label for="asof-date">Show the sheet as of (yyyy-mm-dd)</label>
+          <input
+            id="asof-date"
+            type="date"
+            data-testid="asof-date"
+            [value]="asOfInput()"
+            (input)="asOfInput.set(value($event)); asOfError.set('')"
+          />
+          <button type="submit" data-testid="asof-set">Set as-of date</button>
+          <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as-of date</button>
+          @if (asOfError()) {
+            <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
+          }
+        </form>
         <app-settings-panel />
         <app-rates-panel />
         <app-periods-panel />
@@ -79,6 +97,8 @@ export class Home {
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal('');
 
   /** The server's own refusal text, when it sent one. */
   private reason(err: unknown): string {
@@ -114,6 +134,36 @@ export class Home {
       await this.session.setToday(this.todayInput());
     } catch (err) {
       this.error.set(this.reason(err) || 'Today must be a date (yyyy-mm-dd).');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Shows the sheet as of the date typed (this user's screen only). */
+  protected async setAsOf(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.asOfError.set('');
+    if (!this.asOfInput().trim()) {
+      this.asOfError.set('Enter the as-of date (yyyy-mm-dd).');
+      return;
+    }
+    await this.changeAsOf(this.asOfInput());
+  }
+
+  /** Shows the sheet as it is now again. */
+  protected async clearAsOf(): Promise<void> {
+    if (this.busy()) return;
+    this.asOfError.set('');
+    await this.changeAsOf('');
+  }
+
+  private async changeAsOf(date: string): Promise<void> {
+    this.busy.set(true);
+    try {
+      await this.session.setAsOf(date);
+    } catch (err) {
+      this.asOfError.set(this.reason(err) || (err instanceof Error ? err.message : 'The sheet could not be shown as of that date.'));
     } finally {
       this.busy.set(false);
     }

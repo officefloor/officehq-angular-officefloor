@@ -477,7 +477,8 @@ export class PeoplePanel {
 
   /**
    * Takes the person's statement; the row then shows the person and their claims as the store now
-   * has them. A refusal shows the error on the row.
+   * has them. A refusal shows the error on the row. Either way the as-of date typed is used up, so the
+   * next statement is taken now unless a date is typed again.
    */
   protected async statement(p: Person): Promise<void> {
     if (this.stating()[p.id]) return;
@@ -487,8 +488,9 @@ export class PeoplePanel {
     const user = this.session.user() ?? '';
     this.stating.update((m) => ({ ...m, [p.id]: true }));
     try {
-      const person = await this.people.statement(sheet.id, user, p.id, this.statementAsOf()[p.id] ?? '');
+      const asOf = this.statementAsOf()[p.id] ?? '';
       this.setStatementAsOf(p.id, '', false);
+      const person = await this.people.statement(sheet.id, user, p.id, asOf);
       try {
         await this.claims.reload(sheet.id, user);
       } catch {

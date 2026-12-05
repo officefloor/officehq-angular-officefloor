@@ -1,15 +1,31 @@
 package net.officefloor.hq.app.claim;
 
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import net.officefloor.hq.app.history.AsOfView;
+import net.officefloor.hq.app.history.SheetHistory;
+import net.officefloor.hq.app.history.SheetSnapshot;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Responds with every claim on the sheet, newest first. */
+/**
+ * Responds with every claim on the sheet, newest first; at the screen's as-of date, as they stood at the end of
+ * it (with their status logs as they then were, and none locked).
+ */
 public class RespondWithClaims {
-    public void respond(@PathVariable("sheetId") String sheetId, ClaimRepository repository, ClaimLog log, ClaimLocks locks,
+    public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+            ClaimRepository repository, ClaimLog log, ClaimLocks locks, SheetHistory history,
             ObjectResponse<List<ClaimResponse>> response) {
         String sheet = sheetId.trim();
+        LocalDate asOf = AsOfView.of(request);
+        if (asOf != null) {
+            SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
+            response.send(then.claims().stream()
+                    .map(c -> ClaimResponse.from(c, then.claimLog().getOrDefault(c.id(), List.of()), null)).toList());
+            return;
+        }
         Map<Long, List<String>> lines = log.linesBySheet(sheet);
         Map<Long, String> locked = locks.bySheet(sheet);
         response.send(repository.list(sheet).stream()

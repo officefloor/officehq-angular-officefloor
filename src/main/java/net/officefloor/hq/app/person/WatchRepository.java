@@ -45,4 +45,14 @@ public class WatchRepository {
         return new HashSet<>(jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ?",
                 Long.class, sheetId, user));
     }
+
+    /** Every watch on the sheet: by user, the ids of the people they watch. */
+    public java.util.Map<String, Set<Long>> watchesBySheet(String sheetId) {
+        java.util.Map<String, Set<Long>> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT user_name, person_id FROM person_watch WHERE sheet_id = ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getLong(2)),
+                sheetId);
+        return out;
+    }
 }

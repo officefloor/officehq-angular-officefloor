@@ -8,7 +8,17 @@ import java.io.ObjectOutputStream;
 import java.io.UncheckedIOException;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import net.officefloor.hq.app.claim.ClaimLog;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.WatchRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
@@ -28,14 +38,22 @@ public class SheetHistory {
     private final ClaimRepository claims;
     private final RateRepository rates;
     private final SettingsRepository settings;
+    private final PeriodRepository periods;
+    private final SheetRepository sheets;
+    private final ClaimLog log;
+    private final WatchRepository watches;
 
     public SheetHistory(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingsRepository settings) {
+            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets) {
         this.jdbc = jdbc;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
         this.settings = settings;
+        this.periods = periods;
+        this.log = log;
+        this.watches = watches;
+        this.sheets = sheets;
     }
 
     /** Records the sheet as it now stands, at its today; nothing when the sheet does not exist. */
@@ -43,9 +61,17 @@ public class SheetHistory {
         List<Date> todays = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
         if (todays.isEmpty() || todays.get(0) == null) return;
         LocalDate today = todays.get(0).toLocalDate();
-        SheetSnapshot snapshot = new SheetSnapshot(today, List.copyOf(people.list(sheetId)),
-                List.copyOf(claims.list(sheetId)), List.copyOf(rates.list(sheetId)),
-                new java.util.TreeMap<>(settings.history(sheetId)), settings.policyDateSet(sheetId));
+        Map<Long, List<String>> lines = new HashMap<>();
+        log.linesBySheet(sheetId).forEach((id, l) -> lines.put(id, new ArrayList<>(l)));
+        Map<String, Set<Long>> watching = new TreeMap<>();
+        watches.watchesBySheet(sheetId).forEach((u, ids) -> watching.put(u, new HashSet<>(ids)));
+        SheetSnapshot snapshot = new SheetSnapshot(today, new ArrayList<>(people.list(sheetId)),
+                new ArrayList<>(claims.list(sheetId)), new ArrayList<>(rates.list(sheetId)),
+                new TreeMap<>(settings.history(sheetId)), settings.policyDateSet(sheetId),
+                new ArrayList<>(periods.list(sheetId)), lines, new ArrayList<>(settings.roles(sheetId)),
+                new TreeMap<>(settings.permissions(sheetId)), settings.periodNumberingFrom(sheetId),
+                settings.graceDays(sheetId), new ArrayList<>(settings.delegations(sheetId)), watching,
+                sheets.isArchived(sheetId));
         jdbc.update("INSERT INTO sheet_snapshot (sheet_id, today, data) VALUES (?, ?, ?)", sheetId,
                 Date.valueOf(today), serialize(snapshot));
     }
@@ -58,6 +84,12 @@ public class SheetHistory {
         List<byte[]> found = jdbc.query("SELECT data FROM sheet_snapshot WHERE sheet_id = ? AND today <= ?"
                 + " ORDER BY id DESC LIMIT 1", (rs, i) -> rs.getBytes(1), sheetId, Date.valueOf(date));
         return found.isEmpty() ? null : deserialize(found.get(0));
+    }
+
+    /** The sheet as it stood at the end of a date (see {@link #asOf}); an empty sheet when no change was made by then. */
+    public SheetSnapshot asOfOrEmpty(String sheetId, LocalDate date) {
+        SheetSnapshot found = asOf(sheetId, date);
+        return found == null ? SheetSnapshot.empty(date) : found;
     }
 
     private static byte[] serialize(SheetSnapshot snapshot) {
