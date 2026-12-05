@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index dd64b216b..3387ad34b 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -485,6 +485,14 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Cancel statement
+             </button>
++            <button
++              type="button"
++              data-testid="person-export-statement"
++              [attr.aria-label]="'Download statement for ' + p.name + ' as CSV'"
++              (click)="exportStatement(p)"
++            >
++              Export statement
++            </button>
+             @if (columns.shows('retired')) {— retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>}
+             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+             <label [for]="'retire-date-' + p.id">Retire from</label>
+@@ -1345,6 +1353,26 @@ export class PeoplePanel {
+    * has them. A refusal shows the error on the row. Either way the as-of date typed is used up, so the
+    * next statement is taken now unless a date is typed again.
+    */
++  /**
++   * Downloads the person's statement as a CSV file: a header line, then one line per claim of theirs bound by their
++   * last statement, oldest first, with the bound figure as the claim shows it.
++   */
++  protected exportStatement(p: Person): void {
++    this.setRowError(p.id, '');
++    const lines = this.claims
++      .list()
++      .filter((c) => c.personId === p.id && c.stated)
++      .reverse()
++      .map((c) => [c.number, c.date, c.amount, this.figures.claimDue(p.grades, c), c.status].join(','));
++    const csv = ['number,date,amount,figure,status', ...lines].map((l) => l + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `statement-${p.name || p.id}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected async statement(p: Person): Promise<void> {
+     if (this.stating()[p.id]) return;
+     this.setRowError(p.id, '');
