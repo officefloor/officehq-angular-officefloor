@@ -1,0 +1,64 @@
+{
+  "checkpoint": 29,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp29_reopen-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5634f39a5ebaef6b0d73ff082462aa084581a870",
+  "reset_sha": "",
+  "preagent_sha": "9c2bd6ed67d9da4cf1cc6be03027501ba9f94c78",
+  "prev_sha": "9c2bd6ed67d9da4cf1cc6be03027501ba9f94c78",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.604096,
+    "input_tokens": 28,
+    "output_tokens": 5248,
+    "cache_read_tokens": 498920,
+    "cache_creation_tokens": 49905,
+    "num_turns": 14,
+    "duration_ms": 250753,
+    "duration_api_ms": 50038,
+    "model": "claude-opus-5-5",
+    "session_id": "e1c68e2f-2cef-4bd7-ad82-bcc0ac1e177b",
+    "stop_reason": "success",
+    "result_text": "A steward can now reopen a closed period. I ran `bin/e2e` and all 4 tests in the spec pass, including the main reopen test.\n\n**What it does**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/periods/{periodId}/reopen`. Anyone who isn't a steward is refused with \"Only a steward can reopen a period.\" A period that isn't closed is refused too. A refusal changes nothing in the store and writes nothing to the audit file.\n- **On success:** the period is marked open again and its saved closing total is cleared. The audit file gets `PERIOD_REOPENED sheet=<id> by=<user> period=<name>`.\n- **Front end:** each period row has a Reopen button, and a refusal shows the reason in that row's `period-error`.\n\n**Totals after reopening:** the claim rows needed no change, because they already show current figures, with stated claims at their bound figure. Once the period is open again, its due-total is worked out live, as it is for any open period. In the main test, after the rate goes from 10% to 20%, P1 reads 6.00 while closed and 11.00 after reopening.\n\n**Worth knowing:** the Reopen button shows on every period, open ones included. The test clicks it on a period that's already open and expects the error, so it can't be hidden there.\n\nThere's no database migration: the existing `closed` and `closed_total` columns cover it. The new server code is `ReopenPeriod.java` and `RecordPeriodReopened.java` in `src/main/java/net/officefloor/hq/app/period/`, plus small changes to `Period.java` and `PeriodRepository.java`. The front-end changes are in `core/periods.ts` and `features/periods/periods-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.604096,
+        "num_turns": 14,
+        "duration_ms": 250753,
+        "duration_api_ms": 50038,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp29.agent.jsonl",
+  "agent_diff_file": "cp29.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

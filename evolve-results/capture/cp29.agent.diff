@@ -1,0 +1,169 @@
+diff --git a/src/main/frontend/src/app/core/periods.ts b/src/main/frontend/src/app/core/periods.ts
+index fc5f1d56d..1f76dacef 100644
+--- a/src/main/frontend/src/app/core/periods.ts
++++ b/src/main/frontend/src/app/core/periods.ts
+@@ -66,6 +66,18 @@ export class Periods {
+     );
+     this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
+   }
++
++  /** Reopens a closed period, making its due-total live again; rejects (and changes nothing) when refused. */
++  async reopen(sheetId: string, user: string, id: string): Promise<void> {
++    const period = await firstValueFrom(
++      this.http.post<Period>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/reopen`,
++        null,
++        { headers: headers(user) },
++      ),
++    );
++    this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
++  }
+ }
+ 
+ function headers(user: string): HttpHeaders {
+diff --git a/src/main/frontend/src/app/features/periods/periods-panel.ts b/src/main/frontend/src/app/features/periods/periods-panel.ts
+index 5a03cf0f0..3dfa64108 100644
+--- a/src/main/frontend/src/app/features/periods/periods-panel.ts
++++ b/src/main/frontend/src/app/features/periods/periods-panel.ts
+@@ -8,7 +8,7 @@ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+ 
+ // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
+-// closed) and whether it is closed, with a button that closes it.
++// closed) and whether it is closed, with a button that closes it and one that reopens it (a steward only).
+ @Component({
+   selector: 'app-periods-panel',
+   template: `
+@@ -55,6 +55,8 @@ import { Settings } from '../../core/settings';
+               <button type="button" data-testid="period-close" (click)="close(p)"
+                 [attr.aria-label]="'Close period ' + p.name">Close</button>
+             }
++            <button type="button" data-testid="period-reopen" (click)="reopen(p)"
++              [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+             @if (rowError()[p.id]; as message) {
+               <p role="alert" data-testid="period-error">{{ message }}</p>
+             }
+@@ -120,6 +122,19 @@ export class PeriodsPanel {
+     }
+   }
+ 
++  /** Reopens a closed period (a steward only), making its due-total live; a refusal shows the error on its row. */
++  protected async reopen(p: Period): Promise<void> {
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    this.rowError.update((m) => ({ ...m, [p.id]: '' }));
++    try {
++      await this.periods.reopen(sheet.id, this.session.user() ?? '', p.id);
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
++    }
++  }
++
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index cc7fdf6d0..9784d6969 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -27,4 +27,9 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
+     public Period closedWith(long totalCents) {
+         return new Period(id, sheetId, name, from, to, true, totalCents);
+     }
++
++    /** This period reopened: its due-total live again. */
++    public Period reopened() {
++        return new Period(id, sheetId, name, from, to, false, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 147dbadee..d6008080a 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -42,6 +42,11 @@ public class PeriodRepository {
+         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", totalCents, id);
+     }
+ 
++    /** Reopens the period: no longer closed, its due-total live again. */
++    public void reopen(long id) {
++        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ?", id);
++    }
++
+     /** Locks the sheet's row so periods are added to it one at a time. */
+     public void lockSheet(String sheetId) {
+         jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/period/RecordPeriodReopened.java b/src/main/java/net/officefloor/hq/app/period/RecordPeriodReopened.java
+new file mode 100644
+index 000000000..f25cee1f0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/RecordPeriodReopened.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the period just reopened (PERIOD_REOPENED); the period goes on. */
++public class RecordPeriodReopened {
++    public Period record(@Parameter Period period, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("PERIOD_REOPENED", period.sheetId(), AuditLine.user(request),
++                "period=" + period.name()));
++        return period;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+new file mode 100644
+index 000000000..4d2b2cb5c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Reopens a closed period, making its due-total live again; only a steward may, and a period not closed is
++ * refused. The reopened period goes on.
++ */
++public class ReopenPeriod {
++    public Period reopen(@Val Period period, PeriodRepository repository, SettingsRepository settings,
++            HttpServletRequest request) throws InvalidPeriodException {
++        if (!"steward".equals(settings.role(period.sheetId(), AuditLine.user(request)))) {
++            throw new InvalidPeriodException("Only a steward can reopen a period.");
++        }
++        if (!period.closed()) {
++            throw new InvalidPeriodException("Period " + period.name() + " is not closed.");
++        }
++        repository.reopen(period.id());
++        return period.reopened();
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml
+new file mode 100644
+index 000000000..4827c10f6
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml
+@@ -0,0 +1,17 @@
++# Reopen a closed period, making its due-total live again; refused (400, nothing written) for a non-steward
++# or a period not closed.
++load:
++  class: net.officefloor.hq.app.period.LoadPeriod
++  govern: [ transaction ]
++  next: reopen
++reopen:
++  class: net.officefloor.hq.app.period.ReopenPeriod
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.period.RecordPeriodReopened
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithPeriod
++  govern: [ transaction ]
