@@ -14,7 +14,8 @@ import net.officefloor.hq.app.claim.Claim;
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         java.util.List<HoldResponse> holds,
-        java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact) {
+        java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
+        java.util.List<String> aliases) {
 
     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
     public record GradeResponse(String grade, String from) {
@@ -40,6 +41,6 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.grades().stream().map(g -> new GradeResponse(g.grade(), g.from() == null ? "" : g.from().toString()))
                         .toList(),
                 watched, p.terms() == null ? "" : String.valueOf(p.terms()),
-                p.contact() == null ? "" : p.contact());
+                p.contact() == null ? "" : p.contact(), p.aliases());
     }
 }

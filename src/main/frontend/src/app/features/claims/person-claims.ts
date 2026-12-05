@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, deferred, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -313,9 +313,13 @@ export class PersonClaims {
     return grade ? this.settings.graceOn(grade, c.date) : 0;
   }
 
-  /** Whether the claim is OPEN and deferred past the sheet's today. */
+  /**
+   * Whether the row shows the claim as deferred: its deferred-until date is after the sheet's today, whatever its
+   * status (a claim voided while deferred still shows it). Only an OPEN one is left out of the totals (see deferred).
+   */
   protected isDeferred(c: Claim): boolean {
-    return deferred(c, this.session.sheet()?.today ?? '');
+    const today = this.session.sheet()?.today ?? '';
+    return !!c.deferredUntil && !!today && today < c.deferredUntil;
   }
 
   protected setDeferDate(id: string, until: string): void {

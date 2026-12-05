@@ -21,6 +21,8 @@ public class PersonRepository {
                     + " FROM person_grade pg WHERE pg.person_id = person.id) AS grade_history,"
                     + " (SELECT LISTAGG(CAST(ph.from_date AS VARCHAR) || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
                     + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS hold_list,"
+                    + " (SELECT LISTAGG(pa.alias, '\n') WITHIN GROUP (ORDER BY pa.alias_key, pa.alias)"
+                    + " FROM person_alias pa WHERE pa.person_id = person.id) AS alias_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -39,7 +41,7 @@ public class PersonRepository {
                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
-                rs.getObject("terms", Integer.class), rs.getString("contact"));
+                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -71,6 +73,15 @@ public class PersonRepository {
                 .toList();
     }
 
+    /** The person's aliases, sorted as names are compared (ignoring case). */
+    private static List<String> aliases(String joined) {
+        if (joined == null || joined.isEmpty()) return List.of();
+        return java.util.Arrays.stream(joined.split("\n"))
+                .sorted(java.util.Comparator.comparing((String a) -> a.toLowerCase(java.util.Locale.ROOT))
+                        .thenComparing(java.util.Comparator.naturalOrder()))
+                .toList();
+    }
+
     private static List<Long> ids(String joined) {
         if (joined == null || joined.isBlank()) return List.of();
         return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).sorted().toList();
@@ -90,24 +101,44 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** The person on the sheet with this name (ignoring case and surrounding spaces), or null. */
+    /** The person on the sheet with this name or alias (ignoring case and surrounding spaces), or null. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))",
-                PersonRepository::map, sheetId, name);
+                "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND (name_key = LOWER(TRIM(?))"
+                        + " OR id IN (SELECT pa.person_id FROM person_alias pa WHERE pa.sheet_id = ?"
+                        + " AND pa.alias_key = LOWER(TRIM(?)))) ORDER BY id",
+                PersonRepository::map, sheetId, name, sheetId, name);
         return found.isEmpty() ? null : found.get(0);
     }
 
     /**
-     * Whether another person on the sheet already has this name, ignoring case and surrounding
-     * spaces; {@code exceptId} (when given) is the person being renamed, who does not count.
+     * Whether another person on the sheet already has this name, or any person has it as an alias,
+     * ignoring case and surrounding spaces; {@code exceptId} (when given) is the person being renamed, who does not count.
      */
     public boolean nameInUse(String sheetId, String name, Long exceptId) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
                         + " AND id <> ?",
                 Integer.class, sheetId, name, exceptId == null ? -1L : exceptId);
+        return (count != null && count > 0) || aliasInUse(sheetId, name);
+    }
+
+    /** Whether any person on the sheet has this alias, ignoring case and surrounding spaces. */
+    public boolean aliasInUse(String sheetId, String alias) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))",
+                Integer.class, sheetId, alias);
         return count != null && count > 0;
+    }
+
+    /**
+     * Gives the person an alias (stored trimmed); false (nothing changed) when it equals, ignoring case and
+     * surrounding spaces, any name or alias on the sheet.
+     */
+    public boolean addAlias(String sheetId, long personId, String alias) {
+        if (nameInUse(sheetId, alias, null)) return false;
+        jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", personId, sheetId, alias.trim());
+        return true;
     }
 
     /** Adds a person to the sheet. */

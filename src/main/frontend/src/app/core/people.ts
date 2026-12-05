@@ -42,6 +42,8 @@ export interface Person {
   terms: string;
   /** The person's contact, trimmed and lower-cased; "" when they have none. */
   contact: string;
+  /** The person's aliases, sorted as names are compared. */
+  aliases: string[];
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -222,6 +224,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/patrons`,
         { patronId },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Gives the person an alias; rejects (and changes nothing) when refused. */
+  async addAlias(sheetId: string, user: string, id: string, alias: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/aliases`,
+        { alias },
         { headers: headers(user) },
       ),
     );

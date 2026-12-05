@@ -345,6 +345,23 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               {{ p.watched ? 'Unwatch' : 'Watch' }}
             </button>
+            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            <label [for]="'alias-input-' + p.id">Add alias</label>
+            <input
+              [id]="'alias-input-' + p.id"
+              data-testid="person-alias-input"
+              [value]="aliasInput()[p.id] ?? ''"
+              (input)="setAliasInput(p.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-alias-add"
+              [attr.aria-label]="'Add alias for ' + p.name"
+              [attr.aria-busy]="aliasing()[p.id] ?? false"
+              (click)="addAlias(p)"
+            >
+              Add alias
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
             — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
             — excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>
@@ -437,6 +454,11 @@ export class PeoplePanel {
   protected readonly patroning = signal<Record<string, boolean>>({});
   /** The refusal of a patron shown on a person's row, by person id. */
   protected readonly patronError = signal<Record<string, string>>({});
+
+  /** The alias typed in a person's row, by person id. */
+  protected readonly aliasInput = signal<Record<string, string>>({});
+  /** An alias is waiting to be added, by person id; another press meanwhile is ignored. */
+  protected readonly aliasing = signal<Record<string, boolean>>({});
 
   /** How many the last bulk open opened and refused; null while one runs or before the first. */
   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
@@ -628,6 +650,39 @@ export class PeoplePanel {
       }
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  protected setAliasInput(id: string, alias: string): void {
+    this.aliasInput.update((m) => ({ ...m, [id]: alias }));
+    this.setRowError(id, '');
+  }
+
+  /** Gives the person the alias typed. A refusal (blank, or a name or alias in use) shows the error on the row. */
+  protected async addAlias(p: Person): Promise<void> {
+    if (this.aliasing()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const alias = (this.aliasInput()[p.id] ?? '').trim();
+    if (!alias) {
+      this.setRowError(p.id, 'Enter an alias.');
+      return;
+    }
+    const user = this.session.user() ?? '';
+    this.aliasing.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.addAlias(sheet.id, user, p.id, alias);
+      this.aliasInput.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The alias could not be added.');
+    } finally {
+      this.aliasing.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 
