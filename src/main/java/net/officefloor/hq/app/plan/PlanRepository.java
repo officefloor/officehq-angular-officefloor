@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PlanRepository {
 
     private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount_cents, p.start_date,"
-            + " p.every_days, p.end_date, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day FROM plan p";
+            + " p.every_days, p.end_date, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day, p.target_sheet_id FROM plan p";
 
     private final JdbcTemplate jdbc;
 
@@ -25,9 +25,9 @@ public class PlanRepository {
     private List<Plan> query(String where, Object... args) {
         List<Plan> found = jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
                 rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9),
-                List.of(), List.of()), args);
+                List.of(), List.of(), rs.getString(10)), args);
         return found.stream().map(p -> new Plan(p.id(), p.sheetId(), p.personId(), p.amountCents(), p.start(), p.every(),
-                p.end(), p.generated(), p.day(), pauses(p.id()), changes(p.id()))).toList();
+                p.end(), p.generated(), p.day(), pauses(p.id()), changes(p.id()), p.targetSheetId())).toList();
     }
 
     /** The plan's pauses, in the order they were made. */
@@ -77,7 +77,7 @@ public class PlanRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount_cents,"
-                    + " start_date, every_days, end_date, month_day) VALUES (?, ?, ?, ?, ?, ?, ?)", new String[] {"id"});
+                    + " start_date, every_days, end_date, month_day, target_sheet_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setLong(3, plan.amountCents());
@@ -93,6 +93,7 @@ public class PlanRepository {
             } else {
                 ps.setNull(7, java.sql.Types.INTEGER);
             }
+            ps.setString(8, plan.sheet());
             return ps;
         }, keys);
         return find(keys.getKey().longValue());

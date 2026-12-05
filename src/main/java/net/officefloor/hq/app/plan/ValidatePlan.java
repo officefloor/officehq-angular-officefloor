@@ -23,7 +23,7 @@ public class ValidatePlan {
 
     public void validate(@RequestBody(required = false) PlanRequest request, Out<PlanFields> body)
             throws InvalidPlanException {
-        PlanRequest r = request == null ? new PlanRequest(null, null, null, null, null) : request;
+        PlanRequest r = request == null ? new PlanRequest(null, null, null, null, null, null) : request;
         String amount = trim(r.amount());
         var m = AMOUNT.matcher(amount);
         if (!m.matches()) {
@@ -54,7 +54,7 @@ public class ValidatePlan {
         if (end == null) {
             throw new InvalidPlanException("Give the plan's end date (yyyy-mm-dd).");
         }
-        body.set(new PlanFields(cents, start, everyDays, end, monthDay));
+        body.set(new PlanFields(cents, start, everyDays, end, monthDay, trim(r.sheet()).isEmpty() ? null : trim(r.sheet())));
     }
 
     private static String trim(String s) {

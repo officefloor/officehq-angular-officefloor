@@ -5,11 +5,17 @@ import java.time.LocalDate;
 /**
  * A person's plan: an amount in cents, a start date, either every N days (at least 1, day 0) or monthly on a day of
  * the month (1 to 31, every 0), and an end date (not before the start), with how many claims it has made so far
- * its pauses (a date in a pause is skipped) and its amount changes, oldest first (the amount is the one now in force).
+ * its pauses (a date in a pause is skipped) and its amount changes, oldest first (the amount is the one now in force),
+ * and the descendant sheet its claims are made on (null: its own sheet).
  */
 public record Plan(long id, String sheetId, long personId, long amountCents, LocalDate start, int every,
         LocalDate end, int generated, int day, java.util.List<PlanPause> pauses,
-        java.util.List<PlanChange> changes) {
+        java.util.List<PlanChange> changes, String targetSheetId) {
+
+    /** The sheet the plan's claims are made on: the descendant it names, else its own. */
+    public String claimSheetId() {
+        return targetSheetId == null ? sheetId : targetSheetId;
+    }
 
     /** Whether the plan is paused now (paused and not yet resumed). */
     public boolean paused() {

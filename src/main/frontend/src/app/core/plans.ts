@@ -22,6 +22,8 @@ export interface Plan {
   paused: boolean;
   /** The plan's amount changes, oldest first, each as `<date> amount=<amount>`. */
   changes: string[];
+  /** The descendant sheet the plan's claims are made on, or '' for the plan's own sheet. */
+  sheet: string;
 }
 
 /** The plan form's fields as typed. */
@@ -31,6 +33,8 @@ export interface PlanFields {
   every: string;
   day: string;
   end: string;
+  /** A descendant sheet's id to make the claims on, or blank for this sheet. */
+  sheet: string;
 }
 
 /**

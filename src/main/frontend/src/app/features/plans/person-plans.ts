@@ -4,7 +4,7 @@ import { Plans } from '../../core/plans';
 import { Session } from '../../core/session';
 
 // One person's plans: a form that adds one (an amount, a start, every N days or monthly on a day
-// of the month, and an end) and the list, in the
+// of the month, an end, and optionally a descendant sheet to make its claims on) and the list, in the
 // order they were added, each with how many claims it has made so far and its next five dates.
 @Component({
   selector: 'app-person-plans',
@@ -50,6 +50,13 @@ import { Session } from '../../core/session';
         [value]="end()"
         (input)="end.set(value($event)); clearErrors()"
       />
+      <label [for]="'plan-sheet-' + personId()">On sheet (a descendant, blank for this one)</label>
+      <input
+        [id]="'plan-sheet-' + personId()"
+        data-testid="plan-form-sheet"
+        [value]="sheetId()"
+        (input)="sheetId.set(value($event)); clearErrors()"
+      />
       <button type="submit" data-testid="plan-form-submit" [attr.aria-busy]="busy()">Add plan</button>
     </form>
     @if (error()) {
@@ -78,6 +85,9 @@ import { Session } from '../../core/session';
               every <span data-testid="plan-every">{{ pl.every }}</span> days
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
+            @if (pl.sheet) {
+              on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>
+            }
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
             — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
             — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
@@ -112,6 +122,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheetId = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -167,12 +178,14 @@ export class PersonPlans {
         every: this.every(),
         day: this.day(),
         end: this.end(),
+        sheet: this.sheetId(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheetId.set('');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || 'The plan could not be added.');

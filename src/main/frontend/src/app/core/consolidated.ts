@@ -9,6 +9,11 @@ import { People } from './people';
 import { Periods } from './periods';
 import { Pools } from './pools';
 import { Rates } from './rates';
+import { Plans } from './plans';
+import { Crews } from './crews';
+import { Notes } from './notes';
+import { Openings } from './openings';
+import { PoolHistory } from './pool-history';
 import { Session } from './session';
 import { Settings } from './settings';
 import { Templates } from './templates';
@@ -177,6 +182,12 @@ export class Consolidated {
         Settings,
         Session,
         Figures,
+        // every per-sheet list Session fills, so loading another sheet here never replaces the active sheet's
+        Plans,
+        Crews,
+        Notes,
+        Openings,
+        PoolHistory,
       ],
       this.injector,
     );
