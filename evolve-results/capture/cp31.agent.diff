@@ -1,0 +1,325 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+new file mode 100644
+index 000000000..7aeac3918
+--- /dev/null
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -0,0 +1,71 @@
++import { Injectable, computed, inject } from '@angular/core';
++import { Claims, cents, dueWithCharge, figure, keepsFigure } from './claims';
++import { People, Person, gradeOn } from './people';
++import { Period, Periods } from './periods';
++import { Rates } from './rates';
++import { Session } from './session';
++import { Settings } from './settings';
++
++/** The live figures the screen shows, worked out once so every panel agrees with the list. */
++@Injectable({ providedIn: 'root' })
++export class Figures {
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  private readonly periods = inject(Periods);
++  private readonly rates = inject(Rates);
++  private readonly settings = inject(Settings);
++  private readonly session = inject(Session);
++
++  /**
++   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
++   * claim's frozen due, else the figure bound at their last statement, else its live due at their
++   * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
++   * no figure adds nothing). 0 with nothing
++   * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
++   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
++   */
++  personDue(p: Person): number | null {
++    const today = this.session.sheet()?.today ?? '';
++    const terms = this.settings.termsDays();
++    const latePct = this.settings.latePctBp();
++    let total = 0;
++    let frozen = false;
++    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
++      if (keepsFigure(c)) frozen = true;
++      const grade = gradeOn(p, c.date);
++      const live = this.rates.due(cents(c.amount), grade, c.date);
++      // a live figure at a grade other than today's keeps the person's due-total from being n/a
++      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
++      const fig = figure(c, () => live);
++      total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
++    }
++    if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
++    return total;
++  }
++
++  /**
++   * Each period's live due-total in cents, by period id: the figures of the counted claims (OPEN and
++   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
++   * person's last statement, else its live due at its person's grade's rate in force on its date
++   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
++   */
++  readonly periodDues = computed(() => {
++    const byId = new Map(this.people.list().map((p) => [p.id, p]));
++    const today = this.session.sheet()?.today ?? '';
++    const terms = this.settings.termsDays();
++    const latePct = this.settings.latePctBp();
++    const out = new Map<string, number>();
++    for (const list of this.claims.countedByPerson().values()) {
++      for (const c of list) {
++        const period: Period | undefined = this.periods.containing(c.date);
++        if (!period) continue;
++        const person = byId.get(c.personId);
++        const grade = person ? gradeOn(person, c.date) : undefined;
++        const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
++        const due = dueWithCharge(c, fig, terms, today, latePct) ?? 0;
++        out.set(period.id, (out.get(period.id) ?? 0) + due);
++      }
++    }
++    return out;
++  });
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index a252fcdbf..27ac67f1f 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,11 +4,12 @@ import { PeoplePanel } from '../people/people-panel';
+ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
++import { SummaryPanel } from '../summary/summary-panel';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel],
++  imports: [PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel],
+   template: `
+     @if (session.user(); as user) {
+       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+@@ -42,6 +43,7 @@ import { SettingsPanel } from '../settings/settings-panel';
+         <app-settings-panel />
+         <app-rates-panel />
+         <app-periods-panel />
++        <app-summary-panel />
+         <app-people-panel />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 864777fd7..2f822f3d0 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -1,7 +1,8 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, signal } from '@angular/core';
+-import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from '../../core/claims';
++import { Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
+ import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
++import { Figures } from '../../core/figures';
+ import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+@@ -177,6 +178,7 @@ export class PeoplePanel {
+   protected readonly claims = inject(Claims);
+   protected readonly money = money;
+   private readonly rates = inject(Rates);
++  private readonly figures = inject(Figures);
+   private readonly settings = inject(Settings);
+   private readonly session = inject(Session);
+   protected readonly grades = GRADES;
+@@ -256,31 +258,9 @@ export class PeoplePanel {
+     return { count, total };
+   });
+ 
+-  /**
+-   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
+-   * claim's frozen due, else the figure bound at their last statement, else its live due at their
+-   * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
+-   * no figure adds nothing). 0 with nothing
+-   * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
+-   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
+-   */
++  /** A person's due-total in cents; null when n/a (see Figures.personDue). */
+   protected personDue(p: Person): number | null {
+-    const today = this.session.sheet()?.today ?? '';
+-    const terms = this.settings.termsDays();
+-    const latePct = this.settings.latePctBp();
+-    let total = 0;
+-    let frozen = false;
+-    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
+-      if (keepsFigure(c)) frozen = true;
+-      const grade = gradeOn(p, c.date);
+-      const live = this.rates.due(cents(c.amount), grade, c.date);
+-      // a live figure at a grade other than today's keeps the person's due-total from being n/a
+-      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
+-      const fig = figure(c, () => live);
+-      total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
+-    }
+-    if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
+-    return total;
++    return this.figures.personDue(p);
+   }
+ 
+   /** The grade the row shows: the one in force on the sheet's today. */
+diff --git a/src/main/frontend/src/app/features/periods/periods-panel.ts b/src/main/frontend/src/app/features/periods/periods-panel.ts
+index 3dfa64108..f9b2310a7 100644
+--- a/src/main/frontend/src/app/features/periods/periods-panel.ts
++++ b/src/main/frontend/src/app/features/periods/periods-panel.ts
+@@ -1,11 +1,9 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, computed, inject, signal } from '@angular/core';
+-import { Claims, cents, dueWithCharge, figure, money } from '../../core/claims';
+-import { People, gradeOn } from '../../core/people';
++import { Component, inject, signal } from '@angular/core';
++import { money } from '../../core/claims';
++import { Figures } from '../../core/figures';
+ import { DATE_PATTERN, Period, Periods } from '../../core/periods';
+-import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
+-import { Settings } from '../../core/settings';
+ 
+ // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
+ // closed) and whether it is closed, with a button that closes it and one that reopens it (a steward only).
+@@ -68,11 +66,7 @@ import { Settings } from '../../core/settings';
+ })
+ export class PeriodsPanel {
+   protected readonly periods = inject(Periods);
+-  private readonly claims = inject(Claims);
+-  private readonly people = inject(People);
+-  private readonly rates = inject(Rates);
+   private readonly session = inject(Session);
+-  private readonly settings = inject(Settings);
+   protected readonly money = money;
+   protected readonly name = signal('');
+   protected readonly from = signal('');
+@@ -83,31 +77,8 @@ export class PeriodsPanel {
+   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+   protected readonly busy = signal(false);
+ 
+-  /**
+-   * Each period's due-total in cents, by period id: the figures of the counted claims (OPEN and
+-   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
+-   * person's last statement, else its live due at its person's grade's rate in force on its date
+-   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
+-   */
+-  protected readonly dueTotals = computed(() => {
+-    const byId = new Map(this.people.list().map((p) => [p.id, p]));
+-    const today = this.session.sheet()?.today ?? '';
+-    const terms = this.settings.termsDays();
+-    const latePct = this.settings.latePctBp();
+-    const out = new Map<string, number>();
+-    for (const list of this.claims.countedByPerson().values()) {
+-      for (const c of list) {
+-        const period: Period | undefined = this.periods.containing(c.date);
+-        if (!period) continue;
+-        const person = byId.get(c.personId);
+-        const grade = person ? gradeOn(person, c.date) : undefined;
+-        const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
+-        const due = dueWithCharge(c, fig, terms, today, latePct) ?? 0;
+-        out.set(period.id, (out.get(period.id) ?? 0) + due);
+-      }
+-    }
+-    return out;
+-  });
++  /** Each period's live due-total in cents, by period id. */
++  protected readonly dueTotals = inject(Figures).periodDues;
+ 
+   /** Closes a period, fixing its due-total; a refusal shows the error on its row. */
+   protected async close(p: Period): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+new file mode 100644
+index 000000000..f04accf00
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -0,0 +1,95 @@
++import { Component, computed, inject } from '@angular/core';
++import { Claims, money } from '../../core/claims';
++import { Figures } from '../../core/figures';
++import { GRADES, People, gradeOn } from '../../core/people';
++import { Periods } from '../../core/periods';
++import { Session } from '../../core/session';
++
++/** The claim statuses the summary counts, in the order it lists them. */
++const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++// The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
++// added up, per period its due-total, and per status how many claims have it — all as the list shows them.
++@Component({
++  selector: 'app-summary-panel',
++  template: `
++    <section aria-labelledby="summary-heading">
++      <h2 id="summary-heading">Summary</h2>
++      <table>
++        <caption>By grade</caption>
++        <thead>
++          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr>
++        </thead>
++        <tbody>
++          @for (g of byGrade(); track g.grade) {
++            <tr>
++              <th scope="row">{{ g.grade }}</th>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.due) }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <table>
++        <caption>By period</caption>
++        <thead>
++          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
++        </thead>
++        <tbody>
++          @for (p of byPeriod(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <table>
++        <caption>By status</caption>
++        <thead>
++          <tr><th scope="col">Status</th><th scope="col">Claims</th></tr>
++        </thead>
++        <tbody>
++          @for (s of byStatus(); track s.status) {
++            <tr>
++              <th scope="row">{{ s.status }}</th>
++              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class SummaryPanel {
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  private readonly periods = inject(Periods);
++  private readonly figures = inject(Figures);
++  private readonly session = inject(Session);
++  protected readonly money = money;
++
++  /** Per grade: the people not retired whose grade in force today is it, and their due-totals (n/a skipped). */
++  protected readonly byGrade = computed(() => {
++    const today = this.session.sheet()?.today ?? '';
++    return GRADES.map((grade) => {
++      const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
++      const due = on.reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0);
++      return { grade, count: on.length, due };
++    });
++  });
++
++  /** Per period (by from-date): its due-total as its row shows it — fixed once closed, else live. */
++  protected readonly byPeriod = computed(() => {
++    const dues = this.figures.periodDues();
++    return this.periods
++      .sorted()
++      .map((p) => ({ name: p.name, due: p.closed ? p.closedTotal : money(dues.get(p.id) ?? 0) }));
++  });
++
++  /** Per status: how many claims on the sheet have it. */
++  protected readonly byStatus = computed(() => {
++    const list = this.claims.list();
++    return STATUSES.map((status) => ({ status, count: list.filter((c) => c.status === status).length }));
++  });
++}

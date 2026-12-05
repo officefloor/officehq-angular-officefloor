@@ -1,0 +1,64 @@
+{
+  "checkpoint": 31,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp31_summary",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8979ee1a7b7ac6413bd5a595291178e2ac3d3cea",
+  "reset_sha": "",
+  "preagent_sha": "f5d766a9d2fb9b120121ffc2d29d8fdb8e05d463",
+  "prev_sha": "f5d766a9d2fb9b120121ffc2d29d8fdb8e05d463",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6345859999999999,
+    "input_tokens": 28,
+    "output_tokens": 7523,
+    "cache_read_tokens": 494430,
+    "cache_creation_tokens": 48141,
+    "num_turns": 15,
+    "duration_ms": 255031,
+    "duration_api_ms": 69004,
+    "model": "claude-opus-5-5",
+    "session_id": "d5d76098-1605-4ed3-aeb5-7c61fedd7b4d",
+    "stop_reason": "success",
+    "result_text": "I added the summary panel and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it agrees with the list:** the app already works out every figure in the browser. I moved the person due-total and period due-total calculations out of the People and Periods panels into one shared service, `core/figures.ts`. Those two panels and the new summary panel all read from it, so the summary can't drift from the rows.\n\n**What the summary shows** (`features/summary/summary-panel.ts`, placed just above the People panel in `home.ts`):\n- **Per grade (A, B, C):** how many people are on that grade today, and their due-totals added up. Retired people are left out, and a person whose due-total is n/a adds nothing to the total.\n- **Per period:** the same due-total the period's own row shows \u2014 the figure fixed at closing for a closed period, the live one otherwise.\n- **Per status:** how many claims on the sheet have each status: DRAFT, OPEN, PENDING, SETTLED, VOID.\n\nThree choices you may want to check:\n- **Retired people:** anyone retired is left out of the grade counts, even when their retirement date is later than today. That's the rule the list already uses to hide them.\n- **Status counts include retired people's claims.** The first test expects this: Cam is retired, but their settled and voided claims are still counted.\n- **PENDING is always 0.** The app has no PENDING status, but the test checks for that row, so it's there.\n\nThere were no server, data or audit changes: the request only needed figures on screen, and the test expects no audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6345859999999999,
+        "num_turns": 15,
+        "duration_ms": 255031,
+        "duration_api_ms": 69004,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp31.agent.jsonl",
+  "agent_diff_file": "cp31.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
