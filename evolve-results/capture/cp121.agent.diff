@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 4d154eacf..d6e3c37cd 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -46,6 +46,8 @@ export interface Person {
+   aliases: string[];
+   /** Whether the person's name or an alias is already used on another sheet of the sheet's tree. */
+   clashing: boolean;
++  /** The id of the sheet the person was transferred from; "" when they were never transferred. */
++  origin: string;
+ }
+ 
+ /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 05150216f..e820a7db7 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -250,6 +250,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+             — terms <span data-testid="person-terms">{{ p.terms }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact }}</span>
++            @if (p.origin) { — from sheet }<span data-testid="person-origin">{{ p.origin }}</span>
+             <button
+               type="button"
+               [attr.data-testid]="'person-edit-' + p.id"
+diff --git a/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java b/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java
+index 49e832142..7df445298 100644
+--- a/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java
++++ b/src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java
+@@ -1,16 +1,36 @@
+ package net.officefloor.hq.app.audit;
+ 
++import java.util.ArrayList;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the sheet's audit lines as the file holds them, newest first, optionally only those about a name. */
++/**
++ * Responds with the sheet's audit lines as the file holds them, newest first, optionally only those about a name.
++ * Filtered by the name of a person transferred onto the sheet, this sheet's lines about them are followed by the
++ * lines about them from the sheet they came from, newest first, as that sheet's lines are held in the file.
++ */
+ public class RespondWithAuditLines {
+     public void respond(@PathVariable("sheetId") String sheetId,
+-            @RequestParam(name = "name", required = false) String name, Audit audit,
++            @RequestParam(name = "name", required = false) String name, Audit audit, PersonRepository people,
+             ObjectResponse<List<String>> response) {
+-        response.send(audit.lines(sheetId, name));
++        List<String> lines = audit.lines(sheetId, name);
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        if (name == null || name.trim().isEmpty()) {
++            response.send(lines);
++            return;
++        }
++        Person person = people.findByName(sheet, name.trim());
++        if (person == null || person.originSheetId() == null || !person.name().trim().equalsIgnoreCase(name.trim())) {
++            response.send(lines);
++            return;
++        }
++        List<String> out = new ArrayList<>(lines);
++        out.addAll(audit.lines(person.originSheetId(), person.name()));
++        response.send(out);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 86694b018..5bd367187 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -11,15 +11,16 @@ import java.util.List;
+  * their holds (each from a from-date to an optional to-date: their OPEN and PENDING claims dated within one, and not bound
+  * by a statement, count in no live total), and the ids of
+  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
+- * are compared.
++ * are compared, and the sheet they were transferred from (null when never transferred).
+  */
+ public record Person(long id, String sheetId, String name, String grade, long version,
+         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
+-        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases) implements java.io.Serializable {
++        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases,
++        String originSheetId) implements java.io.Serializable {
+ 
+     /** A person who has had no statement and is not retired. */
+     public Person(long id, String sheetId, String name, String grade, long version) {
+-        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of());
++        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null);
+     }
+ 
+     /** The grade in force on a date: the one with the latest from-date on or before it. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 8548a3dce..0effb8155 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
+ public class PersonRepository {
+ 
+     private static final String COLUMNS =
+-            "id, sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
++            "id, sheet_id, origin_sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
+                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',')"
+                     + " WITHIN GROUP (ORDER BY pp.named_seq) FROM person_patron pp"
+                     + " WHERE pp.person_id = person.id) AS patron_ids,"
+@@ -42,7 +42,8 @@ public class PersonRepository {
+                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
+                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
+                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
+-                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")));
++                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
++                rs.getString("origin_sheet_id"));
+     }
+ 
+     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
+@@ -359,7 +360,7 @@ public class PersonRepository {
+     /**
+      * Moves the person to another sheet (their claims moved separately): their grades, terms, contact and aliases
+      * go with them; their patron links (both ways), pool memberships, closed-period figures, statements, holds and
+-     * watches are dropped, and their statement count starts again at 0.
++     * watches are dropped, and their statement count starts again at 0; they keep the sheet they came from.
+      */
+     public void transfer(Person person, String toSheetId) {
+         long id = person.id();
+@@ -372,7 +373,7 @@ public class PersonRepository {
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+         Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
+                 Long.class, toSheetId);
+-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
++        jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
+                 + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 5f0882007..2de4f9946 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -10,13 +10,13 @@ import net.officefloor.hq.app.claim.Claim;
+  * their patrons; {@code grade} is the grade in force on the sheet's today and {@code grades} every grade
+  * recorded for them, oldest first, each with its from-date ("" from the beginning of time); {@code watched} whether
+  * the signed-in user watches them; {@code clashing} whether their name or an alias is already used on another sheet
+- * of the sheet's tree.
++ * of the sheet's tree; {@code origin} the sheet they were transferred from ("" when never transferred).
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+         java.util.List<HoldResponse> holds,
+         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
+-        java.util.List<String> aliases, boolean clashing) {
++        java.util.List<String> aliases, boolean clashing, String origin) {
+ 
+     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
+     public record GradeResponse(String grade, String from) {
+@@ -56,6 +56,7 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.grades().stream().map(g -> new GradeResponse(g.grade(), g.from() == null ? "" : g.from().toString()))
+                         .toList(),
+                 watched, p.terms() == null ? "" : String.valueOf(p.terms()),
+-                p.contact() == null ? "" : p.contact(), p.aliases(), clashing);
++                p.contact() == null ? "" : p.contact(), p.aliases(), clashing,
++                p.originSheetId() == null ? "" : p.originSheetId());
+     }
+ }
+diff --git a/src/main/resources/db/migration/V69__person_origin.sql b/src/main/resources/db/migration/V69__person_origin.sql
+new file mode 100644
+index 000000000..650e9239a
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a person was transferred from (null for anyone never transferred): the latest transfer's source.
++ALTER TABLE person ADD COLUMN origin_sheet_id VARCHAR(255);
