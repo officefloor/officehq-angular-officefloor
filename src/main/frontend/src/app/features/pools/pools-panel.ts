@@ -3,12 +3,49 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { People } from '../../core/people';
 import { Pool, Pools } from '../../core/pools';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 
 /** A share percent with at most two decimals, as hundredths; null when it is not one. */
 function cents(share: string): number | null {
   const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(share.trim());
   if (!m) return null;
   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+}
+
+/** Cents as money with two decimals. */
+function money(c: bigint): string {
+  const neg = c < 0n;
+  const a = neg ? -c : c;
+  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+}
+
+/** The pot (cents) times a share (hundredths of a percent) divided by 100, in cents rounded half to even. */
+function cutOf(pot: bigint, share: number): bigint {
+  const n = pot * BigInt(share);
+  let q = n / 10000n;
+  const r2 = (n % 10000n) * 2n;
+  if (r2 > 10000n || (r2 === 10000n && q % 2n === 1n)) q += 1n;
+  return q;
+}
+
+/**
+ * Each member's cut of the pot, by person id, as money: their share of it rounded half to even (a retired
+ * member's is 0.00), with the remainder going to the member with the largest share (the earliest added on a
+ * tie) so the cuts total exactly the pot.
+ */
+function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, string> {
+  const out: Record<string, bigint> = {};
+  let total = 0n;
+  let top: { id: string; share: number } | null = null;
+  for (const m of pool.members) {
+    const share = retired.has(m.personId) ? 0 : (cents(m.share) ?? 0);
+    const cut = share === 0 ? 0n : cutOf(pot, share);
+    out[m.personId] = cut;
+    total += cut;
+    if (!retired.has(m.personId) && (top === null || share > top.share)) top = { id: m.personId, share };
+  }
+  if (top) out[top.id] += pot - total;
+  return Object.fromEntries(Object.entries(out).map(([id, c]) => [id, money(c)]));
 }
 
 function percent(c: number): string {
@@ -45,6 +82,7 @@ function percent(c: number): string {
                 <li [attr.data-testid]="'pool-member-' + p.pool.name + '-' + m.personId">
                   <span data-testid="pool-member-name">{{ m.name }}</span>
                   share <span data-testid="pool-share">{{ m.share }}</span>
+                  cut <span data-testid="pool-cut">{{ p.cuts[m.personId] ?? '' }}</span>
                 </li>
               }
             </ul>
@@ -81,18 +119,25 @@ export class PoolsPanel {
   protected readonly pools = inject(Pools);
   protected readonly people = inject(People);
   private readonly session = inject(Session);
+  private readonly settings = inject(Settings);
   protected readonly name = signal('');
   protected readonly error = signal('');
   protected readonly rowErrors = signal<Record<string, string>>({});
   private readonly choices = signal<Record<string, { person: string; share: string }>>({});
   protected readonly busy = signal(false);
 
-  /** Each pool with its total share (a retired member's share counts as 0.00) and whether it totals 100.00. */
+  /**
+   * Each pool with its total share (a retired member's share counts as 0.00), whether it totals 100.00, and each
+   * member's cut of the pot (none when the pool is unbalanced or there is no pot).
+   */
   protected readonly rows = computed(() => {
     const retired = new Set(this.people.list().filter((p) => p.retired).map((p) => p.id));
+    const pot = this.settings.potCents();
     return this.pools.list().map((pool: Pool) => {
       const total = pool.members.reduce((s, m) => s + (retired.has(m.personId) ? 0 : (cents(m.share) ?? 0)), 0);
-      return { pool, total: percent(total), balanced: total === 10000 };
+      const balanced = total === 10000;
+      const cut: Record<string, string> = balanced && pot !== null ? cuts(pool, BigInt(pot), retired) : {};
+      return { pool, total: percent(total), balanced, cuts: cut };
     });
   });
 

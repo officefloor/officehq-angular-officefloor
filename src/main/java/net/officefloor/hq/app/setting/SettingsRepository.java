@@ -418,6 +418,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's pot in cents (not dated); null when there is none. */
+    public Long pot(String sheetId) {
+        List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",
+                (rs, i) -> (Long) rs.getObject(1, Long.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's pot in cents (null: none). */
+    public void setPot(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET pot_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
     /** Cents as money with two decimals ("" for none). */
     public static String money(Long cents) {
         if (cents == null) return "";

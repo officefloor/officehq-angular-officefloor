@@ -4,6 +4,7 @@ import { GRADES } from '../../core/people';
 import { Session } from '../../core/session';
 import {
   CAP_PATTERN,
+  POT_PATTERN,
   FLOOR_PATTERN,
   GRACE_DAYS_PATTERN,
   LATE_PCT_PATTERN,
@@ -89,6 +90,13 @@ import {
         <span data-testid="setting-grace-days-current">{{ settings.current().graceDays ?? '' }}</span>
         @if (!settings.current().graceDays) {
           <span>(off)</span>
+        }
+      </p>
+      <p>
+        Pot:
+        <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
+        @if (!settings.current().pot) {
+          <span>(none)</span>
         }
       </p>
       <p>
@@ -282,6 +290,15 @@ import {
           [value]="graceDays()"
           (input)="graceDays.set(value($event)); graceDaysTouched.set(true); settingsError.set('')"
           (focus)="graceDaysTouched.set(true)"
+        />
+        <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
+        <input
+          id="setting-pot"
+          inputmode="decimal"
+          data-testid="setting-pot"
+          [value]="pot()"
+          (input)="pot.set(value($event)); potTouched.set(true); settingsError.set('')"
+          (focus)="potTouched.set(true)"
         />
         <label for="setting-cap">Cap (a person's due-total is at most it; blank: none)</label>
         <input
@@ -487,6 +504,9 @@ export class SettingsPanel {
   protected readonly graceDays = signal('');
   /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly graceDaysTouched = signal(false);
+  protected readonly pot = signal('');
+  /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
+  protected readonly potTouched = signal(false);
   protected readonly cap = signal('');
   /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
   protected readonly capTouched = signal(false);
@@ -605,6 +625,8 @@ export class SettingsPanel {
     const saveEntryDate = this.entryDateTouched();
     const graceDays = this.graceDays().trim();
     const saveGraceDays = this.graceDaysTouched();
+    const pot = this.pot().trim();
+    const savePot = this.potTouched();
     const cap = this.cap().trim();
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
@@ -625,6 +647,7 @@ export class SettingsPanel {
         !savePeriodNumberingFrom &&
         !saveEntryDate &&
         !saveGraceDays &&
+        !savePot &&
         !saveCap &&
         !saveProofThreshold &&
         !saveNoteThreshold));
@@ -694,6 +717,10 @@ export class SettingsPanel {
     }
     if (saveGraceDays && !GRACE_DAYS_PATTERN.test(graceDays)) {
       this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (savePot && !POT_PATTERN.test(pot)) {
+      this.settingsError.set('The pot must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
     if (saveCap && !CAP_PATTERN.test(cap)) {
@@ -777,6 +804,11 @@ export class SettingsPanel {
         await this.settings.setGraceDays(sheet.id, user, graceDays);
         this.graceDays.set('');
         this.graceDaysTouched.set(false);
+      }
+      if (savePot) {
+        await this.settings.setPot(sheet.id, user, pot);
+        this.pot.set('');
+        this.potTouched.set(false);
       }
       if (saveCap) {
         await this.settings.setCap(sheet.id, user, cap, froms.cap);

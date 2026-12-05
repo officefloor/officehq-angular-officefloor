@@ -53,6 +53,8 @@ export interface SheetSettings {
    * left out has none, so the sheet's applies (proof-threshold-<grade> is dated).
    */
   gradeProofThreshold?: Record<string, string>;
+  /** The pot with two decimals (not dated): each member of a balanced pool cuts their share of it; "" for none. */
+  pot?: string;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -132,7 +134,11 @@ const EMPTY: SheetSettings = {
   gradeProofThreshold: {},
   delegations: [],
   entryDate: '',
+  pot: '',
 };
+
+/** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
+export const POT_PATTERN = LIMIT_PATTERN;
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const CAP_PATTERN = LIMIT_PATTERN;
@@ -362,6 +368,27 @@ export class Settings {
       ),
     );
   }
+
+  /** Sets the pot ("" none); rejects (and changes nothing) when refused. */
+  async setPot(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/pot`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The pot in cents; null when there is none. */
+  readonly potCents = computed(() => {
+    const pot = this.current().pot;
+    if (!pot) return null;
+    const [whole, frac = ''] = pot.split('.');
+    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  });
 
   /** The cap in cents; null when there is none. */
   readonly capCents = computed(() => {

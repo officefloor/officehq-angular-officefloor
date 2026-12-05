@@ -15,14 +15,15 @@ import java.util.List;
  * in force on the sheet's today (two decimals; "" for none), and the entry date (yyyy-mm-dd; "" when off), and the
  * grace days each grade has in force on the sheet's today, by grade (a grade with none is left out; grace-<grade> is
  * dated too), and the proof threshold each grade has of its own in force on the sheet's today, by grade (two
- * decimals; a grade with none is left out; proof-threshold-<grade> is dated too).
+ * decimals; a grade with none is left out; proof-threshold-<grade> is dated too), and the pot (two decimals, not
+ * dated; "" for none).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<DatedValue>> dated, String proofThreshold,
         java.util.Map<String, String> permissions, String graceDays,
         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot) {
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
     public record DatedValue(String from, String value) {
@@ -39,7 +40,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 repository.graceDays(sheetId) == null ? "" : String.valueOf(repository.graceDays(sheetId)),
                 repository.delegations(sheetId), SettingsRepository.money(repository.noteThreshold(sheetId)),
                 policyDateText(repository.entryDate(sheetId)), gradeGrace(sheetId, repository),
-                gradeProofThreshold(sheetId, repository));
+                gradeProofThreshold(sheetId, repository), SettingsRepository.money(repository.pot(sheetId)));
     }
 
     /**
@@ -70,7 +71,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
-                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold);
+                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "");
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
