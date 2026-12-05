@@ -1,0 +1,28 @@
+# Open a claim's editor: locks it for every other user until saved or cancelled, or the sheet's today changes.
+# Refused (nothing locked) for a viewer, a claim that is not a DRAFT, one in a closed period, or one another user has locked.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: editable
+editable:
+  class: net.officefloor.hq.app.claim.CheckClaimEditable
+  govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckClaimPeriod
+  govern: [ transaction ]
+  next: unlocked
+unlocked:
+  class: net.officefloor.hq.app.claim.CheckClaimUnlocked
+  govern: [ transaction ]
+  next: lock
+lock:
+  class: net.officefloor.hq.app.claim.LockClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

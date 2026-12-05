@@ -1,4 +1,4 @@
-# Edit a DRAFT claim's amount, date and note (any other status is refused, 409). Validate first so an invalid body is a 400, not masked by a 404.
+# Edit a DRAFT claim's amount, date and note (any other status, or a claim another user has locked, is refused, 409); saving releases its lock. Validate first so an invalid body is a 400, not masked by a 404.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate
@@ -15,6 +15,10 @@ load:
   next: editable
 editable:
   class: net.officefloor.hq.app.claim.CheckClaimEditable
+  govern: [ transaction ]
+  next: unlocked
+unlocked:
+  class: net.officefloor.hq.app.claim.CheckClaimUnlocked
   govern: [ transaction ]
   next: period
 period:
@@ -35,6 +39,10 @@ figures:
   next: apply
 apply:
   class: net.officefloor.hq.app.claim.ApplyClaim
+  govern: [ transaction ]
+  next: release
+release:
+  class: net.officefloor.hq.app.claim.ReleaseClaimLock
   govern: [ transaction ]
   next: audit
 audit:

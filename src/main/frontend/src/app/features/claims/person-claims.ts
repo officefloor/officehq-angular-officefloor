@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, deferred, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
@@ -46,7 +46,7 @@ import { Settings } from '../../core/settings';
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
       @if (editing()) {
-        <button type="button" data-testid="claim-form-cancel" (click)="reset()">Cancel</button>
+        <button type="button" data-testid="claim-form-cancel" (click)="cancel()">Cancel</button>
       }
     </form>
     @if (error()) {
@@ -151,7 +151,7 @@ import { Settings } from '../../core/settings';
           <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
             [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
           @if (editing() === c.id) {
-            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
           <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
             @for (line of c.log ?? []; track $index) {
@@ -202,6 +202,22 @@ export class PersonClaims {
   protected readonly splitAmount = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
+  /** Whether the editor this user left open (the claim they hold locked) was looked for since the sheet loaded. */
+  private restored = false;
+
+  constructor() {
+    // A claim this user holds locked had its editor open when the sheet was last shown: open it again.
+    effect(() => {
+      const claims = this.claims();
+      const user = this.session.user() ?? '';
+      untracked(() => {
+        if (this.restored || claims.length === 0) return;
+        this.restored = true;
+        const mine = claims.find((c) => c.status === 'DRAFT' && !!user && c.lockedBy === user);
+        if (mine && this.editing() === null) this.fill(mine);
+      });
+    });
+  }
 
   /**
    * The due fixed when the claim was settled; otherwise the figure bound at its person's last
@@ -386,19 +402,55 @@ export class PersonClaims {
     return (e.target as HTMLInputElement).value;
   }
 
-  /** Opens a DRAFT claim in the form; any other claim cannot be edited, which shows the error on its row. */
-  protected open(c: Claim): void {
+  /**
+   * Opens a DRAFT claim in the form, locking it for every other user; any other claim, one in a closed period, one
+   * another user has locked, or any claim for a viewer cannot be edited, which shows the error on its row.
+   */
+  protected async open(c: Claim): Promise<void> {
+    this.restored = true;
     this.setRowError(c.id, '');
     if (c.status !== 'DRAFT') {
       this.setRowError(c.id, `A ${c.status} claim cannot be edited; only a DRAFT can. To change it, void it and add a new one.`);
       return;
     }
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    let locked: Claim;
+    try {
+      locked = await this.store.lock(sheet.id, user, c.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be edited.');
+      return;
+    }
+    const previous = this.editing();
+    if (previous && previous !== c.id) this.release(previous);
+    this.fill(locked);
+  }
+
+  /** Shows the claim in the form, to be saved. */
+  private fill(c: Claim): void {
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects);
     this.error.set('');
+  }
+
+  /** Closes the editor without saving, releasing the lock on its claim. */
+  protected cancel(): void {
+    const id = this.editing();
+    this.reset();
+    if (id) this.release(id);
+  }
+
+  /** Releases the lock this user holds on a claim (a failure leaves it to lapse when the sheet's today changes). */
+  private release(id: string): void {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.store.unlock(sheet.id, this.session.user() ?? '', id).catch(() => undefined);
   }
 
   protected reset(): void {

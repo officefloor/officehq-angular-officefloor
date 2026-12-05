@@ -35,6 +35,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim it was split from; "" when it was not split from one. */
   splitFrom: string;
+  /** The user whose open editor locks the claim for everyone else; "" when it is not locked. */
+  lockedBy?: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -359,6 +361,34 @@ export class Claims {
       this.http.put<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}`,
         f,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Opens a claim's editor: locks the claim for every other user until it is saved or cancelled, or the sheet's
+   * today changes; rejects (and locks nothing) when refused.
+   */
+  async lock(sheetId: string, user: string, id: string): Promise<Claim> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/lock`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    return claim;
+  }
+
+  /** Cancels a claim's editor: releases the lock the user holds on it. */
+  async unlock(sheetId: string, user: string, id: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/unlock`,
+        null,
         { headers: headers(user) },
       ),
     );

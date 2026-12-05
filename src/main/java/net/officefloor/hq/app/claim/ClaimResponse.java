@@ -9,18 +9,24 @@ import java.util.List;
  * figure bound then ("" when none, "n/a" when it had none), and the number a correction corrects ("" for
  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
- * and how many proofs it has, and the number of the claim it was split from ("" when none).
+ * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
+ * editor locks it ("" when it is not locked).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
-        String splitFrom) {
+        String splitFrom, String lockedBy) {
     public static ClaimResponse from(Claim c) {
         return from(c, List.of());
     }
 
     /** The claim as the screen shows it, with its status log lines, oldest first. */
     public static ClaimResponse from(Claim c, List<String> log) {
+        return from(c, log, null);
+    }
+
+    /** The claim as the screen shows it, with its status log lines and the user holding its lock (null for none). */
+    public static ClaimResponse from(Claim c, List<String> log, String lockedBy) {
         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
                 Claim.money(c.amountCents()),
                 c.date().toString(), c.note(), c.status().name(),
@@ -30,6 +36,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 !c.stated() ? "" : c.statedDueCents() == null ? "n/a" : Claim.money(c.statedDueCents()),
                 c.corrects() == null ? "" : c.corrects(), c.dueBy().toString(), log,
                 c.deferredUntil() == null ? "" : c.deferredUntil().toString(), c.proofs(),
-                c.splitFrom() == null ? "" : c.splitFrom());
+                c.splitFrom() == null ? "" : c.splitFrom(), lockedBy == null ? "" : lockedBy);
     }
 }

@@ -1,0 +1,12 @@
+# Cancel a claim's editor: releases the lock the user holds on it (nothing else changes).
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.claim.UnlockClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]
