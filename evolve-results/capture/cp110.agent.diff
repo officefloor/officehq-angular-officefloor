@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/app/core/consolidated.ts b/src/main/frontend/src/app/core/consolidated.ts
+new file mode 100644
+index 000000000..e7ceea034
+--- /dev/null
++++ b/src/main/frontend/src/app/core/consolidated.ts
+@@ -0,0 +1,102 @@
++import { HttpClient, HttpHeaders } from '@angular/common/http';
++import { EnvironmentInjector, Injectable, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { AsOf } from './as-of';
++import { Claims } from './claims';
++import { Figures } from './figures';
++import { Holidays } from './holidays';
++import { People } from './people';
++import { Periods } from './periods';
++import { Pools } from './pools';
++import { Rates } from './rates';
++import { Session } from './session';
++import { Settings } from './settings';
++import { Templates } from './templates';
++import { VoidReasons } from './void-reasons';
++
++/** One sheet's figures as its own screen shows them: people, due-total and overdue-total (cents). */
++interface SheetFigures {
++  people: number;
++  due: number;
++  overdue: number;
++}
++
++/**
++ * The consolidated figures over the active sheet and all its descendants (its children — the sheets naming it as
++ * their parent — theirs, and so on): the number of people, and each sheet's due-total and overdue-total as that
++ * sheet shows them, added up. The active sheet counts live; its descendants as read when the sheet was loaded.
++ */
++@Injectable({ providedIn: 'root' })
++export class Consolidated {
++  private readonly http = inject(HttpClient);
++  private readonly injector = inject(EnvironmentInjector);
++  private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly figures = inject(Figures);
++  private readonly asOf = inject(AsOf);
++
++  /** The descendants' figures added up. */
++  private readonly descendants = signal<SheetFigures>({ people: 0, due: 0, overdue: 0 });
++  private run = 0;
++
++  readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
++  readonly dueTotal = computed(() => this.figures.dueTotal() + this.descendants().due);
++  readonly overdueTotal = computed(() => this.figures.sheetOverdue().total + this.descendants().overdue);
++
++  constructor() {
++    effect(() => {
++      const sheet = this.session.sheet();
++      const user = this.session.user() ?? '';
++      untracked(() => void this.refresh(sheet?.id ?? null, user));
++    });
++  }
++
++  /** Re-reads the descendants of the sheet and adds up their figures. */
++  private async refresh(sheetId: string | null, user: string): Promise<void> {
++    const run = ++this.run;
++    this.descendants.set({ people: 0, due: 0, overdue: 0 });
++    if (!sheetId) return;
++    try {
++      const ids = await firstValueFrom(
++        this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`, {
++          headers: new HttpHeaders({ 'X-User': user }),
++        }),
++      );
++      const all = await Promise.all(ids.map((id) => this.figuresOf(id, user)));
++      if (run !== this.run) return;
++      this.descendants.set(
++        all.reduce((s, f) => ({ people: s.people + f.people, due: s.due + f.due, overdue: s.overdue + f.overdue }), {
++          people: 0,
++          due: 0,
++          overdue: 0,
++        }),
++      );
++    } catch {
++      // the descendants could not be read: the active sheet's own figures stand
++    }
++  }
++
++  /** A sheet's figures as its own screen shows them, worked out by the same services on a copy of their own. */
++  private async figuresOf(id: string, user: string): Promise<SheetFigures> {
++    const child = createEnvironmentInjector(
++      [AsOf, People, Claims, Rates, Periods, Holidays, VoidReasons, Pools, Templates, Settings, Session, Figures],
++      this.injector,
++    );
++    try {
++      child.get(AsOf).date.set(this.asOf.date());
++      const session = child.get(Session);
++      session.user.set(user);
++      await session.loadSheet(id);
++      const figures = child.get(Figures);
++      return {
++        people: child.get(People).list().length,
++        due: figures.dueTotal(),
++        overdue: figures.sheetOverdue().total,
++      };
++    } catch {
++      return { people: 0, due: 0, overdue: 0 };
++    } finally {
++      child.destroy();
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/header/header-bar.ts b/src/main/frontend/src/app/features/header/header-bar.ts
+index 0b873000d..9c4fa9de9 100644
+--- a/src/main/frontend/src/app/features/header/header-bar.ts
++++ b/src/main/frontend/src/app/features/header/header-bar.ts
+@@ -1,10 +1,12 @@
+ import { Component, inject } from '@angular/core';
+ import { money } from '../../core/claims';
++import { Consolidated } from '../../core/consolidated';
+ import { Figures } from '../../core/figures';
+ import { People } from '../../core/people';
+ 
+ // The header shown at all times: the people on the sheet (retired included), the claims per status
+-// as the summary counts them, and the sheet's due-total and overdue-total as the people panel shows them.
++// as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
++// consolidated figures over the sheet and its descendant sheets.
+ @Component({
+   selector: 'app-header-bar',
+   template: `
+@@ -29,6 +31,20 @@ import { People } from '../../core/people';
+           <dd data-testid="header-overdue-total">{{ money(figures.sheetOverdue().total) }}</dd>
+         </div>
+       </dl>
++      <dl class="counters" aria-label="Consolidated with descendant sheets">
++        <div>
++          <dt>Consolidated people</dt>
++          <dd data-testid="consolidated-people-count">{{ consolidated.peopleCount() }}</dd>
++        </div>
++        <div>
++          <dt>Consolidated due total</dt>
++          <dd data-testid="consolidated-due-total">{{ money(consolidated.dueTotal()) }}</dd>
++        </div>
++        <div>
++          <dt>Consolidated overdue total</dt>
++          <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
++        </div>
++      </dl>
+     </header>
+   `,
+   styles: `
+@@ -40,5 +56,6 @@ import { People } from '../../core/people';
+ export class HeaderBar {
+   protected readonly people = inject(People);
+   protected readonly figures = inject(Figures);
++  protected readonly consolidated = inject(Consolidated);
+   protected readonly money = money;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithDescendants.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithDescendants.java
+new file mode 100644
+index 000000000..af375cf79
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithDescendants.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the ids of the sheet's descendants: its children (the sheets naming it as parent), theirs and so on. */
++public class RespondWithDescendants {
++    public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets,
++            ObjectResponse<List<String>> response) {
++        response.send(sheets.descendants(sheetId.trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index a5b065868..2ede67daa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -63,4 +63,26 @@ public class SheetRepository {
+     public void setParent(String id, String parentId) {
+         jdbc.update("UPDATE sheet SET parent_id = ? WHERE id = ?", parentId, id);
+     }
++
++    /**
++     * The sheet's descendants: the sheets naming it as their parent, then theirs and so on, breadth first, each
++     * once (never the sheet itself).
++     */
++    public java.util.List<String> descendants(String id) {
++        java.util.List<String> out = new java.util.ArrayList<>();
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        seen.add(id);
++        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
++        queue.add(id);
++        while (!queue.isEmpty()) {
++            String at = queue.poll();
++            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id", String.class, at)) {
++                if (seen.add(child)) {
++                    out.add(child);
++                    queue.add(child);
++                }
++            }
++        }
++        return out;
++    }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+new file mode 100644
+index 000000000..1f8285c20
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+@@ -0,0 +1,4 @@
++# The ids of the sheet's descendants: its children (the sheets naming it as parent), theirs and so on.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithDescendants
++  govern: [ readonly-transaction ]

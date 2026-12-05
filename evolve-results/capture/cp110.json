@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "90e7109c11adefa5c82f530830f0b061eb5818ce",
+  "reset_sha": "",
+  "preagent_sha": "e704947403906f7141b2a1be358d984ae4f8138b",
+  "prev_sha": "e704947403906f7141b2a1be358d984ae4f8138b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7946880000000002,
+    "input_tokens": 30,
+    "output_tokens": 8647,
+    "cache_read_tokens": 630180,
+    "cache_creation_tokens": 61949,
+    "num_turns": 16,
+    "duration_ms": 338498,
+    "duration_api_ms": 80470,
+    "model": "claude-opus-5-5",
+    "session_id": "05091c1b-f546-4fbf-9404-9ace587bf14f",
+    "stop_reason": "success",
+    "result_text": "I added the consolidated figures, and `bin/e2e` passes all 4 tests.\n\n**Server:** there's a new endpoint, `GET /api/sheets/{sheetId}/descendants`. It returns the sheet's children (sheets naming it as their parent), then their children, and so on. It never lists the same sheet twice, so a loop of sheets can't make it run forever. The query is in `SheetRepository.descendants`, the endpoint class is `RespondWithDescendants.java` and the route is `descendants.GET.yml`. No database change was needed because the parent column already existed.\n\n**Front end:** a new `core/consolidated.ts` works out the totals. For each descendant it loads that sheet into a fresh, temporary copy of the existing sheet services. That way each child's due-total and overdue-total are worked out by the same code the screen already uses, with that sheet's own date, rates, cap, holds and so on. It then adds them to the current sheet's figures. The header now shows `consolidated-people-count`, `consolidated-due-total` and `consolidated-overdue-total`. A sheet with no children shows its own figures.\n\nBehaviours you might trip over:\n- **Updates:** the current sheet's part of the totals updates as you work. The descendants' part is re-read only when the sheet is loaded or its date changes, so edits made on a child sheet appear after reloading.\n- **Unreadable children:** if a descendant can't be read, it adds nothing to the totals and no error is shown.\n- **As-of date:** when an as-of date is set, it applies to the descendants as well.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7946880000000002,
+        "num_turns": 16,
+        "duration_ms": 338498,
+        "duration_api_ms": 80470,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
