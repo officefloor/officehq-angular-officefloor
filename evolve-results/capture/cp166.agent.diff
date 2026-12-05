@@ -1,0 +1,788 @@
+diff --git a/src/main/frontend/src/app/core/crews.ts b/src/main/frontend/src/app/core/crews.ts
+new file mode 100644
+index 000000000..0ce209491
+--- /dev/null
++++ b/src/main/frontend/src/app/core/crews.ts
+@@ -0,0 +1,61 @@
++import { HttpClient, HttpHeaders } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** A person in a crew: their id and name. */
++export interface CrewPerson {
++  personId: string;
++  name: string;
++}
++
++/** A crew: its name, its lead, and its members in the order added. */
++export interface Crew {
++  name: string;
++  lead: CrewPerson;
++  members: CrewPerson[];
++}
++
++/** The sheet's crews, in the order added. */
++@Injectable({ providedIn: 'root' })
++export class Crews {
++  private readonly http = inject(HttpClient);
++
++  readonly list = signal<Crew[]>([]);
++
++  /** Reads a sheet's crews from the store (without showing them). */
++  fetch(sheetId: string, user: string): Promise<Crew[]> {
++    return firstValueFrom(
++      this.http.get<Crew[]>(`/api/sheets/${encodeURIComponent(sheetId)}/crews`, { headers: headers(user) }),
++    );
++  }
++
++  /** Adds a crew with its lead (a person's id); rejects (and changes nothing) when refused. */
++  async add(sheetId: string, user: string, name: string, leadId: string): Promise<void> {
++    this.list.set(
++      await firstValueFrom(
++        this.http.post<Crew[]>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/crews`,
++          { name, leadId },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
++  /** Adds a person (by id) to a crew; rejects (and changes nothing) when refused. */
++  async addMember(sheetId: string, user: string, crew: string, personId: string): Promise<void> {
++    this.list.set(
++      await firstValueFrom(
++        this.http.post<Crew[]>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/crew-members`,
++          { crew, personId },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++}
++
++function headers(user: string): HttpHeaders {
++  return new HttpHeaders({ 'X-User': user });
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 63e708b11..63365d658 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -7,6 +7,7 @@ import { People } from './people';
+ import { Holidays } from './holidays';
+ import { VoidReasons } from './void-reasons';
+ import { Pools } from './pools';
++import { Crews } from './crews';
+ import { Templates } from './templates';
+ import { Plans } from './plans';
+ import { Periods } from './periods';
+@@ -34,6 +35,7 @@ export class Session {
+   private readonly holidays = inject(Holidays);
+   private readonly voidReasons = inject(VoidReasons);
+   private readonly pools = inject(Pools);
++  private readonly crews = inject(Crews);
+   private readonly templates = inject(Templates);
+   private readonly plans = inject(Plans);
+   private readonly settings = inject(Settings);
+@@ -75,6 +77,7 @@ export class Session {
+     this.holidays.list.set([]);
+     this.voidReasons.list.set([]);
+     this.pools.list.set([]);
++    this.crews.list.set([]);
+     this.templates.list.set([]);
+     this.plans.list.set([]);
+     this.settings.reset();
+@@ -90,7 +93,7 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
+     );
+-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans] = await Promise.all([
++    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews] = await Promise.all([
+       this.people.fetch(sheet.id, this.user() ?? ''),
+       this.claims.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetch(sheet.id, this.user() ?? ''),
+@@ -103,6 +106,7 @@ export class Session {
+       this.pools.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
+       this.plans.fetch(sheet.id, this.user() ?? ''),
++      this.crews.fetch(sheet.id, this.user() ?? ''),
+       this.locale.load(this.user() ?? ''),
+       this.columns.load(this.user() ?? ''),
+     ]);
+@@ -122,6 +126,7 @@ export class Session {
+     this.templates.list.set(templates);
+     this.plans.list.set(plans);
+     this.pools.list.set(pools);
++    this.crews.list.set(crews);
+     this.settings.current.set(settings);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/crews/crews-panel.ts b/src/main/frontend/src/app/features/crews/crews-panel.ts
+new file mode 100644
+index 000000000..47178b795
+--- /dev/null
++++ b/src/main/frontend/src/app/features/crews/crews-panel.ts
+@@ -0,0 +1,175 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, computed, inject, signal } from '@angular/core';
++import { money } from '../../core/claims';
++import { Crew, Crews } from '../../core/crews';
++import { Figures } from '../../core/figures';
++import { People } from '../../core/people';
++import { Session } from '../../core/session';
++
++// The sheet's crews: a form that adds one with its lead, and each crew's lead, members and due-total — the lead's
++// and the members' due-totals added up, skipping the ones that are n/a.
++@Component({
++  selector: 'app-crews-panel',
++  template: `
++    <section aria-labelledby="crews-heading">
++      <h2 id="crews-heading">Crews</h2>
++      <form (submit)="submit($event)">
++        <label for="crew-form-name">Crew name</label>
++        <input
++          id="crew-form-name"
++          data-testid="crew-form-name"
++          [value]="name()"
++          (input)="name.set(value($event)); error.set('')"
++        />
++        <label for="crew-form-lead">Lead</label>
++        <select
++          id="crew-form-lead"
++          data-testid="crew-form-lead"
++          (change)="lead.set(value($event)); error.set('')"
++        >
++          <option value="" [selected]="!lead()">Choose a lead</option>
++          @for (o of people.list(); track o.id) {
++            <option [value]="o.id" [selected]="lead() === o.id">{{ o.name }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="crew-form-submit">Add crew</button>
++        @if (error()) {
++          <p role="alert" data-testid="crew-form-error">{{ error() }}</p>
++        }
++      </form>
++      <ul>
++        @for (r of rows(); track r.crew.name) {
++          <li [attr.data-testid]="'crew-row-' + r.crew.name">
++            <strong>{{ r.crew.name }}</strong>
++            — lead <span data-testid="crew-lead">{{ r.crew.lead.name }}</span>
++            — due-total <span data-testid="crew-due-total">{{ r.due }}</span>
++            <ul aria-label="Members">
++              @for (m of r.crew.members; track m.personId) {
++                <li data-testid="crew-member-line">{{ m.name }}</li>
++              }
++            </ul>
++            <label [for]="'crew-member-select-' + $index">Member</label>
++            <select
++              [id]="'crew-member-select-' + $index"
++              data-testid="crew-member-select"
++              (change)="setChoice(r.crew.name, value($event))"
++            >
++              <option value="" [selected]="!choices()[r.crew.name]">Choose a person</option>
++              @for (o of people.list(); track o.id) {
++                <option [value]="o.id" [selected]="choices()[r.crew.name] === o.id">{{ o.name }}</option>
++              }
++            </select>
++            <button type="button" data-testid="crew-member-add" (click)="addMember(r.crew)">Add member</button>
++            @if (rowErrors()[r.crew.name]; as err) {
++              <p role="alert" data-testid="crew-error">{{ err }}</p>
++            }
++          </li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class CrewsPanel {
++  protected readonly crews = inject(Crews);
++  protected readonly people = inject(People);
++  private readonly figures = inject(Figures);
++  private readonly session = inject(Session);
++  protected readonly name = signal('');
++  protected readonly lead = signal('');
++  protected readonly error = signal('');
++  protected readonly rowErrors = signal<Record<string, string>>({});
++  protected readonly choices = signal<Record<string, string>>({});
++  private readonly busy = signal(false);
++
++  /** Each crew with its due-total: the lead's and the members' due-totals added up, n/a skipped. */
++  protected readonly rows = computed(() => {
++    const byId = new Map(this.people.list().map((p) => [p.id, p]));
++    return this.crews.list().map((crew) => {
++      let sum = 0;
++      for (const who of [crew.lead, ...crew.members]) {
++        const p = byId.get(who.personId);
++        const d = p ? this.figures.personDue(p) : null;
++        if (d !== null) sum += d;
++      }
++      return { crew, due: money(sum) };
++    });
++  });
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected setChoice(crew: string, personId: string): void {
++    this.choices.update((c) => ({ ...c, [crew]: personId }));
++    this.setRowError(crew, '');
++  }
++
++  private setRowError(crew: string, msg: string): void {
++    this.rowErrors.update((e) => ({ ...e, [crew]: msg }));
++  }
++
++  private reason(err: unknown): string {
++    return err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const name = this.name().trim();
++    if (!name) {
++      this.error.set('A crew name cannot be blank.');
++      return;
++    }
++    if (!this.lead()) {
++      this.error.set('Choose a lead for the crew.');
++      return;
++    }
++    if (this.crews.list().some((c) => c.name === name)) {
++      this.error.set(`"${name}" is already a crew on the sheet.`);
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.crews.add(sheet.id, this.session.user() ?? '', name, this.lead());
++      this.name.set('');
++      this.lead.set('');
++    } catch (err) {
++      this.error.set(this.reason(err) || 'The crew could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
++  protected async addMember(crew: Crew): Promise<void> {
++    if (this.busy()) return;
++    this.setRowError(crew.name, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const person = this.choices()[crew.name] ?? '';
++    if (!person) {
++      this.setRowError(crew.name, 'Choose a person.');
++      return;
++    }
++    if (crew.lead.personId === person) {
++      this.setRowError(crew.name, `${crew.lead.name} is the lead of the crew "${crew.name}".`);
++      return;
++    }
++    const already = crew.members.find((m) => m.personId === person);
++    if (already) {
++      this.setRowError(crew.name, `${already.name} is already in the crew "${crew.name}".`);
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.crews.addMember(sheet.id, this.session.user() ?? '', crew.name, person);
++      this.choices.update((c) => ({ ...c, [crew.name]: '' }));
++    } catch (err) {
++      this.setRowError(crew.name, this.reason(err) || 'The member could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 68757b425..d6fc4217a 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -9,6 +9,7 @@ import { PeoplePanel } from '../people/people-panel';
+ import { HolidaysPanel } from '../holidays/holidays-panel';
+ import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
+ import { PoolsPanel } from '../pools/pools-panel';
++import { CrewsPanel } from '../crews/crews-panel';
+ import { TemplatesPanel } from '../templates/templates-panel';
+ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+@@ -20,7 +21,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, ClassicSummaryPanel, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
++  imports: [AuditViewer, ClassicSummaryPanel, CrewsPanel, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -117,6 +118,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+         <app-people-panel />
+         <app-tree-search-box />
+         <app-pools-panel />
++        <app-crews-panel />
+         <app-audit-viewer />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewMemberRequest.java b/src/main/java/net/officefloor/hq/app/crew/CrewMemberRequest.java
+new file mode 100644
+index 000000000..eb7d7f35c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewMemberRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.crew;
++
++/** A member to add to a crew (by name): a person on the sheet (by id). */
++public record CrewMemberRequest(String crew, String personId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+new file mode 100644
+index 000000000..d29144c49
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+@@ -0,0 +1,88 @@
++package net.officefloor.hq.app.crew;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each sheet's crews, their leads and their members, in the order they were added. */
++@Repository
++public class CrewRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public CrewRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's crews with their leads and members, in the order added (none for a sheet never used). */
++    public List<CrewResponse> list(String sheetId) {
++        record Head(String name, CrewResponse.Member lead) {}
++        Map<Long, Head> heads = new LinkedHashMap<>();
++        Map<Long, List<CrewResponse.Member>> members = new LinkedHashMap<>();
++        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c JOIN person p ON p.id = c.lead_id"
++                + " WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
++                    long id = rs.getLong("id");
++                    heads.put(id, new Head(rs.getString("name"),
++                            new CrewResponse.Member(String.valueOf(rs.getLong("lead_id")), rs.getString("lead_name"))));
++                    members.put(id, new ArrayList<>());
++                }, sheetId);
++        jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"
++                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
++                    List<CrewResponse.Member> list = members.get(rs.getLong("crew_id"));
++                    if (list != null) {
++                        list.add(new CrewResponse.Member(String.valueOf(rs.getLong("person_id")), rs.getString("name")));
++                    }
++                }, sheetId);
++        List<CrewResponse> out = new ArrayList<>();
++        heads.forEach((id, h) -> out.add(new CrewResponse(h.name(), h.lead(), members.get(id))));
++        return out;
++    }
++
++    /** Adds the crew and answers its lead's name; refuses a name the sheet already has, or a lead not on the sheet. */
++    public String add(String sheetId, ValidCrew crew) throws InvalidCrewException {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?",
++                Integer.class, sheetId, crew.name());
++        if (found != null && found > 0) {
++            throw new InvalidCrewException("\"" + crew.name() + "\" is already a crew on the sheet.");
++        }
++        String lead = personName(sheetId, crew.leadId());
++        if (lead == null) throw new InvalidCrewException("Choose a lead on the sheet.");
++        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", sheetId, crew.name(), crew.leadId());
++        return lead;
++    }
++
++    /**
++     * Adds the member and answers their name; refuses an unknown crew or person, the crew's lead, and a person
++     * already in the crew.
++     */
++    public String addMember(String sheetId, ValidCrewMember member) throws InvalidCrewException {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        List<Map<String, Object>> crew = jdbc.queryForList("SELECT id, lead_id FROM crew WHERE sheet_id = ? AND name = ?",
++                sheetId, member.crew());
++        if (crew.isEmpty()) throw new InvalidCrewException("There is no crew \"" + member.crew() + "\" on the sheet.");
++        long crewId = ((Number) crew.get(0).get("id")).longValue();
++        long leadId = ((Number) crew.get(0).get("lead_id")).longValue();
++        String name = personName(sheetId, member.personId());
++        if (name == null) throw new InvalidCrewException("Choose a person on the sheet.");
++        if (member.personId() == leadId) {
++            throw new InvalidCrewException(name + " is the lead of the crew \"" + member.crew() + "\".");
++        }
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM crew_member WHERE crew_id = ? AND person_id = ?",
++                Integer.class, crewId, member.personId());
++        if (found != null && found > 0) {
++            throw new InvalidCrewException(name + " is already in the crew \"" + member.crew() + "\".");
++        }
++        jdbc.update("INSERT INTO crew_member (crew_id, person_id) VALUES (?, ?)", crewId, member.personId());
++        return name;
++    }
++
++    private String personName(String sheetId, long personId) {
++        List<String> names = jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,
++                sheetId, personId);
++        return names.isEmpty() ? null : names.get(0);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewRequest.java b/src/main/java/net/officefloor/hq/app/crew/CrewRequest.java
+new file mode 100644
+index 000000000..a51eaeb27
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.crew;
++
++/** A crew to add to the sheet: its name and its lead (a person's id). */
++public record CrewRequest(String name, String leadId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewResponse.java b/src/main/java/net/officefloor/hq/app/crew/CrewResponse.java
+new file mode 100644
+index 000000000..d59014615
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewResponse.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.crew;
++
++import java.util.List;
++
++/** A crew: its name, its lead, and its members in the order they were added. */
++public record CrewResponse(String name, Member lead, List<Member> members) implements java.io.Serializable {
++
++    /** A person in the crew: their id and name. */
++    public record Member(String personId, String name) implements java.io.Serializable {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/HandleInvalidCrew.java b/src/main/java/net/officefloor/hq/app/crew/HandleInvalidCrew.java
+new file mode 100644
+index 000000000..935ae737c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/HandleInvalidCrew.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.crew;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A refused crew or crew member is a 400. */
++public class HandleInvalidCrew {
++    public void handle(@Parameter InvalidCrewException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/InvalidCrewException.java b/src/main/java/net/officefloor/hq/app/crew/InvalidCrewException.java
+new file mode 100644
+index 000000000..270eab3ee
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/InvalidCrewException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.crew;
++
++/** A crew, or a crew member, that is refused: nothing is written. */
++public class InvalidCrewException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public InvalidCrewException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/RespondWithCrews.java b/src/main/java/net/officefloor/hq/app/crew/RespondWithCrews.java
+new file mode 100644
+index 000000000..12a4ffe9a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/RespondWithCrews.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.crew;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the sheet's crews, their leads and members, in the order added (none for a sheet never used). */
++public class RespondWithCrews {
++    public void respond(@PathVariable("sheetId") String sheetId, CrewRepository repository,
++            ObjectResponse<List<CrewResponse>> response) {
++        response.send(repository.list(sheetId.trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/SaveCrew.java b/src/main/java/net/officefloor/hq/app/crew/SaveCrew.java
+new file mode 100644
+index 000000000..cf00774db
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/SaveCrew.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.crew;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Adds the crew and audits it (CREW_ADDED); refuses (writing nothing) a name the sheet already has. */
++public class SaveCrew {
++    public void save(@Val ValidCrew crew, @Val Sheet sheet, CrewRepository repository, HttpServletRequest request,
++            Audit audit) throws InvalidCrewException {
++        String lead = repository.add(sheet.id(), crew);
++        audit.record(AuditLine.of("CREW_ADDED", sheet.id(), AuditLine.user(request), "name=" + crew.name(),
++                "lead=" + lead));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/SaveCrewMember.java b/src/main/java/net/officefloor/hq/app/crew/SaveCrewMember.java
+new file mode 100644
+index 000000000..ba563c292
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/SaveCrewMember.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.crew;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Adds the member to the crew and audits it (CREW_MEMBER_ADDED); refuses (writing nothing) the lead or a member. */
++public class SaveCrewMember {
++    public void save(@Val ValidCrewMember member, @Val Sheet sheet, CrewRepository repository,
++            HttpServletRequest request, Audit audit) throws InvalidCrewException {
++        String name = repository.addMember(sheet.id(), member);
++        audit.record(AuditLine.of("CREW_MEMBER_ADDED", sheet.id(), AuditLine.user(request), "crew=" + member.crew(),
++                "name=" + name));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidCrew.java b/src/main/java/net/officefloor/hq/app/crew/ValidCrew.java
+new file mode 100644
+index 000000000..7db61292a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidCrew.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.crew;
++
++/** A crew that has been read and checked: the name trimmed and not blank, and the lead's person id. */
++public record ValidCrew(String name, long leadId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidCrewMember.java b/src/main/java/net/officefloor/hq/app/crew/ValidCrewMember.java
+new file mode 100644
+index 000000000..62edca628
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidCrewMember.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.crew;
++
++/** A crew member that has been read and checked: the crew's name and the person's id. */
++public record ValidCrewMember(String crew, long personId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java b/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java
+new file mode 100644
+index 000000000..147772577
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.crew;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the crew: its name, trimmed (refused when blank), and its lead (refused when none is chosen). */
++public class ValidateCrew {
++    public void validate(@RequestBody(required = false) CrewRequest request, Out<ValidCrew> body)
++            throws InvalidCrewException {
++        String t = request == null || request.name() == null ? "" : request.name().trim();
++        if (t.isEmpty()) throw new InvalidCrewException("A crew name cannot be blank.");
++        if (t.length() > 200) throw new InvalidCrewException("A crew name is at most 200 characters.");
++        long lead;
++        try {
++            lead = Long.parseLong(request.leadId() == null ? "" : request.leadId().trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidCrewException("Choose a lead for the crew.");
++        }
++        body.set(new ValidCrew(t, lead));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java b/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java
+new file mode 100644
+index 000000000..d21eb94df
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.crew;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads a crew member; refuses a missing crew or person. */
++public class ValidateCrewMember {
++    public void validate(@RequestBody(required = false) CrewMemberRequest request, Out<ValidCrewMember> body)
++            throws InvalidCrewException {
++        String crew = request == null || request.crew() == null ? "" : request.crew().trim();
++        if (crew.isEmpty()) throw new InvalidCrewException("Choose a crew.");
++        long person;
++        try {
++            person = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidCrewException("Choose a person.");
++        }
++        body.set(new ValidCrewMember(crew, person));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 893e5d600..98502bfa2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -384,6 +384,12 @@ public class PersonRepository {
+                 jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", t, m.get("id"));
+             }
+         }
++        // crews: the other takes over their lead and memberships (never a member of a crew they lead, nor twice)
++        jdbc.update("UPDATE crew SET lead_id = ? WHERE lead_id = ?", t, f);
++        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND (crew_id IN (SELECT id FROM crew WHERE lead_id = ?)"
++                + " OR crew_id IN (SELECT crew_id FROM crew_member WHERE person_id = ?))", f, t, t);
++        jdbc.update("UPDATE crew_member SET person_id = ? WHERE person_id = ?", t, f);
++        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND crew_id IN (SELECT id FROM crew WHERE lead_id = ?)", t, t);
+         for (java.util.Map<String, Object> m : jdbc.queryForList(
+                 "SELECT period_id, total_cents, carried_cents FROM period_person_total WHERE person_id = ?", f)) {
+             Object period = m.get("period_id");
+@@ -432,13 +438,15 @@ public class PersonRepository {
+ 
+     /**
+      * Moves the person to another sheet (their claims moved separately): their grades, terms, contact, aliases and plans
+-     * go with them; their patron links (both ways), pool memberships, closed-period figures, holds and watches are
++     * go with them; their patron links (both ways), pool memberships, crew memberships (and the crews they lead), closed-period figures, holds and watches are
+      * dropped, while their statements go with them; they keep the sheet they came from.
+      */
+     public void transfer(Person person, String toSheetId) {
+         long id = person.id();
+         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
+         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
++        jdbc.update("DELETE FROM crew_member WHERE person_id = ?", id);
++        jdbc.update("DELETE FROM crew WHERE lead_id = ?", id);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 4a53edc6a..e7d481ac4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -131,6 +131,23 @@ public class SheetCloneRepository {
+                     m.memberPool() == null ? null : pools.get(m.memberPool()), m.id());
+         }
+ 
++        // crews, their leads and members
++        Map<Long, Long> crews = new HashMap<>();
++        for (Long id : ids("SELECT id FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
++            Long lead = jdbc.queryForObject("SELECT lead_id FROM crew WHERE id = ?", Long.class, id);
++            if (lead == null || people.get(lead) == null) continue;
++            crews.put(id, insertCopy("INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, ? FROM crew WHERE id = ?",
++                    to, people.get(lead), id));
++        }
++        jdbc.query("SELECT m.crew_id, m.person_id FROM crew_member m JOIN crew c ON c.id = m.crew_id"
++                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
++                    Long crew = crews.get(rs.getLong(1));
++                    Long person = people.get(rs.getLong(2));
++                    if (crew != null && person != null) {
++                        jdbc.update("INSERT INTO crew_member (crew_id, person_id) VALUES (?, ?)", crew, person);
++                    }
++                }, from);
++
+         // periods, all open
+         for (Long id : ids("SELECT id FROM period WHERE sheet_id = ? ORDER BY id", from)) {
+             jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap)"
+diff --git a/src/main/resources/db/migration/V88__crew.sql b/src/main/resources/db/migration/V88__crew.sql
+new file mode 100644
+index 000000000..d4ae5a55c
+--- /dev/null
++++ b/src/main/resources/db/migration/V88__crew.sql
+@@ -0,0 +1,16 @@
++-- The sheet's crews: each name at most once per sheet, listed in the order added, with a lead chosen from the
++-- sheet's people. A crew's members are other people on the sheet, each at most once per crew (never its lead).
++-- A crew goes with its lead, and a membership with its person, when that person leaves the store.
++CREATE TABLE crew (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name     VARCHAR(200) NOT NULL,
++    lead_id  BIGINT       NOT NULL REFERENCES person (id) ON DELETE CASCADE,
++    UNIQUE (sheet_id, name)
++);
++CREATE TABLE crew_member (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    crew_id   BIGINT NOT NULL REFERENCES crew (id) ON DELETE CASCADE,
++    person_id BIGINT NOT NULL REFERENCES person (id) ON DELETE CASCADE,
++    UNIQUE (crew_id, person_id)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.crew.InvalidCrewException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.crew.InvalidCrewException.yml
+new file mode 100644
+index 000000000..9ea5ae31e
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.crew.InvalidCrewException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.crew.HandleInvalidCrew
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crew-members.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crew-members.POST.yml
+new file mode 100644
+index 000000000..bc32a8aa0
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crew-members.POST.yml
+@@ -0,0 +1,18 @@
++# Add a crew member, then answer the sheet's crews. A refused one is a 400 and writes nothing.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.crew.ValidateCrewMember
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.crew.SaveCrewMember
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.crew.RespondWithCrews
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.GET.yml
+new file mode 100644
+index 000000000..17ac7c18f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.GET.yml
+@@ -0,0 +1,4 @@
++# The sheet's crews with their leads and members, in the order added (none for a sheet never used).
++respond:
++  class: net.officefloor.hq.app.crew.RespondWithCrews
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.POST.yml
+new file mode 100644
+index 000000000..fdbdc7cb5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/crews.POST.yml
+@@ -0,0 +1,18 @@
++# Add a crew, then answer the sheet's crews. A refused one is a 400 and writes nothing.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.crew.ValidateCrew
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.crew.SaveCrew
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.crew.RespondWithCrews
++  govern: [ transaction ]
