@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 698484485..1eb8b2ca4 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -49,6 +49,8 @@ export interface Claim {
+   voidReason?: string;
+   /** Its comments, in the order written: `<user> on <date>: <text>`. */
+   comments?: string[];
++  /** The number of the bulk settle (batch) that settled it; "" when none (e.g. settled one at a time). */
++  batch?: string;
+ }
+ 
+ /** A claim's tags as a list, sorted. */
+@@ -223,6 +225,12 @@ export class Claims {
+ 
+   readonly list = signal<Claim[]>([]);
+ 
++  /** The number of the sheet's last bulk-settle batch; "" when there has been none. */
++  readonly lastBatch = computed(() => {
++    const last = Math.max(0, ...this.list().map((c) => Number(c.batch || 0)));
++    return last > 0 ? String(last) : '';
++  });
++
+   /** The active sheet's today (yyyy-mm-dd; "" with no sheet): it decides which claims are deferred. */
+   readonly today = signal('');
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 1b5a054f2..5e8b35402 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -202,6 +202,7 @@ import { VoidReasons } from '../../core/void-reasons';
+               <li data-testid="claim-log-line">{{ line }}</li>
+             }
+           </ol>
++          <span>Batch <strong data-testid="claim-batch">{{ c.batch ?? '' }}</strong></span>
+           <ol data-testid="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+             @for (line of c.comments ?? []; track $index) {
+               <li data-testid="claim-comments-line">{{ line }}</li>
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 0fb6d94eb..e92ba2d21 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -136,6 +136,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+         >
+           Settle selected claims
+         </button>
++        <span>Last batch <strong data-testid="bulk-settle-batch">{{ claims.lastBatch() }}</strong></span>
+         @if (bulkSettleResult(); as r) {
+           <span role="status">
+             settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 3a05e2b59..7af3b7932 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -308,4 +308,26 @@ public class ClaimRepository {
+                 String.class, sheetId, id);
+         return found.isEmpty() ? null : found.get(0);
+     }
++
++    /** The number the sheet's next bulk-settle batch takes: one more than the last, 1 when there has been none. */
++    public int nextSettleBatch(String sheetId) {
++        Integer last = jdbc.queryForObject("SELECT MAX(settle_batch) FROM claim WHERE sheet_id = ?", Integer.class,
++                sheetId);
++        return last == null ? 1 : last + 1;
++    }
++
++    /** Records the bulk-settle batch that settled the claim. */
++    public void setSettleBatch(String sheetId, long id, int batch) {
++        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, id);
++    }
++
++    /** The bulk-settle batch of each claim on the sheet that has one, by claim id. */
++    public Map<Long, Integer> settleBatches(String sheetId) {
++        Map<Long, Integer> batches = new HashMap<>();
++        jdbc.query("SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL",
++                rs -> {
++                    batches.put(rs.getLong(1), rs.getInt(2));
++                }, sheetId);
++        return batches;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index cf085860f..284b0a658 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -10,13 +10,13 @@ import java.util.List;
+  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
+  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
+  * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
+- * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written).
++ * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none).
+  */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
+         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
+         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
+-        String voidReason, List<String> comments) {
++        String voidReason, List<String> comments, String batch) {
+     public static ClaimResponse from(Claim c) {
+         return from(c, List.of());
+     }
+@@ -39,6 +39,12 @@ public record ClaimResponse(String id, String personId, String amount, String da
+     /** The claim as the screen shows it, with its status log, lock holder, void reason and comment lines. */
+     public static ClaimResponse from(Claim c, List<String> log, String lockedBy, String voidReason,
+             List<String> comments) {
++        return from(c, log, lockedBy, voidReason, comments, null);
++    }
++
++    /** As above, with the number of the bulk-settle batch that settled it (null for none). */
++    public static ClaimResponse from(Claim c, List<String> log, String lockedBy, String voidReason,
++            List<String> comments, Integer batch) {
+         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
+                 Claim.money(c.amountCents()),
+                 c.date().toString(), c.note(), c.status().name(),
+@@ -51,6 +57,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.splitFrom() == null ? "" : c.splitFrom(), lockedBy == null ? "" : lockedBy,
+                 c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString(),
+                 c.ref() == null ? "" : c.ref(), c.tags() == null ? "" : c.tags(),
+-                voidReason == null ? "" : voidReason, comments);
++                voidReason == null ? "" : voidReason, comments,
++                batch == null ? "" : String.valueOf(batch));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+index dc5a43b9e..65aed5e68 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaims.java
+@@ -33,9 +33,10 @@ public class RespondWithClaims {
+         Map<Long, String> locked = locks.bySheet(sheet);
+         Map<Long, String> reasons = repository.voidReasons(sheet);
+         Map<Long, List<String>> said = comments.linesBySheet(sheet, null);
++        Map<Long, Integer> batches = repository.settleBatches(sheet);
+         response.send(repository.list(sheet).stream()
+                 .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
+-                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of())))
++                        reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())))
+                 .toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+index 91248b283..94dbbf6ac 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+  * Settles each selected claim in list order (people in the order they were added, newest claim first within a
+  * person), exactly as settling it alone would — fixing its due (or moving it to PENDING above a clerk's limit)
+  * and auditing CLAIM_SETTLED / CLAIM_PENDING then what it moved (ROLLUP, TOTALS). A claim that goes to PENDING
+- * counts as settled. A selected claim that cannot be settled (not on the sheet, dated in a closed period, or a
++ * counts as settled. A bulk settle that settles at least one claim is a batch, numbered 1, 2, ... on the sheet in
++ * the order the batches happen; each claim it settles records that number. A selected claim that cannot be settled (not on the sheet, dated in a closed period, or a
+  * status / user that does not allow it) is left as it is and counted as refused.
+  */
+ public class SettleSelectedClaims {
+@@ -47,6 +48,7 @@ public class SettleSelectedClaims {
+         List<Claim> all = claims.list(sheet);
+         int settled = 0;
+         int found = 0;
++        Integer batch = null;
+         for (Person p : people.list(sheet)) {
+             for (Claim listed : all) {
+                 if (listed.personId() != p.id() || !selected.contains(listed.id())) continue;
+@@ -69,6 +71,8 @@ public class SettleSelectedClaims {
+                         WatcherNotices.notify(audit, watches, people, now, user);
+                     }
+                     rollup.record(sheet, user, before);
++                    if (batch == null) batch = claims.nextSettleBatch(sheet);
++                    claims.setSettleBatch(sheet, now.id(), batch);
+                     settled++;
+                 } catch (ClaimInClosedPeriodException | InvalidClaimStatusException e) {
+                     refused++;
+diff --git a/src/main/resources/db/migration/V59__claim_settle_batch.sql b/src/main/resources/db/migration/V59__claim_settle_batch.sql
+new file mode 100644
+index 000000000..538a66bd5
+--- /dev/null
++++ b/src/main/resources/db/migration/V59__claim_settle_batch.sql
+@@ -0,0 +1,3 @@
++-- The number of the bulk settle (batch) that last settled the claim (or moved it to PENDING), numbered 1, 2, ...
++-- per sheet in the order the batches happen; NULL when no bulk settle ever settled it.
++ALTER TABLE claim ADD COLUMN settle_batch INT;
