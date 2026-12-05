@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { People } from '../../core/people';
 import { Pool, PoolMember, Pools } from '../../core/pools';
+import { PoolHistory } from '../../core/pool-history';
 import { PoolCuts, bigMoney, memberKey, shareCents as cents } from '../../core/pool-cuts';
 import { Session } from '../../core/session';
 
@@ -52,6 +53,10 @@ function percent(c: number): string {
                     <span data-testid="pool-member-dates">({{ m.from || 'open' }} to {{ m.to || 'open' }})</span>
                   }
                   cut <span data-testid="pool-cut">{{ p.cuts[key(m)] ?? '' }}</span>
+                  @for (h of poolHistory.ended(); track h.period) {
+                    — {{ h.period }} cut
+                    <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(p.pool.name)?.[key(m)] ?? '' }}</span>
+                  }
                 </li>
               }
             </ul>
@@ -108,6 +113,7 @@ export class PoolsPanel {
   protected readonly people = inject(People);
   private readonly session = inject(Session);
   private readonly poolCuts = inject(PoolCuts);
+  protected readonly poolHistory = inject(PoolHistory);
   protected readonly name = signal('');
   protected readonly error = signal('');
   protected readonly rowErrors = signal<Record<string, string>>({});

@@ -80,6 +80,41 @@ function cuts(pool: Pool, pot: bigint, retired: Set<string>, held: Set<string>):
   return out;
 }
 
+/**
+ * Each pool's member cuts in cents, by member key, on a day (none when the pool is unbalanced or there is no pot),
+ * with only the members whose dates include the day. A pool that is a member of another has no pot of its own: its
+ * pot is its cut in the pool above.
+ */
+export function cutsByPool(
+  all: Pool[],
+  today: string,
+  sheetPot: number | null,
+  retired: Set<string>,
+  held: Set<string>,
+): Map<string, Record<string, bigint>> {
+  const list = all.map((pool) => current(pool, today));
+  const totals = new Map(list.map((pool) => [pool.name, pool.members.reduce((s, m) => s + (shareCents(m.share) ?? 0), 0)]));
+  const byName = new Map(list.map((p) => [p.name, p]));
+  const cutsOf = new Map<string, Record<string, bigint>>();
+  const walk = (pool: Pool, pot: bigint | null, seen: Set<string>): void => {
+    if (seen.has(pool.name)) return;
+    seen.add(pool.name);
+    const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired, held) : {};
+    cutsOf.set(pool.name, c);
+    for (const m of pool.members) {
+      const sub = m.memberPool !== null ? byName.get(m.memberPool) : undefined;
+      if (sub) walk(sub, c[memberKey(m)] ?? null, seen);
+    }
+  };
+  // a pool that is a member of another (whether or not in force today) never takes the sheet's pot
+  const inner = new Set(all.flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
+  const seen = new Set<string>();
+  for (const pool of list) {
+    if (!inner.has(pool.name)) walk(pool, sheetPot === null ? null : BigInt(sheetPot), seen);
+  }
+  return cutsOf;
+}
+
 /** The sheet's pools' total shares and each member's cut of the pot, and each person's and the sheet's cut total. */
 @Injectable({ providedIn: 'root' })
 export class PoolCuts {
@@ -122,32 +157,9 @@ export class PoolCuts {
    * Each pool's member cuts in cents, by member key (none when the pool is unbalanced or there is no pot). A pool
    * that is a member of another has no pot of its own: its pot is its cut in the pool above.
    */
-  readonly byPool = computed(() => {
-    const retired = this.retired();
-    const held = this.held();
-    const sheetPot = this.settings.potCents();
-    const list = this.current();
-    const totals = this.totals();
-    const byName = new Map(list.map((p) => [p.name, p]));
-    const cutsOf = new Map<string, Record<string, bigint>>();
-    const walk = (pool: Pool, pot: bigint | null, seen: Set<string>): void => {
-      if (seen.has(pool.name)) return;
-      seen.add(pool.name);
-      const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired, held) : {};
-      cutsOf.set(pool.name, c);
-      for (const m of pool.members) {
-        const sub = m.memberPool !== null ? byName.get(m.memberPool) : undefined;
-        if (sub) walk(sub, c[memberKey(m)] ?? null, seen);
-      }
-    };
-    // a pool that is a member of another (whether or not in force today) never takes the sheet's pot
-    const inner = new Set(this.pools.list().flatMap((p) => p.members.filter((m) => m.memberPool !== null).map((m) => m.memberPool)));
-    const seen = new Set<string>();
-    for (const pool of list) {
-      if (!inner.has(pool.name)) walk(pool, sheetPot === null ? null : BigInt(sheetPot), seen);
-    }
-    return cutsOf;
-  });
+  readonly byPool = computed(() =>
+    cutsByPool(this.pools.list(), this.claims.today(), this.settings.potCents(), this.retired(), this.held()),
+  );
 
   /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool showing none adds nothing). */
   readonly byPerson = computed(() => {

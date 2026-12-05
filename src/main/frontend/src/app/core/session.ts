@@ -7,6 +7,7 @@ import { People } from './people';
 import { Holidays } from './holidays';
 import { VoidReasons } from './void-reasons';
 import { Pools } from './pools';
+import { PoolHistory } from './pool-history';
 import { Crews } from './crews';
 import { Templates } from './templates';
 import { Notes } from './notes';
@@ -38,6 +39,7 @@ export class Session {
   private readonly holidays = inject(Holidays);
   private readonly voidReasons = inject(VoidReasons);
   private readonly pools = inject(Pools);
+  private readonly poolHistory = inject(PoolHistory);
   private readonly crews = inject(Crews);
   private readonly templates = inject(Templates);
   private readonly notes = inject(Notes);
@@ -82,6 +84,7 @@ export class Session {
     this.holidays.list.set([]);
     this.voidReasons.list.set([]);
     this.pools.list.set([]);
+    this.poolHistory.list.set([]);
     this.crews.list.set([]);
     this.templates.list.set([]);
     this.notes.list.set([]);
@@ -99,7 +102,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes, , , poolHistory] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -117,6 +120,7 @@ export class Session {
       this.notes.fetch(sheet.id, this.user() ?? ''),
       this.locale.load(this.user() ?? ''),
       this.columns.load(this.user() ?? ''),
+      this.poolHistory.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
@@ -136,6 +140,7 @@ export class Session {
     this.notes.list.set(notes);
     this.plans.list.set(plans);
     this.pools.list.set(pools);
+    this.poolHistory.list.set(poolHistory);
     this.crews.list.set(crews);
     this.settings.current.set(settings);
   }
@@ -153,7 +158,11 @@ export class Session {
       ),
     );
     // the settings shown are the ones in force on the sheet's today: re-read them for the new today
-    const settings = await this.settings.fetch(sheet.id, this.user() ?? '');
+    const [settings, poolHistory] = await Promise.all([
+      this.settings.fetch(sheet.id, this.user() ?? ''),
+      this.poolHistory.fetch(sheet.id, this.user() ?? ''),
+    ]);
+    this.poolHistory.list.set(poolHistory);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
     this.settings.current.set(settings);

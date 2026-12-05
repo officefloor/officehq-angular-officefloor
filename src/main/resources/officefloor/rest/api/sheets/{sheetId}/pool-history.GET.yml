@@ -1,0 +1,4 @@
+# Each period's pools as they stood at the end of its to-date, for the cut each member had then.
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPoolHistory
+  govern: [ readonly-transaction ]
