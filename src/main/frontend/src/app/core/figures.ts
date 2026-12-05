@@ -196,7 +196,7 @@ export class Figures {
     const dues = new Map<string, number>();
     for (const crew of this.crews.list()) {
       let sum = 0;
-      for (const who of [crew.lead, ...crew.members]) {
+      for (const who of crew.lead ? [crew.lead, ...crew.members] : crew.members) {
         const p = byId.get(who.personId);
         const d = p ? this.personDue(p) : null;
         if (d !== null) sum += d;
@@ -208,7 +208,7 @@ export class Figures {
 
   /** The due-totals (in cents) of the crews a person leads, added up; null when they lead none. */
   crewLeadDue(p: Person): number | null {
-    const led = this.crews.list().filter((c) => c.lead.personId === p.id);
+    const led = this.crews.list().filter((c) => c.lead?.personId === p.id);
     if (!led.length) return null;
     const dues = this.crewDues();
     return led.reduce((s, c) => s + (dues.get(c.name) ?? 0), 0);

@@ -42,7 +42,7 @@ import { Session } from '../../core/session';
         @for (r of rows(); track r.crew.name) {
           <li [attr.data-testid]="'crew-row-' + r.crew.name">
             <strong>{{ r.crew.name }}</strong>
-            — lead <span data-testid="crew-lead">{{ r.crew.lead.name }}</span>
+            — lead <span data-testid="crew-lead">{{ r.crew.lead?.name ?? '' }}</span>
             — due-total <span data-testid="crew-due-total">{{ r.due }}</span>
             <ul aria-label="Members">
               @for (m of r.crew.members; track m.personId) {
@@ -162,7 +162,7 @@ export class CrewsPanel {
       this.setRowError(crew.name, 'Choose a person.');
       return;
     }
-    if (crew.lead.personId === person) {
+    if (crew.lead && crew.lead.personId === person) {
       this.setRowError(crew.name, `${crew.lead.name} is the lead of the crew "${crew.name}".`);
       return;
     }

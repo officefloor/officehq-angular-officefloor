@@ -52,18 +52,19 @@ public class PoolRepository {
 
     /**
      * Each crew as a pool, after the pools, in the order the crews were added: its lead then its members (in the order
-     * added) at equal shares of 100.00, each rounded half to even, the remainder on the lead.
+     * added) at equal shares of 100.00, each rounded half to even, the remainder on the first (the lead, when it has one).
      */
     private List<PoolResponse> crewPools(String sheetId) {
         record Person(String id, String name) {}
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<Person>> people = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c JOIN person p ON p.id = c.lead_id"
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
                     long id = rs.getLong("id");
                     names.put(id, rs.getString("name"));
                     List<Person> list = new ArrayList<>();
-                    list.add(new Person(String.valueOf(rs.getLong("lead_id")), rs.getString("lead_name")));
+                    long leadId = rs.getLong("lead_id");
+                    if (!rs.wasNull()) list.add(new Person(String.valueOf(leadId), rs.getString("lead_name")));
                     people.put(id, list);
                 }, sheetId);
         jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"
@@ -75,6 +76,10 @@ public class PoolRepository {
         names.forEach((id, name) -> {
             List<Person> list = people.get(id);
             int n = list.size();
+            if (n == 0) {
+                out.add(new PoolResponse(name, new ArrayList<>()));
+                return;
+            }
             int q = 10_000 / n;
             int r = 10_000 - q * n;
             int each = 2 * r > n || (2 * r == n && q % 2 == 1) ? q + 1 : q;

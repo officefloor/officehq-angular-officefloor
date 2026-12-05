@@ -11,7 +11,8 @@ export interface CrewPerson {
 /** A crew: its name, its lead, and its members in the order added. */
 export interface Crew {
   name: string;
-  lead: CrewPerson;
+  /** null when the crew has no lead (its lead was transferred away). */
+  lead: CrewPerson | null;
   members: CrewPerson[];
 }
 

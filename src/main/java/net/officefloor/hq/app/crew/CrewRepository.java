@@ -22,11 +22,12 @@ public class CrewRepository {
         record Head(String name, CrewResponse.Member lead) {}
         Map<Long, Head> heads = new LinkedHashMap<>();
         Map<Long, List<CrewResponse.Member>> members = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c JOIN person p ON p.id = c.lead_id"
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
                     long id = rs.getLong("id");
-                    heads.put(id, new Head(rs.getString("name"),
-                            new CrewResponse.Member(String.valueOf(rs.getLong("lead_id")), rs.getString("lead_name"))));
+                    long leadId = rs.getLong("lead_id");
+                    heads.put(id, new Head(rs.getString("name"), rs.wasNull() ? null
+                            : new CrewResponse.Member(String.valueOf(leadId), rs.getString("lead_name"))));
                     members.put(id, new ArrayList<>());
                 }, sheetId);
         jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"
@@ -70,10 +71,10 @@ public class CrewRepository {
                 sheetId, member.crew());
         if (crew.isEmpty()) throw new InvalidCrewException("There is no crew \"" + member.crew() + "\" on the sheet.");
         long crewId = ((Number) crew.get(0).get("id")).longValue();
-        long leadId = ((Number) crew.get(0).get("lead_id")).longValue();
+        Number leadId = (Number) crew.get(0).get("lead_id");
         String name = personName(sheetId, member.personId());
         if (name == null) throw new InvalidCrewException("Choose a person on the sheet.");
-        if (member.personId() == leadId) {
+        if (leadId != null && member.personId() == leadId.longValue()) {
             throw new InvalidCrewException(name + " is the lead of the crew \"" + member.crew() + "\".");
         }
         Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM crew_member WHERE crew_id = ? AND person_id = ?",

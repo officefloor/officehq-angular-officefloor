@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { GRADES, Grade } from '../../core/people';
 import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
@@ -23,6 +23,27 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
           </li>
         }
       </ul>
+      <table data-testid="rate-calendar">
+        <caption>Rate calendar {{ year() }} (rate in force on the first of each month)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of months(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of months(); track m) {
+                <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ rateOn(g, m + '-01') }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
       <form (submit)="submit($event)">
         <label for="rate-grade">Grade</label>
         <select
@@ -129,7 +150,21 @@ export class RatesPanel {
   protected readonly busy = signal(false);
 
   protected current(g: Grade): string {
-    return this.rates.inForce(g, this.session.sheet()?.today ?? '')?.pct ?? 'n/a';
+    return this.rateOn(g, this.session.sheet()?.today ?? '');
+  }
+
+  /** The calendar year of the sheet's today. */
+  protected readonly year = computed(() => (this.session.sheet()?.today ?? '').slice(0, 4));
+
+  /** Each month (yyyy-mm) of the sheet's today's calendar year. */
+  protected readonly months = computed(() => {
+    const y = this.year();
+    return y ? Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`) : [];
+  });
+
+  /** The rate of a grade in force on a date, or n/a when none. */
+  protected rateOn(g: Grade, date: string): string {
+    return this.rates.inForce(g, date)?.pct ?? 'n/a';
   }
 
   protected value(e: Event): string {

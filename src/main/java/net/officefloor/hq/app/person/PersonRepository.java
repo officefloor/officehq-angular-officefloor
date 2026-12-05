@@ -475,7 +475,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
         jdbc.update("DELETE FROM crew_member WHERE person_id = ?", id);
-        jdbc.update("DELETE FROM crew WHERE lead_id = ?", id);
+        jdbc.update("UPDATE crew SET lead_id = NULL WHERE lead_id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);

@@ -137,9 +137,9 @@ public class SheetCloneRepository {
         Map<Long, Long> crews = new HashMap<>();
         for (Long id : ids("SELECT id FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
             Long lead = jdbc.queryForObject("SELECT lead_id FROM crew WHERE id = ?", Long.class, id);
-            if (lead == null || people.get(lead) == null) continue;
+            if (lead != null && people.get(lead) == null) continue;
             crews.put(id, insertCopy("INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, ? FROM crew WHERE id = ?",
-                    to, people.get(lead), id));
+                    to, lead == null ? null : people.get(lead), id));
         }
         jdbc.query("SELECT m.crew_id, m.person_id FROM crew_member m JOIN crew c ON c.id = m.crew_id"
                 + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
