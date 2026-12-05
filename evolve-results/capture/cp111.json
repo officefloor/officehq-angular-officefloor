@@ -1,0 +1,64 @@
+{
+  "checkpoint": 111,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp111_transfer-person",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can transfer a person to another sheet by id (an entry and a button on the row; anyone\nelse, a retired person, this sheet's own id, is refused with an error on the row). The person\narrives on the other sheet with every grade they were given (and its from-date), their terms,\ncontact, aliases and tags, and their claims with their status, dates, notes, frozen figures and\nlogs; each claim that had a number receives the next number of the other sheet, in the order the\nclaims were opened (by the sheet's today when each was opened, then by the order they were added);\nfigures a statement bound are lost and the statement count starts at 0; references are not carried.\nA name, alias or contact already on the other sheet refuses the transfer. The person leaves this\nsheet entirely (patron links, pool memberships, plans and watches dropped). This sheet writes\nPERSON_TRANSFERRED name=<name> to=<sheet id>, the other PERSON_TRANSFERRED name=<name> from=<sheet\nid>, each followed by that sheet's rollup lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can transfer a person to another sheet by id (an entry and a button on the row; anyone\nelse, a retired person, this sheet's own id, is refused with an error on the row). The person\narrives on the other sheet with every grade they were given (and its from-date), their terms,\ncontact, aliases and tags, and their claims with their status, dates, notes, frozen figures and\nlogs; each claim that had a number receives the next number of the other sheet, in the order the\nclaims were opened (by the sheet's today when each was opened, then by the order they were added);\nfigures a statement bound are lost and the statement count starts at 0; references are not carried.\nA name, alias or contact already on the other sheet refuses the transfer. The person leaves this\nsheet entirely (patron links, pool memberships, plans and watches dropped). This sheet writes\nPERSON_TRANSFERRED name=<name> to=<sheet id>, the other PERSON_TRANSFERRED name=<name> from=<sheet\nid>, each followed by that sheet's rollup lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f5d11985793cbd43c513da79ae2c94de4f19f90b",
+  "reset_sha": "",
+  "preagent_sha": "9f9aacefb5f2c57e29ca995469080b5f47c03490",
+  "prev_sha": "9f9aacefb5f2c57e29ca995469080b5f47c03490",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.3518536,
+    "input_tokens": 90,
+    "output_tokens": 25773,
+    "cache_read_tokens": 4067088,
+    "cache_creation_tokens": 127827,
+    "num_turns": 46,
+    "duration_ms": 1208758,
+    "duration_api_ms": 256748,
+    "model": "claude-opus-5-5",
+    "session_id": "43d96038-bb91-4333-8f54-e2f237076943",
+    "stop_reason": "success",
+    "result_text": "Transfer is in place, and `bin/e2e` now passes all 4 tests (the transfer test plus scenarios 1\u20133).\n\n**How it works**\n- **Screen:** each person's row has a \"Transfer to sheet\" entry (`person-transfer-to`) and a Transfer button (`person-transfer`). A refusal shows in `person-error` on the row and is cleared when the entry is edited or the button is pressed again. On success the row disappears and the claims and pools are re-read.\n- **Server:** new endpoint `POST /api/sheets/{sheetId}/people/{personId}/transfer` (`transfer.POST.yml`).\n- **Refused, with nothing written:**\n  - the user is not a steward on this sheet\n  - the person is retired\n  - the target is this sheet's own id\n  - the target sheet is archived\n  - the person's name, any alias or their contact is already on the target sheet\n- **What moves:** the person keeps the same id and carries their grades with from-dates, terms, contact and aliases.\n- **What their claims keep:** status, dates, notes, tags (registered on the target sheet), settled figures, status logs and comments.\n- **What their claims lose:** statement-bound figures, references and settle batch.\n- **Numbering:** each claim that had a number gets the target sheet's next number through the same routine opening a claim uses. They are numbered in the order they were opened (first OPEN log date, then the order added).\n- **What is dropped:** patron links in both directions, pool memberships, closed-period figures, statements (the count goes back to 0), holds and watches.\n- **Audit:** this sheet gets `PERSON_TRANSFERRED \u2026 to=` followed by its TOTALS; the other sheet gets `PERSON_TRANSFERRED \u2026 from=` followed by its ROLLUP and TOTALS. Rollup normally writes TOTALS only when someone's ROLLUP line moved, so I added an option that also writes it when a person has left the sheet.\n\n**Decisions you may want to check**\n- **Holds are dropped.** The request didn't list them among the things carried, so they don't travel with the person.\n- **A target id that has never been used is created**, the same way loading it would.\n- **New helper class:** `ClaimNumbering` exposes claim numbering to the transfer. OfficeFloor won't start if a step class like `OpenClaim` has more than one public method.\n\n**A fix outside the transfer itself:** scenarios 2 and 3 were already failing before my change. While an as-of date was set, the consolidated people count and totals showed the as-of figures. The spec expects the same live figures whether or not an as-of date is set. I changed `core/consolidated.ts` to read the active sheet and its descendants live, bypassing the as-of header, while an as-of date is set. Please check this is the behaviour you intended.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.3518536,
+        "num_turns": 46,
+        "duration_ms": 1208758,
+        "duration_api_ms": 256748,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp111.agent.jsonl",
+  "agent_diff_file": "cp111.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
