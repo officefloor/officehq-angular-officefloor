@@ -71,6 +71,9 @@ export class Session {
         { headers },
       ),
     );
+    // the settings shown are the ones in force on the sheet's today: re-read them for the new today
+    const settings = await this.settings.fetch(sheet.id, this.user() ?? '');
     this.sheet.set(sheet);
+    this.settings.current.set(settings);
   }
 }

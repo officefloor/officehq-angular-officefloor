@@ -48,8 +48,6 @@ public class Rollup {
         if (todays.isEmpty()) return Figures.empty();
         LocalDate today = todays.get(0);
         List<Rate> rateList = rates.list(sheetId);
-        long floor = settings.floor(sheetId);
-        long latePct = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         Long cap = settings.cap(sheetId);
         List<Claim> claimList = claims.list(sheetId);
@@ -67,8 +65,8 @@ public class Rollup {
                 claimed += c.amountCents();
                 boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
-                Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
+                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+                Long figure = c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
                 if (c.overdue(today)) overdue += figure == null ? 0 : figure;
@@ -98,8 +96,6 @@ public class Rollup {
      */
     public Map<Long, Long> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
-        long floor = settings.floor(sheetId);
-        long latePct = settings.latePct(sheetId);
         List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
         LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
@@ -115,8 +111,8 @@ public class Rollup {
             if (p == null || !p.countsLive(c)) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
-            Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+            Long figure = c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
         return out;

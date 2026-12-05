@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateCap {
     private static final Pattern MONEY = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
-    public void validate(@RequestBody SettingRequest request, Out<Cap> body) throws InvalidSettingException {
+    public void validate(@RequestBody SettingRequest request, Out<Cap> body, Out<SettingFrom> from) throws InvalidSettingException {
+        from.set(SettingFrom.of(request));
         String value = request == null || request.value() == null ? "" : request.value().trim();
         if (value.isEmpty()) {
             body.set(new Cap(null));

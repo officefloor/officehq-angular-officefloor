@@ -23,9 +23,9 @@ final class SettlingDue {
         LocalDate today = sheets.today(claim.sheetId());
         boolean halfUp = claim.roundsHalfUp(repository.list(claim.sheetId()), settings.policyDate(claim.sheetId(), today));
         Long live = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.gradeOn(claim.date()), claim.date())
-                .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId()), halfUp))
+                .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId(), claim.date()), halfUp))
                 .orElse(null);
         return claim.dueWithCharge(claim.figure(live), today,
-                settings.latePct(claim.sheetId()), halfUp);
+                settings.latePct(claim.sheetId(), claim.date()), halfUp);
     }
 }

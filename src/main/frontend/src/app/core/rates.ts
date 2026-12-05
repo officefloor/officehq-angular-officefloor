@@ -75,7 +75,7 @@ export class Rates {
   due(amountCents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const r = this.inForce(grade, date);
     if (r !== undefined && amountCents < 0) return dueCents(amountCents, basisPoints(r.pct), halfUp);
-    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct), halfUp), this.settings.floorCents());
+    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct), halfUp), this.settings.floorCents(date));
   }
 
   /** Reads a sheet's rates from the store (without showing them). */

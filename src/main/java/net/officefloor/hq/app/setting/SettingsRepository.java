@@ -45,94 +45,144 @@ public class SettingsRepository {
                 sheetId, user, role);
     }
 
-    /** The sheet's clerk limit in cents; null when there is none. */
+    /** The sheet's today; null when the sheet does not exist yet. */
+    private java.time.LocalDate today(String sheetId) {
+        List<java.time.LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * The value of a dated key in force on a date: the one recorded with the latest from-date on or before it.
+     * An empty list when none is recorded on or before it; else one element (null when the value is none).
+     */
+    private List<Long> valueOn(String sheetId, String key, java.time.LocalDate date) {
+        if (date == null) return List.of();
+        return jdbc.query("SELECT value_num FROM setting_value WHERE sheet_id = ? AND setting_key = ? AND from_date <= ?"
+                + " ORDER BY from_date DESC LIMIT 1", (rs, i) -> {
+                    long v = rs.getLong(1);
+                    return rs.wasNull() ? null : v;
+                }, sheetId, key, java.sql.Date.valueOf(date));
+    }
+
+    private Long valueOrNone(String sheetId, String key, java.time.LocalDate date) {
+        List<Long> found = valueOn(sheetId, key, date);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    private long valueOrStart(String sheetId, String key, java.time.LocalDate date, long start) {
+        Long found = valueOrNone(sheetId, key, date);
+        return found == null ? start : found;
+    }
+
+    /** Records a dated key's value from a date, replacing a value already recorded from that date. */
+    private void record(String sheetId, String key, java.time.LocalDate from, Long value) {
+        jdbc.update("MERGE INTO setting_value (sheet_id, setting_key, from_date, value_num) KEY (sheet_id, setting_key, from_date)"
+                + " VALUES (?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value);
+    }
+
+    /** A recorded value of a dated key: from its from-date (yyyy-mm-dd), its value (null: none). */
+    public record Dated(String from, Long value) {
+    }
+
+    /** Every value recorded for the sheet's dated keys, by key, oldest from-date first. */
+    public java.util.Map<String, List<Dated>> history(String sheetId) {
+        java.util.Map<String, List<Dated>> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT setting_key, from_date, value_num FROM setting_value WHERE sheet_id = ?"
+                + " ORDER BY setting_key, from_date", rs -> {
+                    long v = rs.getLong("value_num");
+                    Long value = rs.wasNull() ? null : v;
+                    out.computeIfAbsent(rs.getString("setting_key"), k -> new java.util.ArrayList<>())
+                            .add(new Dated(rs.getDate("from_date").toLocalDate().toString(), value));
+                }, sheetId);
+        return out;
+    }
+
+    /** The sheet's clerk limit in cents in force on its today; null when there is none. */
     public Long clerkLimit(String sheetId) {
-        List<Long> found = jdbc.query("SELECT clerk_limit_cents FROM sheet WHERE id = ?",
-                (rs, i) -> {
-                    long v = rs.getLong(1);
-                    return rs.wasNull() ? null : v;
-                }, sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        return valueOrNone(sheetId, "clerk-limit", today(sheetId));
     }
 
-    /** Sets the sheet's clerk limit in cents (null: no limit). */
-    public void setClerkLimit(String sheetId, Long cents) {
-        jdbc.update("UPDATE sheet SET clerk_limit_cents = ? WHERE id = ?", cents, sheetId);
+    /** Records the sheet's clerk limit in cents (null: no limit) from a date. */
+    public void setClerkLimit(String sheetId, java.time.LocalDate from, Long cents) {
+        record(sheetId, "clerk-limit", from, cents);
     }
 
-    /** The sheet's cap in cents: a person's due-total is at most it; null when there is none. */
+    /** The sheet's cap in cents in force on its today: a person's due-total is at most it; null when there is none. */
     public Long cap(String sheetId) {
-        List<Long> found = jdbc.query("SELECT cap_cents FROM sheet WHERE id = ?",
-                (rs, i) -> {
-                    long v = rs.getLong(1);
-                    return rs.wasNull() ? null : v;
-                }, sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        return valueOrNone(sheetId, "cap", today(sheetId));
     }
 
-    /** Sets the sheet's cap in cents (null: none). */
-    public void setCap(String sheetId, Long cents) {
-        jdbc.update("UPDATE sheet SET cap_cents = ? WHERE id = ?", cents, sheetId);
+    /** Records the sheet's cap in cents (null: none) from a date. */
+    public void setCap(String sheetId, java.time.LocalDate from, Long cents) {
+        record(sheetId, "cap", from, cents);
     }
 
-    /** The sheet's floor in cents: a claim's live due is at least it (1.00 when the sheet does not exist yet). */
+    /** The sheet's floor in cents in force on its today. */
     public long floor(String sheetId) {
-        List<Long> found = jdbc.queryForList("SELECT floor_cents FROM sheet WHERE id = ?", Long.class, sheetId);
-        return found.isEmpty() || found.get(0) == null ? DEFAULT_FLOOR : found.get(0);
+        return floor(sheetId, today(sheetId));
     }
 
-    /** Sets the sheet's floor in cents. */
-    public void setFloor(String sheetId, long cents) {
-        jdbc.update("UPDATE sheet SET floor_cents = ? WHERE id = ?", cents, sheetId);
+    /** The sheet's floor in cents in force on a date: a claim's live due is at least the one on its date (1.00 before any). */
+    public long floor(String sheetId, java.time.LocalDate date) {
+        return valueOrStart(sheetId, "floor", date, DEFAULT_FLOOR);
     }
 
-    /** The sheet's terms in days: a claim's due-by is its date plus them (14 when the sheet does not exist yet). */
+    /** Records the sheet's floor in cents from a date. */
+    public void setFloor(String sheetId, java.time.LocalDate from, long cents) {
+        record(sheetId, "floor", from, cents);
+    }
+
+    /** The sheet's terms in days in force on its today. */
     public int terms(String sheetId) {
-        List<Integer> found = jdbc.queryForList("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, sheetId);
-        return found.isEmpty() || found.get(0) == null ? DEFAULT_TERMS : found.get(0);
+        return terms(sheetId, today(sheetId));
     }
 
-    /** Sets the sheet's terms in days. */
-    public void setTerms(String sheetId, int days) {
-        jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
+    /** The sheet's terms in days in force on a date (14 before any). */
+    public int terms(String sheetId, java.time.LocalDate date) {
+        return (int) valueOrStart(sheetId, "terms", date, DEFAULT_TERMS);
     }
 
-    /** The terms each grade of the sheet has of its own, in days, by grade (a grade with none is left out). */
+    /** Records the sheet's terms in days from a date. */
+    public void setTerms(String sheetId, java.time.LocalDate from, int days) {
+        record(sheetId, "terms", from, (long) days);
+    }
+
+    /** The terms each grade has of its own in force on the sheet's today, in days, by grade (a grade with none is left out). */
     public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Integer> found = new java.util.TreeMap<>();
-        jdbc.query("SELECT grade, terms_days FROM sheet_grade_terms WHERE sheet_id = ?",
-                rs -> {
-                    found.put(rs.getString("grade"), rs.getInt("terms_days"));
-                }, sheetId);
+        for (String g : List.of("A", "B", "C")) {
+            Long days = valueOrNone(sheetId, "terms-" + g, today);
+            if (days != null) found.put(g, days.intValue());
+        }
         return found;
     }
 
-    /** The terms in force for a grade, in days: its own, else the sheet's. */
-    public int termsFor(String sheetId, String grade) {
-        List<Integer> found = jdbc.queryForList(
-                "SELECT terms_days FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", Integer.class, sheetId, grade);
-        return found.isEmpty() ? terms(sheetId) : found.get(0);
+    /** The terms in force for a grade on a date, in days: its own in force then, else the sheet's then. */
+    public int termsFor(String sheetId, String grade, java.time.LocalDate date) {
+        Long own = valueOrNone(sheetId, "terms-" + grade, date);
+        return own == null ? terms(sheetId, date) : own.intValue();
     }
 
-    /** Sets a grade's own terms in days (null: none, the grade uses the sheet's terms). */
-    public void setGradeTerms(String sheetId, String grade, Integer days) {
-        if (days == null) {
-            jdbc.update("DELETE FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
-        } else {
-            jdbc.update("MERGE INTO sheet_grade_terms (sheet_id, grade, terms_days) KEY (sheet_id, grade) VALUES (?, ?, ?)",
-                    sheetId, grade, days);
-        }
+    /** Records a grade's own terms in days (null: none, the grade uses the sheet's terms) from a date. */
+    public void setGradeTerms(String sheetId, String grade, java.time.LocalDate from, Integer days) {
+        record(sheetId, "terms-" + grade, from, days == null ? null : days.longValue());
     }
 
-    /** The sheet's late percent in hundredths of a percent (0.00 when the sheet does not exist yet). */
+    /** The sheet's late percent in hundredths of a percent in force on its today. */
     public long latePct(String sheetId) {
-        List<Long> found = jdbc.queryForList("SELECT late_pct_bp FROM sheet WHERE id = ?", Long.class, sheetId);
-        return found.isEmpty() || found.get(0) == null ? DEFAULT_LATE_PCT : found.get(0);
+        return latePct(sheetId, today(sheetId));
     }
 
-    /** Sets the sheet's late percent in hundredths of a percent. */
-    public void setLatePct(String sheetId, long basisPoints) {
-        jdbc.update("UPDATE sheet SET late_pct_bp = ? WHERE id = ?", basisPoints, sheetId);
+    /** The sheet's late percent in hundredths of a percent in force on a date (0.00 before any). */
+    public long latePct(String sheetId, java.time.LocalDate date) {
+        return valueOrStart(sheetId, "late-pct", date, DEFAULT_LATE_PCT);
+    }
+
+    /** Records the sheet's late percent in hundredths of a percent from a date. */
+    public void setLatePct(String sheetId, java.time.LocalDate from, long basisPoints) {
+        record(sheetId, "late-pct", from, basisPoints);
     }
 
     /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */

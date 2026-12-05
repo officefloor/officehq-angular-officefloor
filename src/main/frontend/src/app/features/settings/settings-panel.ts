@@ -78,6 +78,14 @@ import {
           [value]="limit()"
           (input)="limit.set(value($event)); limitTouched.set(true); settingsError.set('')"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          type="date"
+          data-testid="setting-clerk-limit-from"
+          [value]="limitFrom()"
+          (input)="limitFrom.set(value($event)); limitTouched.set(true); settingsError.set('')"
+        />
         <label for="setting-floor">Floor (a claim's live due is at least it; blank: 1.00)</label>
         <input
           id="setting-floor"
@@ -86,6 +94,14 @@ import {
           [value]="floor()"
           (input)="floor.set(value($event)); floorTouched.set(true); settingsError.set('')"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          type="date"
+          data-testid="setting-floor-from"
+          [value]="floorFrom()"
+          (input)="floorFrom.set(value($event)); floorTouched.set(true); settingsError.set('')"
+        />
         <label for="setting-terms">Terms in days (a claim is due by its date plus them; blank: 14)</label>
         <input
           id="setting-terms"
@@ -93,6 +109,14 @@ import {
           data-testid="setting-terms"
           [value]="terms()"
           (input)="terms.set(value($event)); termsTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          type="date"
+          data-testid="setting-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(value($event)); termsTouched.set(true); settingsError.set('')"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g"
@@ -106,6 +130,14 @@ import {
             [value]="gradeTerms()[g] ?? ''"
             (input)="setGradeTerms(g, value($event))"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            type="date"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="gradeTermsFrom()[g] ?? ''"
+            (input)="setGradeTermsFrom(g, value($event))"
+          />
         }
         <label for="setting-late-pct">Late percent (an overdue claim gains it of its figure every full 30 days; blank: 0.00)</label>
         <input
@@ -114,6 +146,14 @@ import {
           data-testid="setting-late-pct"
           [value]="latePct()"
           (input)="latePct.set(value($event)); latePctTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          type="date"
+          data-testid="setting-late-pct-from"
+          [value]="latePctFrom()"
+          (input)="latePctFrom.set(value($event)); latePctTouched.set(true); settingsError.set('')"
         />
         <label for="setting-policy-date"
           >Policy date (a claim dated before it rounds half up, on or after it half to even; blank: the sheet's
@@ -144,6 +184,14 @@ import {
           [value]="cap()"
           (input)="cap.set(value($event)); capTouched.set(true); settingsError.set('')"
           (focus)="capTouched.set(true)"
+        />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          type="date"
+          data-testid="setting-cap-from"
+          [value]="capFrom()"
+          (input)="capFrom.set(value($event)); capTouched.set(true); settingsError.set('')"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -212,6 +260,14 @@ export class SettingsPanel {
   protected readonly cap = signal('');
   /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
   protected readonly capTouched = signal(false);
+  /** The from-date typed for each dated setting (blank: the sheet's today); typing one saves its setting. */
+  protected readonly limitFrom = signal('');
+  protected readonly floorFrom = signal('');
+  protected readonly termsFrom = signal('');
+  protected readonly latePctFrom = signal('');
+  protected readonly capFrom = signal('');
+  /** The from-date typed for each grade's terms, by grade. */
+  protected readonly gradeTermsFrom = signal<Record<string, string>>({});
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -221,6 +277,11 @@ export class SettingsPanel {
 
   protected setGradeTerms(grade: string, v: string): void {
     this.gradeTerms.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
+  protected setGradeTermsFrom(grade: string, v: string): void {
+    this.gradeTermsFrom.update((t) => ({ ...t, [grade]: v }));
     this.settingsError.set('');
   }
 
@@ -258,6 +319,26 @@ export class SettingsPanel {
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
         !saveCap);
+    const froms = {
+      limit: this.limitFrom().trim(),
+      floor: this.floorFrom().trim(),
+      terms: this.termsFrom().trim(),
+      latePct: this.latePctFrom().trim(),
+      cap: this.capFrom().trim(),
+    };
+    const gradeFroms = this.gradeTermsFrom();
+    const fromsSaved = [
+      saveLimit ? froms.limit : '',
+      saveFloor ? froms.floor : '',
+      saveTerms ? froms.terms : '',
+      saveLatePct ? froms.latePct : '',
+      saveCap ? froms.cap : '',
+      ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
+    ];
+    if (fromsSaved.some((f) => !POLICY_DATE_PATTERN.test(f) || (f !== '' && Number.isNaN(Date.parse(f))))) {
+      this.settingsError.set('The from-date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -294,26 +375,34 @@ export class SettingsPanel {
     try {
       const user = this.session.user() ?? '';
       if (saveLimit) {
-        await this.settings.setClerkLimit(sheet.id, user, limit);
+        await this.settings.setClerkLimit(sheet.id, user, limit, froms.limit);
+        this.limitFrom.set('');
         this.limitTouched.set(false);
       }
       if (saveFloor) {
-        await this.settings.setFloor(sheet.id, user, floor);
+        await this.settings.setFloor(sheet.id, user, floor, froms.floor);
+        this.floorFrom.set('');
         this.floorTouched.set(false);
       }
       if (saveTerms) {
-        await this.settings.setTerms(sheet.id, user, terms);
+        await this.settings.setTerms(sheet.id, user, terms, froms.terms);
+        this.termsFrom.set('');
         this.termsTouched.set(false);
       }
       for (const [g, v] of gradeTerms) {
-        await this.settings.setGradeTerms(sheet.id, user, g, v);
+        await this.settings.setGradeTerms(sheet.id, user, g, v, (gradeFroms[g] ?? '').trim());
+        this.gradeTermsFrom.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
         this.gradeTerms.update((t) => {
           const { [g]: _, ...rest } = t;
           return rest;
         });
       }
       if (saveLatePct) {
-        await this.settings.setLatePct(sheet.id, user, latePct);
+        await this.settings.setLatePct(sheet.id, user, latePct, froms.latePct);
+        this.latePctFrom.set('');
         this.latePctTouched.set(false);
       }
       if (savePolicyDate) {
@@ -325,7 +414,8 @@ export class SettingsPanel {
         this.periodNumberingFromTouched.set(false);
       }
       if (saveCap) {
-        await this.settings.setCap(sheet.id, user, cap);
+        await this.settings.setCap(sheet.id, user, cap, froms.cap);
+        this.capFrom.set('');
         this.capTouched.set(false);
       }
     } catch (err) {

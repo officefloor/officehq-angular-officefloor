@@ -25,8 +25,6 @@ public class TakeStatement {
         Person person = people.find(loaded.sheetId(), loaded.id());
         LocalDate today = sheets.today(person.sheetId());
         List<Rate> rates = rateStore.list(person.sheetId());
-        long floor = settings.floor(person.sheetId());
-        long latePct = settings.latePct(person.sheetId());
         LocalDate policy = settings.policyDate(person.sheetId(), today);
         long total = 0;
         boolean kept = false;
@@ -39,10 +37,10 @@ public class TakeStatement {
             }
             boolean halfUp = c.roundsHalfUp(personClaims, policy);
             Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(person.sheetId(), c.date()), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, today, latePct, halfUp);
+            Long due = c.dueWithCharge(figure, today, settings.latePct(person.sheetId(), c.date()), halfUp);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);

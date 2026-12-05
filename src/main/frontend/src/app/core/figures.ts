@@ -28,7 +28,6 @@ export class Figures {
    */
   readonly overdueByPerson = computed(() => {
     const today = this.session.sheet()?.today ?? '';
-    const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
     const out = new Map<string, { count: number; total: number }>();
@@ -40,7 +39,7 @@ export class Figures {
         count++;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
-        total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
+        total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
       }
       out.set(p.id, { count, total });
     }
@@ -89,7 +88,6 @@ export class Figures {
   /** The sum of a person's figures in cents before the cap (see personDue); null when n/a. */
   personSum(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
-    const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     let total = 0;
     let frozen = false;
@@ -102,7 +100,7 @@ export class Figures {
       // ended), keeps the person's due-total from being n/a
       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
       const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
+      total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
@@ -116,7 +114,6 @@ export class Figures {
    */
   readonly personPeriodDues = computed(() => {
     const today = this.session.sheet()?.today ?? '';
-    const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
     const out = new Map<string, Map<string, number>>();
@@ -128,7 +125,7 @@ export class Figures {
         const grade = gradeOn(person, c.date);
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp));
-        const due = dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
+        const due = dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
         dues.set(period.id, (dues.get(period.id) ?? 0) + due);
       }
       out.set(person.id, dues);

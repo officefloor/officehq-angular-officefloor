@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateTerms {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
-    public void validate(@RequestBody SettingRequest request, Out<Terms> body) throws InvalidSettingException {
+    public void validate(@RequestBody SettingRequest request, Out<Terms> body, Out<SettingFrom> from) throws InvalidSettingException {
+        from.set(SettingFrom.of(request));
         String value = request == null || request.value() == null ? "" : request.value().trim();
         if (value.isEmpty()) {
             body.set(new Terms(SettingsRepository.DEFAULT_TERMS));

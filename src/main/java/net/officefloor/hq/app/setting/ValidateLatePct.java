@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateLatePct {
     private static final Pattern PCT = Pattern.compile("\\d{1,6}(\\.\\d{1,2})?");
 
-    public void validate(@RequestBody SettingRequest request, Out<LatePct> body) throws InvalidSettingException {
+    public void validate(@RequestBody SettingRequest request, Out<LatePct> body, Out<SettingFrom> from) throws InvalidSettingException {
+        from.set(SettingFrom.of(request));
         String value = request == null || request.value() == null ? "" : request.value().trim();
         if (value.isEmpty()) {
             body.set(new LatePct(SettingsRepository.DEFAULT_LATE_PCT));

@@ -15,7 +15,8 @@ public class ValidateGradeTerms {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
     public void validate(@PathVariable("grade") String grade, @RequestBody SettingRequest request,
-            Out<GradeTerms> body) throws InvalidSettingException {
+            Out<GradeTerms> body, Out<SettingFrom> from) throws InvalidSettingException {
+        from.set(SettingFrom.of(request));
         String g = grade == null ? "" : grade.trim();
         if (!GRADES.contains(g)) {
             throw new InvalidSettingException("The grade must be A, B or C.");

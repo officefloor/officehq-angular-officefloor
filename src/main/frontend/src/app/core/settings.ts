@@ -26,7 +26,21 @@ export interface SheetSettings {
   periodNumberingFrom: string;
   /** The cap with two decimals: a person's due-total is at most it; "" for none. */
   cap: string;
+  /**
+   * Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap), oldest
+   * from-date first. The figures above are the ones in force on the sheet's today.
+   */
+  dated?: Record<string, DatedValue[]>;
 }
+
+/** A value recorded for a dated setting: in force from its from-date (yyyy-mm-dd); "" for none. */
+export interface DatedValue {
+  from: string;
+  value: string;
+}
+
+/** The keys of the settings that carry a figure, each recorded from a from-date. */
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap'] as const;
 
 /** The roles a user name can have. */
 export const ROLES = ['clerk', 'steward'] as const;
@@ -62,6 +76,7 @@ const EMPTY: SheetSettings = {
   policyDate: '',
   periodNumberingFrom: '',
   cap: '',
+  dated: {},
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
@@ -91,31 +106,42 @@ export class Settings {
   }
 
   /** Sets the clerk limit ("" no limit); rejects (and changes nothing) when refused. */
-  async setClerkLimit(sheetId: string, user: string, value: string): Promise<void> {
+  async setClerkLimit(sheetId: string, user: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/clerk-limit`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
     );
   }
 
-  /** The floor in cents: a claim's live due is at least it. */
-  readonly floorCents = computed(() => {
-    const [whole, frac = ''] = (this.current().floor || DEFAULT_FLOOR).split('.');
-    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
-  });
+  /**
+   * The value of a dated key in force on a date: the one recorded with the latest from-date on or before it;
+   * undefined when none is.
+   */
+  valueOn(key: string, date: string): string | undefined {
+    let found: string | undefined;
+    for (const d of this.current().dated?.[key] ?? []) {
+      if (d.from <= date) found = d.value;
+    }
+    return found;
+  }
+
+  /** The floor in cents in force on a date (a claim's live due is at least the one on its date); 1.00 before any. */
+  floorCents(date: string): number {
+    return hundredths(this.valueOn('floor', date) || DEFAULT_FLOOR);
+  }
 
   /** Sets the floor ("" the default); rejects (and changes nothing) when refused. */
-  async setFloor(sheetId: string, user: string, value: string): Promise<void> {
+  async setFloor(sheetId: string, user: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/floor`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
@@ -128,12 +154,12 @@ export class Settings {
   }
 
   /** Sets a grade's own terms in days ("" none: the grade uses the sheet's terms); rejects (and changes nothing) when refused. */
-  async setGradeTerms(sheetId: string, user: string, grade: string, value: string): Promise<void> {
+  async setGradeTerms(sheetId: string, user: string, grade: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms/${encodeURIComponent(grade)}`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
@@ -141,31 +167,30 @@ export class Settings {
   }
 
   /** Sets the terms in days ("" the default); rejects (and changes nothing) when refused. */
-  async setTerms(sheetId: string, user: string, value: string): Promise<void> {
+  async setTerms(sheetId: string, user: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
     );
   }
 
-  /** The late percent in hundredths of a percent. */
-  readonly latePctBp = computed(() => {
-    const [whole, frac = ''] = (this.current().latePct || DEFAULT_LATE_PCT).split('.');
-    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
-  });
+  /** The late percent in hundredths of a percent in force on a date (a claim's is the one on its date); 0.00 before any. */
+  latePctBp(date: string): number {
+    return hundredths(this.valueOn('late-pct', date) || DEFAULT_LATE_PCT);
+  }
 
   /** Sets the late percent ("" the default); rejects (and changes nothing) when refused. */
-  async setLatePct(sheetId: string, user: string, value: string): Promise<void> {
+  async setLatePct(sheetId: string, user: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/late-pct`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
@@ -215,12 +240,12 @@ export class Settings {
   });
 
   /** Sets the cap ("" none); rejects (and changes nothing) when refused. */
-  async setCap(sheetId: string, user: string, value: string): Promise<void> {
+  async setCap(sheetId: string, user: string, value: string, from = ''): Promise<void> {
     this.current.set(
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/cap`,
-          { value },
+          { value, from },
           { headers: headers(user) },
         ),
       ),
@@ -239,6 +264,12 @@ export class Settings {
       ),
     );
   }
+}
+
+/** An amount with up to two decimals in hundredths. */
+function hundredths(v: string): number {
+  const [whole, frac = ''] = v.split('.');
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
 }
 
 function headers(user: string): HttpHeaders {
