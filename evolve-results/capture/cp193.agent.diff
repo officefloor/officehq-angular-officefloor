@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index 5403c5835..b8948e84e 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -119,6 +119,19 @@ export class Figures {
+     return out;
+   });
+ 
++  /**
++   * The sheet's due in cents split by age: every person's age buckets (see agedByPerson) added up. Not trimmed.
++   */
++  readonly sheetAged = computed(() => {
++    const sum = { upTo30: 0, upTo60: 0, over60: 0 };
++    for (const a of this.agedByPerson().values()) {
++      sum.upTo30 += a.upTo30;
++      sum.upTo60 += a.upTo60;
++      sum.over60 += a.over60;
++    }
++    return sum;
++  });
++
+   /**
+    * The sheet's overdue count and overdue-total in cents: everyone's added up, the total leaving out the single
+    * highest and lowest person's when three or more people (see trimmedSum).
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index f3565994a..dd64b216b 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -45,6 +45,11 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+         — open total <strong data-testid="rollup-open-total">{{ money(figures.sheetSplit().open) }}</strong>
+       </p>
+       <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotalMoney() }}</strong></p>
++      <p>
++        Aged 0–30 <strong data-testid="rollup-aged-0-30">{{ money(figures.sheetAged().upTo30) }}</strong>
++        — 31–60 <strong data-testid="rollup-aged-31-60">{{ money(figures.sheetAged().upTo60) }}</strong>
++        — 61+ <strong data-testid="rollup-aged-61">{{ money(figures.sheetAged().over60) }}</strong>
++      </p>
+       @if (figures.tagDues().length) {
+         <ul aria-label="Due total by tag" data-testid="tag-due-totals">
+           @for (t of figures.tagDues(); track t.tag) {
