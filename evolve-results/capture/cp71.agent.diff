@@ -1,0 +1,299 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index c24c08d64..e973e1a5a 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -127,6 +127,17 @@ export class People {
+     );
+   }
+ 
++  /** Cancels the person's last statement (a steward only); rejects (and changes nothing) when refused. */
++  async cancelStatement(sheetId: string, user: string, id: string): Promise<Person> {
++    return firstValueFrom(
++      this.http.post<Person>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/statement/cancel`,
++        null,
++        { headers: headers(user) },
++      ),
++    );
++  }
++
+   /** Retires the person from a date (blank = the sheet's today); rejects (and changes nothing) when refused. */
+   async retire(sheetId: string, user: string, id: string, from: string): Promise<void> {
+     const person = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index d17757a00..32b9333ef 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -168,6 +168,15 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+             >
+               Statement
+             </button>
++            <button
++              type="button"
++              data-testid="person-unstate"
++              [attr.aria-label]="'Cancel last statement for ' + p.name"
++              [attr.aria-busy]="stating()[p.id] ?? false"
++              (click)="unstate(p)"
++            >
++              Cancel statement
++            </button>
+             — retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+             <label [for]="'retire-date-' + p.id">Retire from</label>
+@@ -482,6 +491,33 @@ export class PeoplePanel {
+     }
+   }
+ 
++  /**
++   * Cancels the person's last statement; the row then shows the statement before it (or none) and the
++   * claims it bound as live again. A refusal shows the error on the row.
++   */
++  protected async unstate(p: Person): Promise<void> {
++    if (this.stating()[p.id]) return;
++    this.setRowError(p.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const user = this.session.user() ?? '';
++    this.stating.update((m) => ({ ...m, [p.id]: true }));
++    try {
++      const person = await this.people.cancelStatement(sheet.id, user, p.id);
++      try {
++        await this.claims.reload(sheet.id, user);
++      } catch {
++        // the statement was cancelled; the claims show as live on the next load
++      }
++      this.people.replace(person);
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setRowError(p.id, reason || 'The statement could not be cancelled.');
++    } finally {
++      this.stating.update((m) => ({ ...m, [p.id]: false }));
++    }
++  }
++
+   protected setRetireDate(id: string, date: string): void {
+     this.retireDate.update((m) => ({ ...m, [id]: date }));
+     this.setRowError(id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+index 7616ff312..64d0b3f6d 100644
+--- a/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+@@ -13,7 +13,7 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ 
+ /**
+- * Once the sheet's new today is stored, closes each open (or soft-closed) period whose to-date plus the sheet's grace days is
++ * Once the sheet's new today is stored, closes each open period (a soft-closed one keeps its fixed figures) whose to-date plus the sheet's grace days is
+  * before it (none when grace days are off), in order of their to-dates, exactly as a close by hand would, each
+  * audited PERIOD_CLOSED with auto=yes; the sheet goes on.
+  */
+@@ -24,7 +24,7 @@ public class AutoClosePeriods {
+         if (grace == null) return sheet;
+         LocalDate today = sheet.todayDate();
+         var due = repository.list(sheet.id()).stream()
+-                .filter(p -> !p.hardClosed() && p.to().plusDays(grace).isBefore(today))
++                .filter(p -> !p.closed() && p.to().plusDays(grace).isBefore(today))
+                 .sorted(Comparator.comparing(Period::to).thenComparing(Period::from).thenComparingLong(Period::id))
+                 .toList();
+         for (Period period : due) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index d0220b6b2..fd72fedff 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -158,6 +158,24 @@ public class PersonRepository {
+     public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
+                 + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
++        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date) VALUES (?, ?, ?)",
++                id, totalCents, java.sql.Date.valueOf(date));
++    }
++
++    /**
++     * Cancels the person's last statement: one fewer in the count, and the statement before it (its due-total
++     * and date) shown again, or none when it was the only one kept.
++     */
++    public void cancelStatement(long id) {
++        List<Long> last = jdbc.queryForList(
++                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", Long.class, id);
++        if (!last.isEmpty()) jdbc.update("DELETE FROM person_statement WHERE id = ?", last.get(0));
++        List<java.util.Map<String, Object>> before = jdbc.queryForList(
++                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", id);
++        Object total = before.isEmpty() ? null : before.get(0).get("total_cents");
++        Object date = before.isEmpty() ? null : before.get(0).get("statement_date");
++        jdbc.update("UPDATE person SET statement_count = GREATEST(statement_count - 1, 0), stated_total_cents = ?,"
++                + " statement_date = ? WHERE id = ?", total, date, id);
+     }
+ 
+     /** Retires the person from this date. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+new file mode 100644
+index 000000000..9b687da38
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app.statement;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Cancels the person's last statement (a steward only; refused when they have none): every claim it bound is
++ * live again (a figure bound by an earlier statement is not restored), the count goes down by one and the
++ * person shows the statement before it, or none.
++ */
++public class CancelStatement {
++    public CancelledStatement apply(@Val Person loaded, HttpServletRequest request, PersonRepository people,
++            ClaimRepository claims, SettingsRepository settings) throws StatementRefusedException {
++        if (!"steward".equals(settings.role(loaded.sheetId(), AuditLine.user(request)))) {
++            throw new StatementRefusedException("Only a steward can cancel a statement.");
++        }
++        people.lock(loaded.id());
++        Person person = people.find(loaded.sheetId(), loaded.id());
++        if (person.statementCount() <= 0) {
++            throw new StatementRefusedException(person.name() + " has no statement to cancel.");
++        }
++        Long cancelled = person.statedTotalCents();
++        for (Claim c : claims.listForPerson(person.sheetId(), person.id())) {
++            if (c.stated()) claims.setStated(c.id(), false, null);
++        }
++        people.cancelStatement(person.id());
++        return new CancelledStatement(people.find(person.sheetId(), person.id()), cancelled);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/CancelledStatement.java b/src/main/java/net/officefloor/hq/app/statement/CancelledStatement.java
+new file mode 100644
+index 000000000..ce053c9aa
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/CancelledStatement.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.hq.app.person.Person;
++
++/** A statement just cancelled: the person as they now are and the cancelled statement's due-total in cents (null when n/a). */
++public record CancelledStatement(Person person, Long dueTotalCents) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java b/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java
+new file mode 100644
+index 000000000..7584521e0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A refused statement cancellation is answered with 400. */
++public class HandleStatementRefused {
++    public void handle(@Parameter StatementRefusedException ex,
++            ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/RecordStatementCancelled.java b/src/main/java/net/officefloor/hq/app/statement/RecordStatementCancelled.java
+new file mode 100644
+index 000000000..715b82105
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/RecordStatementCancelled.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.statement;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the cancellation (STATEMENT_CANCELLED name= due-total=); the person as they now are goes on. */
++public class RecordStatementCancelled {
++    public Person record(@Parameter CancelledStatement cancelled, HttpServletRequest request, Audit audit) {
++        Person p = cancelled.person();
++        audit.record(AuditLine.of("STATEMENT_CANCELLED", p.sheetId(), AuditLine.user(request), "name=" + p.name(),
++                "due-total=" + (cancelled.dueTotalCents() == null ? "n/a" : Claim.money(cancelled.dueTotalCents()))));
++        return p;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java b/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java
+new file mode 100644
+index 000000000..3c4172161
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.statement;
++
++/** A statement cannot be cancelled: the user is not a steward, or the person has no statement. */
++public class StatementRefusedException extends Exception {
++    public StatementRefusedException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/resources/db/migration/V47__statement_history.sql b/src/main/resources/db/migration/V47__statement_history.sql
+new file mode 100644
+index 000000000..3f825aa5c
+--- /dev/null
++++ b/src/main/resources/db/migration/V47__statement_history.sql
+@@ -0,0 +1,13 @@
++-- Each statement a person has had, oldest first (by id): its due-total in cents (NULL when n/a) and the
++-- sheet's today it was taken on. Cancelling the last statement removes its row, so the row before it is
++-- shown again. A person's statements taken before this was kept are carried over as their last one.
++CREATE TABLE person_statement (
++    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id      BIGINT NOT NULL REFERENCES person (id),
++    total_cents    BIGINT,
++    statement_date DATE   NOT NULL
++);
++CREATE INDEX person_statement_person ON person_statement (person_id, id);
++INSERT INTO person_statement (person_id, total_cents, statement_date)
++    SELECT id, stated_total_cents, statement_date FROM person
++    WHERE statement_count > 0 AND statement_date IS NOT NULL;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml
+new file mode 100644
+index 000000000..ff9bdc990
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.statement.HandleStatementRefused
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml
+new file mode 100644
+index 000000000..da755d2a0
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml
+@@ -0,0 +1,27 @@
++# Cancel a person's last statement (a steward only; refused when they have none); 404 when not on the sheet.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
++load:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.statement.CancelStatement
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.statement.RecordStatementCancelled
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPerson
++  govern: [ transaction ]
