@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/app/core/pool-cuts.ts b/src/main/frontend/src/app/core/pool-cuts.ts
+index df69612e6..5dd88cd92 100644
+--- a/src/main/frontend/src/app/core/pool-cuts.ts
++++ b/src/main/frontend/src/app/core/pool-cuts.ts
+@@ -1,4 +1,5 @@
+ import { Injectable, computed, inject } from '@angular/core';
++import { Claims } from './claims';
+ import { People } from './people';
+ import { Pool, PoolMember, Pools } from './pools';
+ import { Settings } from './settings';
+@@ -17,12 +18,13 @@ export function bigMoney(c: bigint): string {
+   return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+ }
+ 
+-/** The pot (cents) times a share (hundredths of a percent) divided by 100, in cents rounded half to even. */
+-function cutOf(pot: bigint, share: number): bigint {
++/** The pot (cents) times a share divided by the shares with a cut (both hundredths of a percent), in cents rounded half to even. */
++function cutOf(pot: bigint, share: number, of: number): bigint {
++  const d = BigInt(of);
+   const n = pot * BigInt(share);
+-  let q = n / 10000n;
+-  const r2 = (n % 10000n) * 2n;
+-  if (r2 > 10000n || (r2 === 10000n && q % 2n === 1n)) q += 1n;
++  let q = n / d;
++  const r2 = (n % d) * 2n;
++  if (r2 > d || (r2 === d && q % 2n === 1n)) q += 1n;
+   return q;
+ }
+ 
+@@ -37,22 +39,25 @@ export function isRetired(m: PoolMember, retired: Set<string>): boolean {
+ }
+ 
+ /**
+- * Each member's cut of the pot, by member key: their share of it rounded half to even (a retired member's is 0.00),
+- * with the remainder going to the member with the largest share (the earliest added on a tie) so the cuts total
+- * exactly the pot.
++ * Each member's cut of the pot, by member key: the pot times their share divided by the shares of the members with a
++ * cut, rounded half to even (a retired member's, and a member on hold on the sheet's today, is 0.00), with the
++ * remainder going to the member with a cut with the largest share (the earliest added on a tie) so the cuts total
++ * exactly the pot. When no member has a cut, each is 0.00.
+  */
+-function cuts(pool: Pool, pot: bigint, retired: Set<string>): Record<string, bigint> {
++function cuts(pool: Pool, pot: bigint, retired: Set<string>, held: Set<string>): Record<string, bigint> {
+   const out: Record<string, bigint> = {};
++  const shareOf = (m: PoolMember): number =>
++    isRetired(m, retired) || (m.personId !== null && held.has(m.personId)) ? 0 : (shareCents(m.share) ?? 0);
++  const of = pool.members.reduce((s, m) => s + shareOf(m), 0);
+   let total = 0n;
+   let top: { id: string; share: number } | null = null;
+   for (const m of pool.members) {
+     const key = memberKey(m);
+-    const gone = isRetired(m, retired);
+-    const share = gone ? 0 : (shareCents(m.share) ?? 0);
+-    const cut = share === 0 ? 0n : cutOf(pot, share);
++    const share = shareOf(m);
++    const cut = share === 0 ? 0n : cutOf(pot, share, of);
+     out[key] = cut;
+     total += cut;
+-    if (!gone && (top === null || share > top.share)) top = { id: key, share };
++    if (share > 0 && (top === null || share > top.share)) top = { id: key, share };
+   }
+   if (top) out[top.id] += pot - total;
+   return out;
+@@ -64,11 +69,23 @@ export class PoolCuts {
+   private readonly pools = inject(Pools);
+   private readonly people = inject(People);
+   private readonly settings = inject(Settings);
++  private readonly claims = inject(Claims);
+ 
+   private readonly retired = computed(
+     () => new Set(this.people.list().filter((p) => p.retired).map((p) => p.id)),
+   );
+ 
++  /** The people with a hold in force on the sheet's today (a hold whose dates include today): they get no cut. */
++  private readonly held = computed(() => {
++    const today = this.claims.today();
++    return new Set(
++      this.people
++        .list()
++        .filter((p) => !!today && p.holds.some((h) => h.from <= today && (!h.to || today <= h.to)))
++        .map((p) => p.id),
++    );
++  });
++
+   /** Each pool's total share in hundredths of a percent (a retired member's share counts as 0.00). */
+   readonly totals = computed(() => {
+     const retired = this.retired();
+@@ -86,6 +103,7 @@ export class PoolCuts {
+    */
+   readonly byPool = computed(() => {
+     const retired = this.retired();
++    const held = this.held();
+     const sheetPot = this.settings.potCents();
+     const list = this.pools.list();
+     const totals = this.totals();
+@@ -94,7 +112,7 @@ export class PoolCuts {
+     const walk = (pool: Pool, pot: bigint | null, seen: Set<string>): void => {
+       if (seen.has(pool.name)) return;
+       seen.add(pool.name);
+-      const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired) : {};
++      const c = totals.get(pool.name) === 10000 && pot !== null ? cuts(pool, pot, retired, held) : {};
+       cutsOf.set(pool.name, c);
+       for (const m of pool.members) {
+         const sub = m.memberPool !== null ? byName.get(m.memberPool) : undefined;

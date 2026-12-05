@@ -1,0 +1,72 @@
+{
+  "checkpoint": 120,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp120_hold-pauses-cuts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    115,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp115_nested-pools.spec.ts::nested pools",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "A person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f5116057ecc9b2b23bdaf6f1fa663e365550a83d",
+  "reset_sha": "",
+  "preagent_sha": "2ddcee6d8b457d625fe6bc62caab6c8d3d559f35",
+  "prev_sha": "2ddcee6d8b457d625fe6bc62caab6c8d3d559f35",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4295,
+    "input_tokens": 22,
+    "output_tokens": 4319,
+    "cache_read_tokens": 354600,
+    "cache_creation_tokens": 34014,
+    "num_turns": 11,
+    "duration_ms": 292673,
+    "duration_api_ms": 42623,
+    "model": "claude-opus-5-5",
+    "session_id": "ce7110ca-daab-4f02-879c-d57c2a86e0c8",
+    "stop_reason": "success",
+    "result_text": "A person whose hold is in force on the sheet's today now gets no cut from any pool, and their share is spread over the other members. All 4 tests in `bin/e2e` pass.\n\nPool cuts are worked out only in the front end, so the change is all in `src/main/frontend/src/app/core/pool-cuts.ts`. No server, database or audit changes were needed.\n\n- **Who counts as on hold:** a person with a hold whose from-date and to-date include the sheet's today (a hold with no to-date never ends). The app's \"as of\" date is used when one is set. A person whose hold is over or hasn't started still gets their normal cut. The \"on hold\" yes/no on a person's row is unchanged and still shows whether they have any hold at all.\n- **How cuts are split:** each remaining member's cut is the pot times their share, divided by the total share of the members who still get a cut, rounded half to even. Retired members already got nothing and still don't. Any leftover cent still goes to the largest share, now picked only among members who get a cut. If nobody gets a cut, every member shows 0.00.\n- **What stays the same:** the pool's total share and its balanced yes/no don't change because of a hold. With no one on hold, the cuts are exactly what they were before.\n- **Pools inside pools:** this also applies to a pool that is a member of another pool. Its own cut is split among its members who are not on hold.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4295,
+        "num_turns": 11,
+        "duration_ms": 292673,
+        "duration_api_ms": 42623,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp120.agent.jsonl",
+  "agent_diff_file": "cp120.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
