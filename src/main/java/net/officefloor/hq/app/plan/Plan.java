@@ -31,4 +31,9 @@ public record Plan(long id, String sheetId, long personId, long amountCents, Loc
         }
         return out;
     }
+
+    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order. */
+    public java.util.List<LocalDate> nextDates(LocalDate today, int count) {
+        return dates(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
+    }
 }

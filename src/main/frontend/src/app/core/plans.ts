@@ -5,7 +5,7 @@ import { Claims } from './claims';
 
 /**
  * A person's plan: an amount, a start, either every N days or monthly on a day of the month (`day`, null for an
- * every-N-days plan) and an end, with how many claims it has made so far.
+ * every-N-days plan) and an end, with how many claims it has made so far and its next dates after the sheet's today.
  */
 export interface Plan {
   id: string;
@@ -16,6 +16,8 @@ export interface Plan {
   end: string;
   generated: number;
   day: number | null;
+  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+  nextDates: string;
 }
 
 /** The plan form's fields as typed. */

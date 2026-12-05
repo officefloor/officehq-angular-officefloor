@@ -5,7 +5,7 @@ import { Session } from '../../core/session';
 
 // One person's plans: a form that adds one (an amount, a start, every N days or monthly on a day
 // of the month, and an end) and the list, in the
-// order they were added, each with how many claims it has made so far.
+// order they were added, each with how many claims it has made so far and its next five dates.
 @Component({
   selector: 'app-person-plans',
   template: `
@@ -68,6 +68,7 @@ import { Session } from '../../core/session';
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+            — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
           </li>
         }
       </ul>
