@@ -52,6 +52,8 @@ export interface Person {
   pastRetirements: Hold[];
   /** The person's tags: lower-cased, sorted, comma separated without spaces; "" when none. */
   tags?: string;
+  /** The person's snapshot lines, oldest first: the day being left and their due-total on it ("n/a" when none). */
+  snapshots?: string[];
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */

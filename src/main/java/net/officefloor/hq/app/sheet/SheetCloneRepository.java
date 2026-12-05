@@ -91,6 +91,12 @@ public class SheetCloneRepository {
                     + " SELECT ?, from_date, to_date FROM person_retirement WHERE id = ?",
                     people.get(owner("person_retirement", id)), id);
         }
+        for (Long id : ids("SELECT s.id FROM person_snapshot s JOIN person p ON p.id = s.person_id"
+                + " WHERE p.sheet_id = ? ORDER BY s.id", from)) {
+            jdbc.update("INSERT INTO person_snapshot (person_id, left_date, due_cents)"
+                    + " SELECT ?, left_date, due_cents FROM person_snapshot WHERE id = ?",
+                    people.get(owner("person_snapshot", id)), id);
+        }
         for (Long id : ids("SELECT a.id FROM person_alias a JOIN person p ON p.id = a.person_id"
                 + " WHERE p.sheet_id = ? ORDER BY a.id", from)) {
             jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) SELECT ?, ?, alias FROM person_alias"

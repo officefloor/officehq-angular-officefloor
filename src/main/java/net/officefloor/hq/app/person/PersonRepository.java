@@ -26,6 +26,8 @@ public class PersonRepository {
                     + " FROM person_alias pa WHERE pa.person_id = person.id) AS alias_list,"
                     + " (SELECT LISTAGG(CAST(pr.from_date AS VARCHAR) || ':' || CAST(pr.to_date AS VARCHAR), ',')"
                     + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS retirement_list,"
+                    + " (SELECT LISTAGG(CAST(ps.left_date AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_cents AS VARCHAR), 'n/a'), ',')"
+                    + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
 
     private final JdbcTemplate jdbc;
@@ -45,7 +47,8 @@ public class PersonRepository {
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
                 rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
-                rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"));
+                rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"),
+                snapshots(rs.getString("snapshot_list")));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -61,6 +64,25 @@ public class PersonRepository {
                 .sorted(java.util.Comparator.comparing(GradeFrom::from,
                         java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
                 .toList();
+    }
+
+    /** The person's snapshot lines from "day cents" entries (cents "n/a" when none), oldest first. */
+    private static List<String> snapshots(String joined) {
+        if (joined == null || joined.isBlank()) return List.of();
+        return java.util.Arrays.stream(joined.split(","))
+                .map(String::trim)
+                .map(e -> {
+                    int at = e.indexOf(' ');
+                    String cents = e.substring(at + 1);
+                    return e.substring(0, at) + " "
+                            + (cents.equals("n/a") ? "n/a" : net.officefloor.hq.app.claim.Claim.money(Long.parseLong(cents)));
+                })
+                .toList();
+    }
+
+    /** Records a snapshot for the person: the day being left and their due-total on it (null: n/a). */
+    public void addSnapshot(long personId, java.time.LocalDate day, Long dueCents) {
+        jdbc.update("INSERT INTO person_snapshot (person_id, left_date, due_cents) VALUES (?, ?, ?)", personId, day, dueCents);
     }
 
     /** The person's holds from "from:to" pairs (blank to: open-ended), in the order they were added. */
@@ -374,6 +396,7 @@ public class PersonRepository {
         combineStatements(f, t);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_snapshot WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
         jdbc.update("UPDATE plan SET person_id = ? WHERE person_id = ?", t, f);
@@ -447,6 +470,7 @@ public class PersonRepository {
         combineStatements(f, t);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_snapshot WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
         jdbc.update("DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", f);
