@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f9239fed639a3be4b133d5b2aa5afa59cb587bdf",
+  "reset_sha": "",
+  "preagent_sha": "938205cab5da4196e483e0f7a3543603c41b2dd4",
+  "prev_sha": "938205cab5da4196e483e0f7a3543603c41b2dd4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8577358,
+    "input_tokens": 48,
+    "output_tokens": 9323,
+    "cache_read_tokens": 1102179,
+    "cache_creation_tokens": 56331,
+    "num_turns": 24,
+    "duration_ms": 837887,
+    "duration_api_ms": 91276,
+    "model": "claude-opus-5-5",
+    "session_id": "3efe82fc-7e6b-4f3e-a2a3-4157a8dd0690",
+    "stop_reason": "success",
+    "result_text": "Rate import works, and all 4 Playwright tests in `bin/e2e` pass. Two earlier runs failed for machine reasons, not the code: the first time the server took 89s to start, longer than `bin/e2e`'s 60s wait, and the second time the Java runtime itself crashed under heavy machine load. I deleted the crash files it left in the project root.\n\n**How it behaves**\n- There's a new **Import rates** box in the Rates panel. You paste lines of `grade,rate,from,to`, and the last two can be left out or blank. Blank lines are skipped.\n- Every line is checked with the same rules as the rate form before anything is saved. If any line fails, or there are no lines at all, an error naming the line shows and nothing is set or written to the audit file.\n- Otherwise each line is set in order exactly as the form would: it replaces any rate for the same grade and from-date and writes `RATE_SET`, followed by the same `ROLLUP`/`TOTALS` lines the form writes.\n- The box then shows how many were set. The old count disappears while an import runs, so two imports with the same result can still be told apart.\n\n**Server**\n- A new endpoint, `POST /api/sheets/{sheetId}/rates/import`. It refuses viewers and archived sheets the same way the rate form does.\n- I moved the rate form's checks out of `ValidateRate` into a shared `RateRules.check`, so the single-rate form and the import use the same rules. They had to go in a separate class because the framework won't start when a step class has more than one public method.\n- The import itself is in `ValidateRateImport` and `SetImportedRates`, with a few small request/response types.\n\n**Front end**\n- `Rates.importRates()` in `core/rates.ts`, which reloads the rates list after an import.\n- The box is a new component, `features/import-rates/import-rates-box.ts`, built like the existing people-import box and placed inside the rates panel.\n\nNo database change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8577358,
+        "num_turns": 24,
+        "duration_ms": 837887,
+        "duration_api_ms": 91276,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
