@@ -3,7 +3,8 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { Plans } from '../../core/plans';
 import { Session } from '../../core/session';
 
-// One person's plans: a form that adds one (an amount, a start, every N days and an end) and the list, in the
+// One person's plans: a form that adds one (an amount, a start, every N days or monthly on a day
+// of the month, and an end) and the list, in the
 // order they were added, each with how many claims it has made so far.
 @Component({
   selector: 'app-person-plans',
@@ -33,6 +34,14 @@ import { Session } from '../../core/session';
         [value]="every()"
         (input)="every.set(value($event)); error.set('')"
       />
+      <label [for]="'plan-day-' + personId()">Or monthly on day</label>
+      <input
+        [id]="'plan-day-' + personId()"
+        inputmode="numeric"
+        data-testid="plan-form-day"
+        [value]="day()"
+        (input)="day.set(value($event)); error.set('')"
+      />
       <label [for]="'plan-end-' + personId()">End</label>
       <input
         [id]="'plan-end-' + personId()"
@@ -52,7 +61,11 @@ import { Session } from '../../core/session';
           <li [attr.data-testid]="'plan-row-' + pl.id">
             <span data-testid="plan-amount">{{ pl.amount }}</span>
             from <span data-testid="plan-start">{{ pl.start }}</span>
-            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            @if (pl.day != null) {
+              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+            } @else {
+              every <span data-testid="plan-every">{{ pl.every }}</span> days
+            }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
           </li>
@@ -72,6 +85,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
@@ -93,11 +107,13 @@ export class PersonPlans {
         amount: this.amount(),
         start: this.start(),
         every: this.every(),
+        day: this.day(),
         end: this.end(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';

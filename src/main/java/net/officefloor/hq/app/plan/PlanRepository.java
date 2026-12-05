@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PlanRepository {
 
     private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount_cents, p.start_date,"
-            + " p.every_days, p.end_date, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
+            + " p.every_days, p.end_date, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day FROM plan p";
 
     private final JdbcTemplate jdbc;
 
@@ -24,7 +24,7 @@ public class PlanRepository {
 
     private List<Plan> query(String where, Object... args) {
         return jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
-                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8)),
+                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9)),
                 args);
     }
 
@@ -44,13 +44,22 @@ public class PlanRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount_cents,"
-                    + " start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)", new String[] {"id"});
+                    + " start_date, every_days, end_date, month_day) VALUES (?, ?, ?, ?, ?, ?, ?)", new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setLong(3, plan.amountCents());
             ps.setDate(4, Date.valueOf(plan.start()));
-            ps.setInt(5, plan.every());
+            if (plan.day() > 0) {
+                ps.setNull(5, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(5, plan.every());
+            }
             ps.setDate(6, Date.valueOf(plan.end()));
+            if (plan.day() > 0) {
+                ps.setInt(7, plan.day());
+            } else {
+                ps.setNull(7, java.sql.Types.INTEGER);
+            }
             return ps;
         }, keys);
         return find(keys.getKey().longValue());

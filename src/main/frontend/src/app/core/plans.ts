@@ -3,7 +3,10 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Claims } from './claims';
 
-/** A person's plan: an amount, a start, every N days and an end, with how many claims it has made so far. */
+/**
+ * A person's plan: an amount, a start, either every N days or monthly on a day of the month (`day`, null for an
+ * every-N-days plan) and an end, with how many claims it has made so far.
+ */
 export interface Plan {
   id: string;
   personId: string;
@@ -12,6 +15,7 @@ export interface Plan {
   every: number;
   end: string;
   generated: number;
+  day: number | null;
 }
 
 /** The plan form's fields as typed. */
@@ -19,6 +23,7 @@ export interface PlanFields {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 

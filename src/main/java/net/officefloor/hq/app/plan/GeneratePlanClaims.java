@@ -18,7 +18,8 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * For every plan on the sheet in the order they were added, makes a DRAFT claim with the plan's amount for every
- * plan date (the start, then every N days) up to the end and the sheet's today that has none yet, dated that day
+ * plan date (the start, then every N days; or for a monthly plan its day in every month from the start's month,
+ * on the month's last day when the month is shorter, dates before the start left out) up to the end and the sheet's today that has none yet, dated that day
  * with an empty note, by the claim form's rules: a date the form refuses is skipped and tried again next time.
  * How many were made goes on.
  */
@@ -33,7 +34,7 @@ public class GeneratePlanClaims {
         for (Plan plan : plans.list(sheet.id())) {
             LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
             java.util.Set<LocalDate> done = plans.madeDates(plan.id());
-            for (LocalDate d = plan.start(); !d.isAfter(last); d = d.plusDays(plan.every())) {
+            for (LocalDate d : plan.dates(last)) {
                 if (done.contains(d)) continue;
                 Person person = people.find(sheet.id(), plan.personId());
                 if (person == null) break;

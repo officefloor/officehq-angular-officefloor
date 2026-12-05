@@ -12,6 +12,6 @@ public class CheckPlan {
         if (fields.end().isBefore(start)) {
             throw new InvalidPlanException("The plan's end " + fields.end() + " is before its start " + start + ".");
         }
-        plan.set(new ValidPlan(fields.amountCents(), start, fields.every(), fields.end()));
+        plan.set(new ValidPlan(fields.amountCents(), start, fields.every(), fields.end(), fields.day()));
     }
 }

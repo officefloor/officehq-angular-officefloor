@@ -173,8 +173,8 @@ public class SheetCloneRepository {
         for (Long id : ids("SELECT id FROM plan WHERE sheet_id = ? ORDER BY id", from)) {
             Long person = people.get(owner("plan", id));
             if (person == null) continue;
-            long newPlan = insertCopy("INSERT INTO plan (sheet_id, person_id, amount_cents, start_date, every_days, end_date)"
-                    + " SELECT ?, ?, amount_cents, start_date, every_days, end_date FROM plan WHERE id = ?", to, person, id);
+            long newPlan = insertCopy("INSERT INTO plan (sheet_id, person_id, amount_cents, start_date, every_days, end_date, month_day)"
+                    + " SELECT ?, ?, amount_cents, start_date, every_days, end_date, month_day FROM plan WHERE id = ?", to, person, id);
             jdbc.query("SELECT claim_date, claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date", rs -> {
                 Long claim = claimIds.get(rs.getLong(2));
                 jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", newPlan,
