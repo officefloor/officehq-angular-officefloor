@@ -1,0 +1,19 @@
+# Unlock a period; refused (400, nothing written) for a non-steward or a period already unlocked.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.period.LoadPeriod
+  govern: [ transaction ]
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.period.UnlockPeriod
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.period.RecordPeriodUnlocked
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

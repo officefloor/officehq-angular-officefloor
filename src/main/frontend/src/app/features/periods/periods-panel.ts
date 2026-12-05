@@ -8,7 +8,7 @@ import { Settings } from '../../core/settings';
 import { ImportOpeningsBox } from '../import-openings/import-openings-box';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
-// closed), its cap on each person's open claims (blank: none) and whether it is closed, with a button that closes it and one that reopens it (by the roles the permission matrix allows).
+// closed), its cap on each person's open claims (blank: none) and whether it is closed, with a button that closes it and one that reopens it, whether it is locked with buttons that lock and unlock it (a steward only) (by the roles the permission matrix allows).
 @Component({
   selector: 'app-periods-panel',
   imports: [ImportOpeningsBox],
@@ -106,6 +106,11 @@ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
               [attr.aria-label]="'Soft-close period ' + p.name">Soft-close</button>
             <button type="button" data-testid="period-reopen" (click)="reopen(p)"
               [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+            — locked <span data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="period-lock" (click)="setLocked(p, true)"
+              [attr.aria-label]="'Lock period ' + p.name">Lock</button>
+            <button type="button" data-testid="period-unlock" (click)="setLocked(p, false)"
+              [attr.aria-label]="'Unlock period ' + p.name">Unlock</button>
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="period-error">{{ message }}</p>
             }
@@ -178,6 +183,19 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
+    }
+  }
+
+  /** Locks or unlocks a period (a steward only); a refusal shows the error on its row. */
+  protected async setLocked(p: Period, lock: boolean): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+    try {
+      await this.periods.setLocked(sheet.id, this.session.user() ?? '', p.id, lock);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.update((m) => ({ ...m, [p.id]: reason || `The period could not be ${lock ? 'locked' : 'unlocked'}.` }));
     }
   }
 

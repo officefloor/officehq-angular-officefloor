@@ -30,14 +30,14 @@ public class PeriodRepository {
                     personCarried.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(4));
                 },
                 sheetId);
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period"
+        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
                         Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft"),
                         (Integer) rs.getObject("claim_cap", Integer.class),
-                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of()))),
+                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("locked")),
                 sheetId);
     }
 
@@ -84,6 +84,11 @@ public class PeriodRepository {
     public void reopen(long id) {
         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
+    }
+
+    /** Locks or unlocks the period. */
+    public void setLocked(long id, boolean locked) {
+        jdbc.update("UPDATE period SET locked = ? WHERE id = ?", locked, id);
     }
 
     /** Locks the sheet's row so periods are added to it one at a time. */

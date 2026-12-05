@@ -22,6 +22,8 @@ export interface Period {
   cap?: string;
   /** Each person's carried figure fixed when it was closed or soft-closed, two decimals, by person id; empty while open. */
   personCarried?: Record<string, string>;
+  /** Locked by a steward: it cannot be reopened until unlocked. */
+  locked?: boolean;
 }
 
 /** A date: yyyy-mm-dd. */
@@ -108,6 +110,18 @@ export class Periods {
     const period = await firstValueFrom(
       this.http.post<Period>(
         `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/soft-close`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
+  }
+
+  /** Locks (or unlocks) a period, by a steward only; rejects (and changes nothing) when refused. */
+  async setLocked(sheetId: string, user: string, id: string, lock: boolean): Promise<void> {
+    const period = await firstValueFrom(
+      this.http.post<Period>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/${lock ? 'lock' : 'unlock'}`,
         null,
         { headers: headers(user) },
       ),
