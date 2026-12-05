@@ -41,6 +41,31 @@ import { Session } from '../../core/session';
       @if (error()) {
         <p role="alert" data-testid="period-form-error">{{ error() }}</p>
       }
+      <form (submit)="generate($event)">
+        <label for="period-generate-from">Generate monthly from</label>
+        <input
+          id="period-generate-from"
+          type="date"
+          data-testid="period-generate-from"
+          [value]="genFrom()"
+          (input)="genFrom.set(value($event)); genError.set('')"
+        />
+        <label for="period-generate-to">to</label>
+        <input
+          id="period-generate-to"
+          type="date"
+          data-testid="period-generate-to"
+          [value]="genTo()"
+          (input)="genTo.set(value($event)); genError.set('')"
+        />
+        <button type="submit" data-testid="period-generate">Generate periods</button>
+        @if (generated() !== null) {
+          Made <span data-testid="period-generated">{{ generated() }}</span>
+        }
+      </form>
+      @if (genError()) {
+        <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+      }
       <ul data-testid="period-list">
         @for (p of periods.sorted(); track p.id) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -77,6 +102,13 @@ export class PeriodsPanel {
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
 
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal('');
+  /** How many periods the last generate made; null while one runs or before any. */
+  protected readonly generated = signal<number | null>(null);
+  protected readonly generating = signal(false);
+
   /** Each period's live due-total in cents, by period id. */
   protected readonly dueTotals = inject(Figures).periodDues;
 
@@ -103,6 +135,35 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
+    }
+  }
+
+  /** Generates monthly periods between the two dates (blank: the sheet's today); shows how many were made. */
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set('');
+    this.generated.set(null);
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const from = this.genFrom().trim() || sheet.today;
+    const to = this.genTo().trim() || sheet.today;
+    if (!DATE_PATTERN.test(from) || !DATE_PATTERN.test(to)) {
+      this.genError.set('The from-date and to-date must be dates (yyyy-mm-dd).');
+      return;
+    }
+    if (to < from) {
+      this.genError.set('The to-date must be on or after the from-date.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generate(sheet.id, this.session.user() ?? '', from, to));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.genError.set(reason || 'The periods could not be generated.');
+    } finally {
+      this.generating.set(false);
     }
   }
 

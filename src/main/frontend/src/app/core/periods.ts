@@ -57,6 +57,20 @@ export class Periods {
     this.list.update((l) => [...l.filter((p) => p.id !== period.id), period]);
   }
 
+  /** Generates monthly periods between two dates; resolves to how many were made; rejects (and changes nothing) when refused. */
+  async generate(sheetId: string, user: string, from: string, to: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/generate`,
+        { from, to },
+        { headers: headers(user) },
+      ),
+    );
+    const ids = new Set(result.periods.map((p) => p.id));
+    this.list.update((l) => [...l.filter((p) => !ids.has(p.id)), ...result.periods]);
+    return result.made;
+  }
+
   /** Closes a period, fixing its due-total; rejects (and changes nothing) when refused. */
   async close(sheetId: string, user: string, id: string): Promise<void> {
     const period = await firstValueFrom(
