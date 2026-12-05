@@ -343,4 +343,36 @@ public class ClaimRepository {
                 }, sheetId);
         return batches;
     }
+
+    /**
+     * Moves all of a person's claims to another sheet, listed there in the order they were added, keeping their
+     * status, dates, notes, tags, settled figures, logs and comments, each unbound from any statement figure and
+     * losing its reference and bulk-settle batch. Each claim that had a number is numbered afresh on the other
+     * sheet by {@code numberer}, in the order they were opened (the sheet's today when each was first opened, then
+     * the order they were added).
+     */
+    public void transferAll(String fromSheetId, String toSheetId, long personId,
+            java.util.function.Function<Claim, String> numberer) {
+        record Moving(long id, boolean numbered, LocalDate openedOn, String tags) {}
+        List<Moving> moving = jdbc.query("SELECT c.id, c.claim_label, c.claim_date, c.tags,"
+                + " (SELECT MIN(l.on_date) FROM claim_log l WHERE l.sheet_id = c.sheet_id AND l.claim_id = c.id"
+                + " AND l.status = 'OPEN') AS opened_on"
+                + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.list_order, c.id",
+                (rs, i) -> new Moving(rs.getLong("id"), rs.getString("claim_label") != null,
+                        rs.getDate("opened_on") != null ? rs.getDate("opened_on").toLocalDate()
+                                : rs.getDate("claim_date").toLocalDate(), rs.getString("tags")),
+                fromSheetId, personId);
+        for (Moving m : moving) {
+            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, stated = FALSE, stated_due_cents = NULL,"
+                    + " settle_batch = NULL, claim_number = NULL, claim_label = NULL WHERE id = ?", toSheetId, m.id());
+            jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());
+            jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());
+            jdbc.update("UPDATE claim_lock SET sheet_id = ? WHERE claim_id = ?", toSheetId, m.id());
+            bumpListOrder(toSheetId, m.id());
+            noteTags(toSheetId, m.tags());
+        }
+        moving.stream().filter(Moving::numbered)
+                .sorted(java.util.Comparator.comparing(Moving::openedOn).thenComparingLong(Moving::id))
+                .forEach(m -> numberer.apply(find(toSheetId, m.id())));
+    }
 }

@@ -303,4 +303,22 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", t, from.sheetId(), from.name());
         jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
     }
+
+    /**
+     * Moves the person to another sheet (their claims moved separately): their grades, terms, contact and aliases
+     * go with them; their patron links (both ways), pool memberships, closed-period figures, statements, holds and
+     * watches are dropped, and their statement count starts again at 0.
+     */
+    public void transfer(Person person, String toSheetId) {
+        long id = person.id();
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+        jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
+                + " statement_date = NULL, version = version + 1 WHERE id = ?", toSheetId, id);
+    }
 }

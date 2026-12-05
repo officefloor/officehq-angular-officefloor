@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpBackend, HttpClient, HttpHeaders } from '@angular/common/http';
 import { EnvironmentInjector, Injectable, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AsOf } from './as-of';
@@ -24,24 +24,32 @@ interface SheetFigures {
 /**
  * The consolidated figures over the active sheet and all its descendants (its children — the sheets naming it as
  * their parent — theirs, and so on): the number of people, and each sheet's due-total and overdue-total as that
- * sheet shows them, added up. The active sheet counts live; its descendants as read when the sheet was loaded.
+ * sheet shows them, added up. The figures are always the live ones, whatever as-of date the screen is shown at:
+ * the active sheet counts live from this screen (or, while an as-of date is set, as read live when it was set);
+ * its descendants as read live when the sheet was loaded.
  */
 @Injectable({ providedIn: 'root' })
 export class Consolidated {
-  private readonly http = inject(HttpClient);
   private readonly injector = inject(EnvironmentInjector);
   private readonly session = inject(Session);
   private readonly people = inject(People);
   private readonly figures = inject(Figures);
   private readonly asOf = inject(AsOf);
 
+  /** Reads the store with no as-of date, so the sheets read here are always live. */
+  private readonly backend = inject(HttpBackend);
+
   /** The descendants' figures added up. */
   private readonly descendants = signal<SheetFigures>({ people: 0, due: 0, overdue: 0 });
+  /** The active sheet's live figures, read while an as-of date is set (null: count it from this screen). */
+  private readonly active = signal<SheetFigures | null>(null);
   private run = 0;
 
-  readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
-  readonly dueTotal = computed(() => this.figures.dueTotal() + this.descendants().due);
-  readonly overdueTotal = computed(() => this.figures.sheetOverdue().total + this.descendants().overdue);
+  readonly peopleCount = computed(() => (this.active()?.people ?? this.people.list().length) + this.descendants().people);
+  readonly dueTotal = computed(() => (this.active()?.due ?? this.figures.dueTotal()) + this.descendants().due);
+  readonly overdueTotal = computed(
+    () => (this.active()?.overdue ?? this.figures.sheetOverdue().total) + this.descendants().overdue,
+  );
 
   constructor() {
     effect(() => {
@@ -55,10 +63,16 @@ export class Consolidated {
   private async refresh(sheetId: string | null, user: string): Promise<void> {
     const run = ++this.run;
     this.descendants.set({ people: 0, due: 0, overdue: 0 });
+    this.active.set(null);
     if (!sheetId) return;
+    if (this.asOf.date()) {
+      const live = await this.figuresOf(sheetId, user);
+      if (run !== this.run) return;
+      this.active.set(live);
+    }
     try {
       const ids = await firstValueFrom(
-        this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`, {
+        new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`, {
           headers: new HttpHeaders({ 'X-User': user }),
         }),
       );
@@ -76,14 +90,30 @@ export class Consolidated {
     }
   }
 
-  /** A sheet's figures as its own screen shows them, worked out by the same services on a copy of their own. */
+  /**
+   * A sheet's live figures as its own screen shows them, worked out by the same services on a copy of their own
+   * that reads the store with no as-of date.
+   */
   private async figuresOf(id: string, user: string): Promise<SheetFigures> {
     const child = createEnvironmentInjector(
-      [AsOf, People, Claims, Rates, Periods, Holidays, VoidReasons, Pools, Templates, Settings, Session, Figures],
+      [
+        { provide: HttpClient, useValue: new HttpClient(this.backend) },
+        AsOf,
+        People,
+        Claims,
+        Rates,
+        Periods,
+        Holidays,
+        VoidReasons,
+        Pools,
+        Templates,
+        Settings,
+        Session,
+        Figures,
+      ],
       this.injector,
     );
     try {
-      child.get(AsOf).date.set(this.asOf.date());
       const session = child.get(Session);
       session.user.set(user);
       await session.loadSheet(id);

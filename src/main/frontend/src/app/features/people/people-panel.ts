@@ -408,6 +408,23 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               Merge
             </button>
+            <label [for]="'transfer-to-' + p.id">Transfer to sheet</label>
+            <input
+              [id]="'transfer-to-' + p.id"
+              type="text"
+              data-testid="person-transfer-to"
+              [value]="transferTo()[p.id] ?? ''"
+              (input)="setTransferTo(p.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-transfer"
+              [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'"
+              [attr.aria-busy]="transferring()[p.id] ?? false"
+              (click)="transfer(p)"
+            >
+              Transfer
+            </button>
             @if (patronError()[p.id]; as message) {
               <p role="alert" data-testid="person-patron-error">{{ message }}</p>
             }
@@ -474,6 +491,10 @@ export class PeoplePanel {
   protected readonly mergeChoice = signal<Record<string, string>>({});
   /** A merge is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly merging = signal<Record<string, boolean>>({});
+  /** The sheet id typed to transfer a person's row to, by person id. */
+  protected readonly transferTo = signal<Record<string, string>>({});
+  /** A transfer is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly transferring = signal<Record<string, boolean>>({});
   /** The patron chosen in a person's row, by person id. */
   protected readonly patronChoice = signal<Record<string, string>>({});
   /** A patron is waiting to be added, by person id; another press meanwhile is ignored. */
@@ -806,6 +827,48 @@ export class PeoplePanel {
       this.setRowError(p.id, reason || 'The person could not be merged.');
     } finally {
       this.merging.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  protected setTransferTo(id: string, toSheetId: string): void {
+    this.transferTo.update((m) => ({ ...m, [id]: toSheetId }));
+    this.setRowError(id, '');
+  }
+
+  /**
+   * Transfers the person to the sheet entered; the person's row then goes, and the people, claims and pools
+   * show as the store now has them. A refusal shows the error on the row.
+   */
+  protected async transfer(p: Person): Promise<void> {
+    if (this.transferring()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const toSheetId = (this.transferTo()[p.id] ?? '').trim();
+    if (!toSheetId) {
+      this.setRowError(p.id, 'Enter the id of the sheet to transfer to.');
+      return;
+    }
+    const user = this.session.user() ?? '';
+    this.transferring.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.transfer(sheet.id, user, p.id, toSheetId);
+      this.transferTo.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+      try {
+        await this.claims.reload(sheet.id, user);
+        this.pools.list.set(await this.pools.fetch(sheet.id, user));
+      } catch {
+        // the transfer was made; the claims and pools show it on the next load
+      }
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The person could not be transferred.');
+    } finally {
+      this.transferring.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 

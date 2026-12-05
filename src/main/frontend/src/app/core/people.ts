@@ -250,6 +250,26 @@ export class People {
     this.list.set(await this.fetch(sheetId, user));
   }
 
+  /**
+   * Transfers the person to another sheet by id (a steward only); rejects (and changes nothing) when refused.
+   * Shows the people as they now are, the transferred person gone.
+   */
+  async transfer(sheetId: string, user: string, id: string, toSheetId: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/transfer`,
+        { toSheetId },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.update((s) => {
+      const next = new Set(s);
+      next.delete(id);
+      return next;
+    });
+    this.list.set(await this.fetch(sheetId, user));
+  }
+
   /** Gives the person an alias; rejects (and changes nothing) when refused. */
   async addAlias(sheetId: string, user: string, id: string, alias: string): Promise<void> {
     const person = await firstValueFrom(
