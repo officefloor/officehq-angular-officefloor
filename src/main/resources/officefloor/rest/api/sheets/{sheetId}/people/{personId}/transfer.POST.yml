@@ -1,7 +1,9 @@
 # A steward transfers the person to another sheet by id (PERSON_TRANSFERRED on both sheets, each followed by its
 # rollup lines): they arrive there with their grades, terms, contact, aliases and claims, and leave this sheet
-# entirely. Refused (400, nothing written) for anyone else, a retired person, this sheet's own id, or a name,
-# alias or contact already on the other sheet. Validate first so a bad body is a 400.
+# entirely. Refused (400, nothing written) for anyone else, a retired person, this sheet's own id, a name or
+# alias matching two people there, a retired person to merge into, or a contact already there. A name or alias
+# already on the other sheet merges the arriving person into that person (PERSON_MERGED after the arrival line).
+# Validate first so a bad body is a 400.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate

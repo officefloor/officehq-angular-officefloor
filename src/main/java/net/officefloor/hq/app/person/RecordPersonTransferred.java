@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Audits the transfer on both sheets: this sheet PERSON_TRANSFERRED name= to= then its rollup lines (the person
- * leaving counts as a move), the other PERSON_TRANSFERRED name= from= then its rollup lines; the person as they
+ * leaving counts as a move), the other PERSON_TRANSFERRED name= from= (then
+ * PERSON_MERGED from= into= when they merged into someone there) then its rollup lines; the person as they
  * now are on the other sheet goes on.
  */
 public class RecordPersonTransferred {
@@ -22,8 +23,12 @@ public class RecordPersonTransferred {
         audit.record(AuditLine.of("PERSON_TRANSFERRED", from.sheetId(), user, "name=" + from.name(),
                 "to=" + to.sheetId()));
         rollup.record(from.sheetId(), user, before, true);
-        audit.record(AuditLine.of("PERSON_TRANSFERRED", to.sheetId(), user, "name=" + to.name(),
+        audit.record(AuditLine.of("PERSON_TRANSFERRED", to.sheetId(), user, "name=" + from.name(),
                 "from=" + from.sheetId()));
+        if (transferred.merged()) {
+            audit.record(AuditLine.of("PERSON_MERGED", to.sheetId(), user, "from=" + from.name(),
+                    "into=" + to.name()));
+        }
         rollup.record(to.sheetId(), user, transferred.targetBefore());
         return to;
     }

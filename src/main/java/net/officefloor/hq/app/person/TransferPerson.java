@@ -15,9 +15,12 @@ import net.officefloor.plugin.variable.Val;
  * contact, aliases and their claims (status, dates, notes, tags, settled figures and logs kept; each numbered
  * claim takes the other sheet's next number, in the order they were opened; statement figures and references
  * dropped, the statement count back to 0), and leave this sheet entirely (patron links, pool memberships,
- * holds and watches dropped). Refused, changing nothing, for a user who is not a steward, a retired person,
- * this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet
- * (a name or alias also when already used on another sheet of its tree).
+ * holds and watches dropped). When the other sheet already has a person with the arriving name or one of their
+ * aliases (as names are compared), the arriving person is merged into them as a merge does: their claims come after
+ * the other's (bound figures lost), their name and aliases join the other's aliases, and the rest is dropped.
+ * Refused, changing nothing, for a user who is not a steward, a retired person,
+ * this sheet's own id, an archived sheet, a retired person to merge into, names matching two people there,
+ * a contact already on the other sheet (when not merging), or a name or alias when already used on another sheet of its tree).
  */
 public class TransferPerson {
     public PersonTransferred apply(@Val ValidTransfer request, @Val Person person, HttpServletRequest http,
@@ -39,15 +42,22 @@ public class TransferPerson {
             throw new InvalidPersonException("Sheet " + to + " is archived.");
         }
         sheets.loadOrCreate(to, user);
-        if (repository.nameInUse(to, person.name(), null)) {
-            throw new InvalidPersonException(person.name() + " is already on sheet " + to + ".");
+        Person into = mergeTarget(repository, to, person);
+        if (into != null && into.retired()) {
+            throw new InvalidPersonException(into.name() + " on sheet " + to + " is retired; nobody can be merged into them.");
         }
-        for (String alias : person.aliases()) {
-            if (repository.nameInUse(to, alias, null)) {
-                throw new InvalidPersonException("The alias " + alias + " is already on sheet " + to + ".");
+        if (into == null) {
+            if (repository.nameInUse(to, person.name(), null)) {
+                throw new InvalidPersonException(person.name() + " is already on sheet " + to + ".");
+            }
+            for (String alias : person.aliases()) {
+                if (repository.nameInUse(to, alias, null)) {
+                    throw new InvalidPersonException("The alias " + alias + " is already on sheet " + to + ".");
+                }
             }
         }
-        java.util.List<String> toTree = sheets.tree(to);
+        java.util.List<String> toTree = new java.util.ArrayList<>(sheets.tree(to));
+        toTree.remove(to);
         if (repository.nameInSheets(toTree, person.name(), person.id())) {
             throw new InvalidPersonException(person.name() + " is already in use in the tree of sheet " + to + ".");
         }
@@ -56,14 +66,45 @@ public class TransferPerson {
                 throw new InvalidPersonException("The alias " + alias + " is already in use in the tree of sheet " + to + ".");
             }
         }
-        if (person.contact() != null && repository.contactInUse(to, person.contact(), null)) {
+        if (into == null && person.contact() != null && repository.contactInUse(to, person.contact(), null)) {
             throw new InvalidPersonException("The contact " + person.contact() + " is already on sheet " + to + ".");
+        }
+        if (into != null) {
+            repository.lock(Math.min(person.id(), into.id()));
+            repository.lock(Math.max(person.id(), into.id()));
+            Figures targetBefore = rollup.figures(to);
+            claims.transferAll(from, to, person.id(), numbering::next);
+            claims.moveAll(to, person.id(), into.id());
+            repository.mergeArriving(person, into);
+            return new PersonTransferred(person, repository.find(to, into.id()), targetBefore, true);
         }
         repository.lock(person.id());
         Figures targetBefore = rollup.figures(to);
         repository.transfer(person, to);
         claims.transferAll(from, to, person.id(),
                 numbering::next);
-        return new PersonTransferred(person, repository.find(to, person.id()), targetBefore);
+        return new PersonTransferred(person, repository.find(to, person.id()), targetBefore, false);
+    }
+
+    /**
+     * The person on the other sheet the arriving person merges into: the one whose name or alias equals (as names
+     * are compared) the arriving name or one of their aliases; null when none. Refused when those match two people.
+     */
+    private static Person mergeTarget(PersonRepository repository, String to, Person person)
+            throws InvalidPersonException {
+        Person into = null;
+        java.util.List<String> names = new java.util.ArrayList<>();
+        names.add(person.name());
+        names.addAll(person.aliases());
+        for (String name : names) {
+            Person match = repository.findByName(to, name);
+            if (match == null) continue;
+            if (into != null && into.id() != match.id()) {
+                throw new InvalidPersonException(person.name() + " matches both " + into.name() + " and "
+                        + match.name() + " on sheet " + to + ".");
+            }
+            into = match;
+        }
+        return into;
     }
 }

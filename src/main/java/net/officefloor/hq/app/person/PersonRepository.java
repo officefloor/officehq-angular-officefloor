@@ -386,4 +386,39 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
                 + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
     }
+
+    /**
+     * Merges a person arriving from another sheet into a person on that sheet (the arriving person's claims already
+     * moved to them): the arriving name and aliases become the other's aliases on that sheet, as a merge does (only
+     * one exactly the other's name or one of their aliases is not repeated); everything else the arriving
+     * person had (patron links, pool memberships, closed-period figures, statements, holds, retirements, watches,
+     * grades and contact) is dropped, and they leave their sheet.
+     */
+    public void mergeArriving(Person from, Person into) {
+        long f = from.id();
+        long t = into.id();
+        String to = into.sheetId();
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        taken.add(into.name().trim());
+        for (String a : into.aliases()) taken.add(a.trim());
+        List<String> arriving = new java.util.ArrayList<>(from.aliases());
+        arriving.add(from.name());
+        jdbc.update("DELETE FROM person_alias WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", f, f);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person WHERE id = ?", f);
+        for (String alias : arriving) {
+            String trimmed = alias.trim();
+            if (taken.add(trimmed)) {
+                jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", t, to, trimmed);
+            }
+        }
+        jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
+    }
 }
