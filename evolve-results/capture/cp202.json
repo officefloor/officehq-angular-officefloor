@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5c4c182e5e3ab95360f927c6c348f9d737795c61",
+  "reset_sha": "",
+  "preagent_sha": "0ed64d25a90cf56261506a212ba602d3a3a41e1d",
+  "prev_sha": "0ed64d25a90cf56261506a212ba602d3a3a41e1d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6027904000000001,
+    "input_tokens": 34,
+    "output_tokens": 6692,
+    "cache_read_tokens": 616792,
+    "cache_creation_tokens": 43182,
+    "num_turns": 17,
+    "duration_ms": 438323,
+    "duration_api_ms": 65828,
+    "model": "claude-opus-5-5",
+    "session_id": "cdf130db-6b13-4502-a937-1b8b2d2acf96",
+    "stop_reason": "success",
+    "result_text": "The snapshot comparison is in, and all 4 tests in `bin/e2e` pass.\n\nThe app already stored a snapshot for each person whenever the sheet's today moved off a day, so I didn't need to change the server or the stored data. The change is in the front end:\n\n- **New compare box** (`features/snapshot-compare/snapshot-compare-box.ts`, placed in the people panel): it has a from-date (`snapshot-from`), a to-date (`snapshot-to`) and a Compare button (`snapshot-compare`). Pressing Compare lists one `snapshot-line` per person in list order, as `<name> <then> <now>`:\n  - `then` is the person's snapshot for the from-date, or empty if there is none.\n  - `now` is the snapshot for the to-date, or the person's due-total now when the to-date is blank.\n  - Each line is trimmed, so a missing figure leaves no extra space.\n  - If more than one snapshot exists for the same day (today left that day twice), the latest one is used.\n- **Bug fix in `core/session.ts`**: changing the sheet's today now re-reads the people list. Before, the screen didn't pick up the snapshots it had just written, so in the first run Ben showed only his name instead of \"Ben 0.00 1.00\". This also makes each person's existing snapshot lines on their row update right away.\n\nWhen the sheet is being viewed as of an earlier date, the comparison uses the people as they stood on that date, so it only sees snapshots taken before it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6027904000000001,
+        "num_turns": 17,
+        "duration_ms": 438323,
+        "duration_api_ms": 65828,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

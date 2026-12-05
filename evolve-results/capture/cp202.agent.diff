@@ -1,0 +1,127 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 8081d51f9..c559383a5 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -157,12 +157,15 @@ export class Session {
+         { headers },
+       ),
+     );
+-    // the settings shown are the ones in force on the sheet's today: re-read them for the new today
+-    const [settings, poolHistory] = await Promise.all([
++    // the settings shown are the ones in force on the sheet's today: re-read them for the new today; the people
++    // too, as leaving a day stores a snapshot on each of them
++    const [settings, poolHistory, people] = await Promise.all([
+       this.settings.fetch(sheet.id, this.user() ?? ''),
+       this.poolHistory.fetch(sheet.id, this.user() ?? ''),
++      this.people.fetch(sheet.id, this.user() ?? ''),
+     ]);
+     this.poolHistory.list.set(poolHistory);
++    this.people.list.set(people);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+     this.settings.current.set(settings);
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index c08bd533a..e19efa894 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -17,6 +17,7 @@ import { GeneratePlansBox } from '../plans/generate-plans-box';
+ import { QuickAddBar } from '../quick-add/quick-add-bar';
+ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+ import { ImportPeopleBox } from '../import-people/import-people-box';
++import { SnapshotCompareBox } from '../snapshot-compare/snapshot-compare-box';
+ 
+ const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
+ type SortKey = (typeof SORT_KEYS)[number];
+@@ -30,7 +31,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+ // The people on the sheet: a form that adds a person or edits the one opened, and the list.
+ @Component({
+   selector: 'app-people-panel',
+-  imports: [PersonClaims, PersonPlans, GeneratePlansBox, QuickAddBar, PasteClaimsBox, ImportPeopleBox],
++  imports: [PersonClaims, PersonPlans, GeneratePlansBox, QuickAddBar, PasteClaimsBox, ImportPeopleBox, SnapshotCompareBox],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+@@ -147,6 +148,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+       <app-paste-claims-box />
+       <app-generate-plans-box />
+       <app-import-people-box />
++      <app-snapshot-compare-box />
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+diff --git a/src/main/frontend/src/app/features/snapshot-compare/snapshot-compare-box.ts b/src/main/frontend/src/app/features/snapshot-compare/snapshot-compare-box.ts
+new file mode 100644
+index 000000000..c9602372e
+--- /dev/null
++++ b/src/main/frontend/src/app/features/snapshot-compare/snapshot-compare-box.ts
+@@ -0,0 +1,70 @@
++import { Component, computed, inject, signal } from '@angular/core';
++import { money } from '../../core/claims';
++import { People, Person } from '../../core/people';
++import { Figures } from '../../core/figures';
++
++// Compares two snapshot dates: per person, in list order, "<name> <then> <now>" — then the due-total of the
++// snapshot taken as the sheet's today left the from-date, now that of the to-date (or the due-total now when the
++// to-date is blank). A figure with no snapshot is empty; each line is trimmed.
++@Component({
++  selector: 'app-snapshot-compare-box',
++  template: `
++    <form (submit)="compare($event)" aria-label="Compare snapshots">
++      <label for="snapshot-from">Snapshot from</label>
++      <input id="snapshot-from" type="date" data-testid="snapshot-from" [value]="from()" (input)="from.set(value($event))" />
++      <label for="snapshot-to">to</label>
++      <input id="snapshot-to" type="date" data-testid="snapshot-to" [value]="to()" (input)="to.set(value($event))" />
++      <button type="submit" data-testid="snapshot-compare">Compare</button>
++    </form>
++    @if (lines(); as ls) {
++      <ul aria-label="Snapshot comparison">
++        @for (l of ls; track $index) {
++          <li data-testid="snapshot-line">{{ l }}</li>
++        }
++      </ul>
++    }
++  `,
++})
++export class SnapshotCompareBox {
++  private readonly people = inject(People);
++  private readonly figures = inject(Figures);
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  /** The dates last compared; null before any comparison. */
++  private readonly compared = signal<{ from: string; to: string } | null>(null);
++
++  protected readonly lines = computed(() => {
++    const c = this.compared();
++    if (!c) return null;
++    return this.people.list().map((p) => {
++      const then = this.snapshotOn(p, c.from);
++      const now = c.to ? this.snapshotOn(p, c.to) : this.dueNow(p);
++      return [p.name, then, now].join(' ').trim().replace(/\s+/g, ' ');
++    });
++  });
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected compare(e: Event): void {
++    e.preventDefault();
++    this.compared.set({ from: this.from().trim(), to: this.to().trim() });
++  }
++
++  /** The due-total of the person's latest snapshot taken as the sheet's today left the day; "" when none. */
++  private snapshotOn(p: Person, day: string): string {
++    if (!day) return '';
++    let found = '';
++    for (const s of p.snapshots ?? []) {
++      const i = s.indexOf(' ');
++      if (i > 0 && s.substring(0, i) === day) found = s.substring(i + 1);
++    }
++    return found;
++  }
++
++  private dueNow(p: Person): string {
++    const d = this.figures.personDue(p);
++    return d === null ? 'n/a' : money(d);
++  }
++}
