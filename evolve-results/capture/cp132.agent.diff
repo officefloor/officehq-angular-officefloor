@@ -1,0 +1,72 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 32e6b6ac6..3e86f1c6c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -136,13 +136,20 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Gives the claim the sheet's next number. The counter is bumped and read in one statement, and its
+-     * row stays locked until the transaction ends, so claims opened at the same moment get distinct
+-     * numbers with no gaps.
++     * Gives the claim the next number of the sequence its sheet's tree shares: one more than the last number given
++     * on any sheet of {@code tree} (the sheet's whole tree, itself included). Every sheet row of the tree is locked
++     * (in id order) until the transaction ends, so claims opened at the same moment anywhere in the tree get
++     * distinct numbers with no gaps; the sheet keeps the number as its last.
+      */
+-    public String assignNextNumber(String sheetId, long id) {
+-        Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+-                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
++    public String assignNextNumber(String sheetId, List<String> tree, long id) {
++        long last = 0;
++        for (String s : tree) {
++            for (Long n : jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE", Long.class, s)) {
++                last = Math.max(last, n);
++            }
++        }
++        long number = last + 1;
++        jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", number, sheetId);
+         String label = String.valueOf(number);
+         jdbc.update("UPDATE claim SET claim_number = ?, claim_label = ? WHERE id = ?", number, label, id);
+         return label;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 8ee896be5..c58aaf61e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -45,7 +45,7 @@ public class OpenClaim {
+         String sheetId = claim.sheetId();
+         LocalDate from = settings.periodNumberingFrom(sheetId);
+         if (from == null || sheets.today(sheetId).isBefore(from)) {
+-            return repository.assignNextNumber(sheetId, claim.id());
++            return repository.assignNextNumber(sheetId, sheets.wholeTree(sheetId), claim.id());
+         }
+         Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
+                 .orElse(null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 2160f59b1..856c44f04 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -100,4 +100,23 @@ public class SheetRepository {
+         out.remove(id);
+         return new java.util.ArrayList<>(out);
+     }
++
++    /**
++     * Every sheet of the sheet's tree, the sheet itself included: its topmost ancestor (among the sheets that exist)
++     * and all that ancestor's descendants, sorted by id.
++     */
++    public java.util.List<String> wholeTree(String id) {
++        java.util.Set<String> up = new java.util.HashSet<>();
++        up.add(id);
++        String root = id;
++        String at = parent(id);
++        while (at != null && exists(at) && up.add(at)) {
++            root = at;
++            at = parent(at);
++        }
++        java.util.TreeSet<String> out = new java.util.TreeSet<>(descendants(root));
++        out.add(root);
++        out.add(id);
++        return new java.util.ArrayList<>(out);
++    }
+ }
