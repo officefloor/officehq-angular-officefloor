@@ -1,0 +1,64 @@
+{
+  "checkpoint": 139,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp139_tree-audit",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The audit viewer, filtered by a name, now also lists the matching lines of the sheet's descendants\n(each sheet's lines newest first, sheets by id, after this sheet's own lines and before the lines\nfrom the sheet a person came from).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe audit viewer, filtered by a name, now also lists the matching lines of the sheet's descendants\n(each sheet's lines newest first, sheets by id, after this sheet's own lines and before the lines\nfrom the sheet a person came from).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5f025ae134a3ee28475f3e2956bfb28483e6d4a5",
+  "reset_sha": "",
+  "preagent_sha": "319b7fd3003afc6146f0f75375b339f9f7cd70c4",
+  "prev_sha": "319b7fd3003afc6146f0f75375b339f9f7cd70c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40742199999999995,
+    "input_tokens": 26,
+    "output_tokens": 3601,
+    "cache_read_tokens": 391050,
+    "cache_creation_tokens": 32136,
+    "num_turns": 14,
+    "duration_ms": 289931,
+    "duration_api_ms": 41858,
+    "model": "claude-opus-5-5",
+    "session_id": "73cafc7f-0441-41a0-b9c4-9eddd04e9b03",
+    "stop_reason": "success",
+    "result_text": "When the audit viewer is filtered by a name, it now also shows the matching lines from the sheet's descendants. `bin/e2e` passes all 4 tests in the spec.\n\nThe change is all on the server, in `src/main/java/net/officefloor/hq/app/audit/RespondWithAuditLines.java`. With a name filter, the list now runs in this order:\n1. This sheet's own lines, newest first.\n2. The matching lines of each descendant (its children, their children and so on). Sheets are sorted by id and each sheet's lines are newest first.\n3. The lines from the sheet the person came from, as before.\n\nIt gets the descendants from the existing `SheetRepository.descendants`, which skips loops in the parent links. With a blank filter the viewer still shows only this sheet's lines. I also added a line to the comment in `audit.GET.yml` describing the new order. No changes were needed to the front end or the stored data.\n\nOne case the request doesn't cover: if the sheet a person came from is also a descendant, its lines about them will appear twice. I left that as is.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40742199999999995,
+        "num_turns": 14,
+        "duration_ms": 289931,
+        "duration_api_ms": 41858,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp139.agent.jsonl",
+  "agent_diff_file": "cp139.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
