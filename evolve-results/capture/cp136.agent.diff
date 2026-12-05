@@ -1,0 +1,144 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 4eb9f4f46..c5cc0be2d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -302,7 +302,7 @@ public class ClaimRepository {
+         List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                 Long.class, sheetId, fromId);
+         for (Long id : ids) {
+-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due_cents = NULL WHERE id = ?", toId, id);
++            jdbc.update("UPDATE claim SET person_id = ? WHERE id = ?", toId, id);
+             bumpListOrder(sheetId, id);
+         }
+     }
+@@ -370,7 +370,7 @@ public class ClaimRepository {
+                                 : rs.getDate("claim_date").toLocalDate(), rs.getString("tags")),
+                 fromSheetId, personId);
+         for (Moving m : moving) {
+-            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, stated = FALSE, stated_due_cents = NULL,"
++            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL,"
+                     + " settle_batch = NULL, claim_number = NULL, claim_label = NULL WHERE id = ?", toSheetId, m.id());
+             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());
+             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, m.id());
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergePerson.java b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+index fecd927da..e51cc78c5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/MergePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+@@ -8,10 +8,11 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * A steward merges the person into another on the sheet: the person's claims move to the other (numbers and dates
+- * kept, listed after the other's in the order they were added, each losing any figure a statement bound), their
++ * kept, listed after the other's in the order they were added, each keeping any figure a statement bound), their
+  * name and aliases become the other's aliases, their patrons are added to the other's and anyone naming them as
+  * patron names the other instead, and their pool memberships move to the other (shares added when already a
+- * member); their statements, holds, watchers and contact are dropped and they leave the sheet. Refused, changing
++ * member); their statement count is added to the other's, whose last statement stays theirs (or, having
++ * none, becomes the person's); their holds, watchers and contact are dropped and they leave the sheet. Refused, changing
+  * nothing, for a user who is not a steward, the person themselves, someone not on the sheet, or either retired.
+  */
+ public class MergePerson {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 3cd2e297b..8a21d2a4e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -371,7 +371,7 @@ public class PersonRepository {
+             }
+         }
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+-        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
++        combineStatements(f, t);
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
+         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
+@@ -382,25 +382,45 @@ public class PersonRepository {
+         jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
+     }
+ 
++    /**
++     * Combines the statements of a person leaving into the person receiving them: the receiving person's count
++     * becomes their own plus the other's; their last statement stays theirs, or, having none, becomes the other's
++     * (with the other's statement history). The leaving person's statements are then gone.
++     */
++    private void combineStatements(long f, long t) {
++        java.util.Map<String, Object> other = jdbc.queryForMap(
++                "SELECT statement_count, stated_total_cents, statement_date FROM person WHERE id = ?", f);
++        int count = ((Number) other.get("statement_count")).intValue();
++        Integer own = jdbc.queryForObject("SELECT statement_count FROM person WHERE id = ?", Integer.class, t);
++        if (own == null || own == 0) {
++            jdbc.update("UPDATE person_statement SET person_id = ? WHERE person_id = ?", t, f);
++            jdbc.update("UPDATE person SET statement_count = statement_count + ?, stated_total_cents = ?,"
++                    + " statement_date = ? WHERE id = ?", count, other.get("stated_total_cents"),
++                    other.get("statement_date"), t);
++        } else {
++            jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
++            jdbc.update("UPDATE person SET statement_count = statement_count + ? WHERE id = ?", count, t);
++        }
++    }
++
+     /**
+      * Moves the person to another sheet (their claims moved separately): their grades, terms, contact, aliases and plans
+-     * go with them; their patron links (both ways), pool memberships, closed-period figures, statements, holds and
+-     * watches are dropped, and their statement count starts again at 0; they keep the sheet they came from.
++     * go with them; their patron links (both ways), pool memberships, closed-period figures, holds and watches are
++     * dropped, while their statements go with them; they keep the sheet they came from.
+      */
+     public void transfer(Person person, String toSheetId) {
+         long id = person.id();
+         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
+         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+-        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+         jdbc.update("UPDATE plan SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+         Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
+                 Long.class, toSheetId);
+-        jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
+-                + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
++        jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?,"
++                + " version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
+         noteTags(toSheetId, person.tags());
+     }
+ 
+@@ -408,8 +428,8 @@ public class PersonRepository {
+      * Merges a person arriving from another sheet into a person on that sheet (the arriving person's claims already
+      * moved to them): the arriving name and aliases become the other's aliases on that sheet, as a merge does (only
+      * one exactly the other's name or one of their aliases is not repeated); everything else the arriving
+-     * person had (patron links, pool memberships, closed-period figures, statements, holds, retirements, watches,
+-     * grades, contact and plans) is dropped, and they leave their sheet.
++     * person had (patron links, pool memberships, closed-period figures, holds, retirements, watches,
++     * grades, contact and plans) is dropped, their statements combine into the other's, and they leave their sheet.
+      */
+     public void mergeArriving(Person from, Person into) {
+         long f = from.id();
+@@ -424,7 +444,7 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", f, f);
+         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", f);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+-        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
++        combineStatements(f, t);
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
+         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 452367238..21ca02309 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -13,11 +13,12 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * A steward transfers the person to another sheet by id: they arrive there with their dated grades, terms,
+  * contact, aliases and their claims (status, dates, notes, tags, settled figures and logs kept; each numbered
+- * claim takes the other sheet's next number, in the order they were opened; statement figures and references
+- * dropped, the statement count back to 0), and leave this sheet entirely (patron links, pool memberships,
++ * claim takes the other sheet's next number, in the order they were opened; statement figures and statements kept,
++ * references dropped), and leave this sheet entirely (patron links, pool memberships,
+  * holds and watches dropped). When the other sheet already has a person with the arriving name or one of their
+  * aliases (as names are compared), the arriving person is merged into them as a merge does: their claims come after
+- * the other's (bound figures lost), their name and aliases join the other's aliases, and the rest is dropped.
++ * the other's (bound figures kept, statement counts added, the other's last
++ * statement kept or, having none, the arriving person's), their name and aliases join the other's aliases, and the rest is dropped.
+  * Refused, changing nothing, for a user who is not a steward, a retired person,
+  * this sheet's own id, an archived sheet, a retired person to merge into, names matching two people there,
+  * a contact already on the other sheet (when not merging), or a name or alias when already used on another sheet of its tree).

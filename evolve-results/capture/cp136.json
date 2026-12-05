@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3ce1d31331db8b09c32d85649623eecf1595efc1",
+  "reset_sha": "",
+  "preagent_sha": "d9a8358f15c8a55f4bc440364df0133c4dfc8b10",
+  "prev_sha": "d9a8358f15c8a55f4bc440364df0133c4dfc8b10",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5751642,
+    "input_tokens": 32,
+    "output_tokens": 6110,
+    "cache_read_tokens": 587101,
+    "cache_creation_tokens": 41927,
+    "num_turns": 16,
+    "duration_ms": 300229,
+    "duration_api_ms": 64790,
+    "model": "claude-opus-5-5",
+    "session_id": "593bd9a4-afb9-4809-82b0-41b27d01187e",
+    "stop_reason": "success",
+    "result_text": "The change is in, and all 4 tests in `bin/e2e` pass: the main \"bindings follow\" test and scenarios 1\u20133.\n\n**Claims keep their statement figure.** Claims used to lose the figure a statement bound them to whenever they moved. They now keep it, both in a merge (`ClaimRepository.moveAll`) and in a transfer (`ClaimRepository.transferAll`). A transfer still clears the claim's reference, number and settle batch, as before.\n\n**Statements combine on a merge.** This covers a plain merge and a transfer that merges into someone already on the other sheet. The receiving person's statement count becomes their own plus the other person's. If they already had statements, their last statement stays theirs and the other person's statement history is dropped. If they had none, they take the other person's last statement and its history. The new `combineStatements` helper in `PersonRepository.java` does this.\n\n**Decision for you:** the request doesn't say what happens when a transfer has no one to merge into. Before, that person's statement count was reset to 0 and their statements were dropped. I now let their statements go with them. Otherwise their claims would show as stated while the person showed 0 statements. The tests don't cover this case, so if you want the old reset kept, it's a two-line change in `PersonRepository.transfer`.\n\n- **Cancelling a statement after a merge:** when both people had statements, cancelling the receiving person's last one goes back to their own previous statement. The other person's history isn't kept, though their count was added.\n- **No database or screen changes:** nothing in the schema or the front end needed to change. I updated the doc comments in `MergePerson`, `TransferPerson` and `PersonRepository` to match the new behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5751642,
+        "num_turns": 16,
+        "duration_ms": 300229,
+        "duration_api_ms": 64790,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
