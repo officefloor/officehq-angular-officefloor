@@ -1,0 +1,120 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index d9c89f765..9f1b76440 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -148,7 +148,7 @@ import {
+           [value]="floorFrom()"
+           (input)="floorFrom.set(value($event)); floorTouched.set(true); settingsError.set('')"
+         />
+-        <label for="setting-terms">Terms in days (a claim is due by its date plus them; blank: 14)</label>
++        <label for="setting-terms">Terms in business days (a claim is due that many business days after its date, skipping weekends and holidays; blank: 14)</label>
+         <input
+           id="setting-terms"
+           inputmode="numeric"
+diff --git a/src/main/java/db/migration/V52__business_day_terms.java b/src/main/java/db/migration/V52__business_day_terms.java
+new file mode 100644
+index 000000000..8c2e65b28
+--- /dev/null
++++ b/src/main/java/db/migration/V52__business_day_terms.java
+@@ -0,0 +1,56 @@
++package db.migration;
++
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.holiday.HolidayRepository;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Terms now count business days. Every claim already on a sheet has its due-by worked out again as the
++ * terms-th business day after its date (skipping Saturdays, Sundays and the sheet's holidays as they are now),
++ * with the terms it was fixed with: the calendar days from its date to its due-by, less the run of holidays its
++ * due-by was moved past.
++ */
++public class V52__business_day_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        var connection = context.getConnection();
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (Statement st = connection.createStatement();
++                ResultSet rs = st.executeQuery("SELECT sheet_id, holiday_date FROM holiday")) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        try (Statement st = connection.createStatement();
++                ResultSet rs = st.executeQuery("SELECT id, sheet_id, claim_date, due_by FROM claim");
++                PreparedStatement update = connection.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            while (rs.next()) {
++                Set<LocalDate> sheetHolidays = holidays.getOrDefault(rs.getString(2), Set.of());
++                LocalDate date = rs.getDate(3).toLocalDate();
++                LocalDate oldDue = rs.getDate(4).toLocalDate();
++                LocalDate anchor = oldDue;
++                while (anchor.isAfter(date) && sheetHolidays.contains(anchor.minusDays(1))) {
++                    anchor = anchor.minusDays(1);
++                }
++                int terms = (int) Math.max(0, ChronoUnit.DAYS.between(date, anchor));
++                LocalDate due = HolidayRepository.businessDaysAfter(date, terms, sheetHolidays);
++                if (!due.equals(oldDue)) {
++                    update.setDate(1, Date.valueOf(due));
++                    update.setLong(2, rs.getLong(1));
++                    update.executeUpdate();
++                }
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+index 874598d31..a7569d8c4 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.holiday;
+ 
+ import java.sql.Date;
++import java.time.DayOfWeek;
+ import java.time.LocalDate;
+ import java.util.HashSet;
+ import java.util.List;
+@@ -34,13 +35,28 @@ public class HolidayRepository {
+         return true;
+     }
+ 
+-    /** The due-by for a claim dated {@code date} with {@code terms} days: date plus terms, moved past any holiday. */
++    /**
++     * The due-by for a claim dated {@code date} with {@code terms}: the terms-th business day after its date,
++     * counting forward from the day after it and skipping every Saturday, Sunday and holiday on the sheet.
++     */
+     public LocalDate dueBy(String sheetId, LocalDate date, int terms) {
+-        Set<LocalDate> holidays = new HashSet<>(list(sheetId));
+-        LocalDate due = date.plusDays(terms);
+-        while (holidays.contains(due)) {
++        return businessDaysAfter(date, terms, new HashSet<>(list(sheetId)));
++    }
++
++    /** The {@code terms}-th business day after {@code date} (the date itself when terms is 0). */
++    public static LocalDate businessDaysAfter(LocalDate date, int terms, Set<LocalDate> holidays) {
++        LocalDate due = date;
++        int counted = 0;
++        while (counted < terms) {
+             due = due.plusDays(1);
++            if (isBusinessDay(due, holidays)) counted++;
+         }
+         return due;
+     }
++
++    /** Whether the day is neither a Saturday, a Sunday nor a holiday. */
++    public static boolean isBusinessDay(LocalDate day, Set<LocalDate> holidays) {
++        DayOfWeek dow = day.getDayOfWeek();
++        return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidays.contains(day);
++    }
+ }
