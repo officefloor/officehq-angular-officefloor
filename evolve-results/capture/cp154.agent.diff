@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index 769f28b59..bd4220b5b 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -364,4 +364,41 @@ export class Figures {
+     }
+     return out;
+   });
++
++  /**
++   * Each period's classic live due-total in cents, by period id: the dues as shown now (as in personPeriodDues) of
++   * the claims due by in it that count by their status now — OPEN, PENDING or SETTLED, not deferred past the
++   * sheet's today nor left out as held or retired (see Claims.countedByPerson).
++   */
++  readonly classicPeriodDues = computed(() => {
++    const today = this.session.sheet()?.today ?? '';
++    const policy = this.settings.policyDate(today);
++    const counted = this.claims.countedByPerson();
++    const out = new Map<string, number>();
++    for (const person of this.people.list()) {
++      for (const c of counted.get(person.id) ?? []) {
++        const period: Period | undefined = this.periods.containing(c.dueBy);
++        if (!period) continue;
++        const halfUp = this.halfUp(c, policy);
++        const due = c.settledDue
++          ? cents(c.settledDue)
++          : (dueWithCharge(
++              c,
++              figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
++              today,
++              (d: string) => this.settings.latePctBp(d),
++              this.settings.floorCents(c.date),
++              halfUp,
++              this.grace(person, c),
++            ) ?? 0);
++        out.set(period.id, (out.get(period.id) ?? 0) + due);
++      }
++    }
++    return out;
++  });
++
++  /** The sheet's classic due-total in cents: everyone's due-total (n/a skipped) added up, with no trimming. */
++  readonly classicDueTotal = computed(() =>
++    this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
++  );
+ }
+diff --git a/src/main/frontend/src/app/features/classic-summary/classic-summary-panel.ts b/src/main/frontend/src/app/features/classic-summary/classic-summary-panel.ts
+new file mode 100644
+index 000000000..0fed8335c
+--- /dev/null
++++ b/src/main/frontend/src/app/features/classic-summary/classic-summary-panel.ts
+@@ -0,0 +1,46 @@
++import { Component, computed, inject } from '@angular/core';
++import { money } from '../../core/claims';
++import { Figures } from '../../core/figures';
++import { Periods } from '../../core/periods';
++
++// The classic summary, shown beside the summary: per period its due-total counting each claim by its status now
++// (fixed once the period is closed), and the sheet's due-total with no trimming.
++@Component({
++  selector: 'app-classic-summary-panel',
++  template: `
++    <section aria-labelledby="classic-summary-heading">
++      <h2 id="classic-summary-heading">Classic summary</h2>
++      <table>
++        <caption>By period</caption>
++        <thead>
++          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
++        </thead>
++        <tbody>
++          @for (p of byPeriod(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.due }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <p>Due total: <span data-testid="classic-due-total">{{ dueTotal() }}</span></p>
++    </section>
++  `,
++})
++export class ClassicSummaryPanel {
++  private readonly periods = inject(Periods);
++  private readonly figures = inject(Figures);
++
++  /** Per period (by from-date): its classic due-total — fixed once closed, else live by each claim's status now. */
++  protected readonly byPeriod = computed(() => {
++    const dues = this.figures.classicPeriodDues();
++    return this.periods.sorted().map((p) => ({
++      name: p.name,
++      due: p.closed ? p.closedTotal : money(dues.get(p.id) ?? 0),
++    }));
++  });
++
++  /** The sheet's due-total with no trimming. */
++  protected readonly dueTotal = computed(() => money(this.figures.classicDueTotal()));
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 13f75a535..f2b0dfcde 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -13,12 +13,13 @@ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
+ import { SummaryPanel } from '../summary/summary-panel';
++import { ClassicSummaryPanel } from '../classic-summary/classic-summary-panel';
+ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
++  imports: [AuditViewer, ClassicSummaryPanel, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -93,6 +94,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+         <app-void-reasons-panel />
+         <app-templates-panel />
+         <app-summary-panel />
++        <app-classic-summary-panel />
+         <app-people-panel />
+         <app-tree-search-box />
+         <app-pools-panel />

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe5d3ae2aeb589b1cf13dee73731b7d10803ba7f",
+  "reset_sha": "",
+  "preagent_sha": "aa7ae77527a6aca0b2f8a427399c0b53e5a2a3e7",
+  "prev_sha": "aa7ae77527a6aca0b2f8a427399c0b53e5a2a3e7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5148868,
+    "input_tokens": 24,
+    "output_tokens": 4641,
+    "cache_read_tokens": 424254,
+    "cache_creation_tokens": 42140,
+    "num_turns": 13,
+    "duration_ms": 284504,
+    "duration_api_ms": 46488,
+    "model": "claude-opus-5-5",
+    "session_id": "0f32d029-b314-43cc-8d51-245e4b3f667b",
+    "stop_reason": "success",
+    "result_text": "I've added the classic summary, and it sits right after the existing summary on the screen. `bin/e2e` passes all 4 tests in the spec.\n\n**What it shows**\n- **Per period:** a due-total (`classic-period-<name>-due-total`). It adds up claims whose due-by date falls in the period and that are OPEN, PENDING or SETTLED now. Each claim counts at the due it shows now. A closed period shows the figure fixed when it closed.\n- **For the sheet:** a due-total (`classic-due-total`) that adds up everyone's due-total with no trimming. People whose due-total is n/a are skipped.\n\n**Two behaviours to know about**\n- **Excluded claims:** I took \"counting each claim by its status now\" to mean the same set the live totals already count. So claims that are deferred past the sheet's today, or left out because their person is on hold or retired, don't count in the per-period classic figure either. The tests pass this way.\n- **Closed periods:** both summaries show the same stored closing figure, which was worked out with the existing summary's rule (each claim's status at the period's end). So after a close, the classic figure may differ from what the status-now rule would give.\n\nThis is a front-end change only, since everything it needs is already loaded. There's no server change, migration or audit record. The work is in three places:\n- Two new figures, `classicPeriodDues` and `classicDueTotal`, in `src/main/frontend/src/app/core/figures.ts`.\n- A new panel in `src/main/frontend/src/app/features/classic-summary/classic-summary-panel.ts`.\n- One line in `features/home/home.ts` that adds the panel to the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5148868,
+        "num_turns": 13,
+        "duration_ms": 284504,
+        "duration_api_ms": 46488,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
