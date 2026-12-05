@@ -1,7 +1,11 @@
 package net.officefloor.hq.app.statement;
 
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.history.SheetHistory;
+import net.officefloor.hq.app.history.SheetSnapshot;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.person.Person;
@@ -17,13 +21,23 @@ import net.officefloor.plugin.variable.Val;
  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
  * counting claim to the rate figure it has now (not the floored one; its late charge and the floor are never bound: they follow the sheet's today, though
  * they count in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
+ * <p>
+ * Taken as of a date (on or before the sheet's today; a later one is refused), it works from the sheet as it
+ * stood at the end of that date (every change made while the sheet's today was on or before it, none made later;
+ * refused when the person was not on the sheet then), with that date standing in for the sheet's today in every
+ * figure: it binds the claims of theirs that counted then to their figures as they stood then, unbinds every
+ * other claim of theirs, and records the statement on that date.
  */
 public class TakeStatement {
-    public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
-            RateRepository rateStore, SheetRepository sheets, SettingsRepository settings) {
+    public Statement apply(@Val Person loaded, @Val StatementAsOf asOf, PersonRepository people,
+            ClaimRepository claims, RateRepository rateStore, SheetRepository sheets, SettingsRepository settings,
+            SheetHistory history) throws StatementRefusedException {
         people.lock(loaded.id());
         Person person = people.find(loaded.sheetId(), loaded.id());
         LocalDate today = sheets.today(person.sheetId());
+        if (asOf.date() != null) {
+            return asOf(person, asOf.date(), today, people, claims, history);
+        }
         List<Rate> rates = rateStore.list(person.sheetId());
         LocalDate policy = settings.policyDate(person.sheetId(), today);
         long total = 0;
@@ -49,6 +63,48 @@ public class TakeStatement {
                 !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total,
                 settings.cap(person.sheetId()));
         people.recordStatement(person.id(), dueTotal, today);
-        return new Statement(people.find(person.sheetId(), person.id()), dueTotal, counted);
+        return new Statement(people.find(person.sheetId(), person.id()), dueTotal, counted, null);
+    }
+
+    /** The statement as of a date, worked out from the sheet as it stood at the end of that date. */
+    private static Statement asOf(Person person, LocalDate date, LocalDate today, PersonRepository people,
+            ClaimRepository claims, SheetHistory history) throws StatementRefusedException {
+        if (date.isAfter(today)) {
+            throw new StatementRefusedException("A statement cannot be taken as of a date after the sheet's today ("
+                    + today + ").");
+        }
+        SheetSnapshot then = history.asOf(person.sheetId(), date);
+        Person was = then == null ? null : then.person(person.id());
+        if (was == null) {
+            throw new StatementRefusedException(person.name() + " was not on the sheet on " + date + ".");
+        }
+        List<Rate> rates = then.rates();
+        LocalDate policy = then.policyDate(date);
+        List<Claim> theirs = then.claimsOf(was.id());
+        long total = 0;
+        boolean kept = false;
+        Map<Long, Long> bound = new HashMap<>();
+        for (Claim c : theirs) {
+            if (!was.countsLive(c, date)) continue;
+            boolean halfUp = c.roundsHalfUp(theirs, policy);
+            Long live = Rate.inForce(rates, was.gradeOn(c.date()), c.date())
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+            Long figure = c.figure(live);
+            if (c.keepsFigure() || was.figuredAtEarlierGrade(c, live, date)) kept = true;
+            Long due = c.dueWithCharge(figure, date, then::latePct, then.floor(c.date()), halfUp);
+            total += due == null ? 0 : due;
+            bound.put(c.id(), figure);
+        }
+        for (Claim c : claims.listForPerson(person.sheetId(), person.id())) {
+            if (bound.containsKey(c.id())) {
+                claims.setStated(c.id(), true, bound.get(c.id()));
+            } else if (c.stated()) {
+                claims.setStated(c.id(), false, null);
+            }
+        }
+        Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
+                !kept && Rate.inForce(rates, was.gradeOn(date), date).isEmpty() ? null : total, then.cap(date));
+        people.recordStatement(person.id(), dueTotal, date);
+        return new Statement(people.find(person.sheetId(), person.id()), dueTotal, bound.size(), date);
     }
 }

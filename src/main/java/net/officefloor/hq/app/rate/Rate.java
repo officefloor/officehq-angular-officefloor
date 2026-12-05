@@ -8,7 +8,7 @@ import java.util.Optional;
  * A grade's rate on a sheet: a percent with two decimals, kept in hundredths of a percent, in force from
  * its from-date (null: from the beginning of time) through its to-date (null: with no end).
  */
-public record Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
+public record Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) implements java.io.Serializable {
 
     /** The percent with two decimals, e.g. "12.50". */
     public String pct() {

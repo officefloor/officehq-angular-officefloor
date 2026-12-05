@@ -9,6 +9,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.officefloor.hq.app.history.SheetHistory;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,16 +36,28 @@ public class Audit {
 
     private final ObjectProvider<SettingsRepository> settings;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsRepository> settings) {
+    private final ObjectProvider<SheetHistory> history;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsRepository> settings,
+            ObjectProvider<SheetHistory> history) {
         this.file = Path.of(path);
         this.settings = settings;
+        this.history = history;
     }
 
     /**
      * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user acting as a
-     * steward by a delegation in force on the sheet's today ends with for=<the steward who delegated>.
+     * steward by a delegation in force on the sheet's today ends with for=<the steward who delegated>. Every
+     * change is audited, so the sheet's history takes its snapshot of the sheet here, as the change stands.
      */
-    public synchronized void record(String entry) {
+    public void record(String entry) {
+        write(entry);
+        Matcher m = HEAD.matcher(entry);
+        SheetHistory sheets = history.getIfAvailable();
+        if (m.find() && sheets != null) sheets.capture(m.group(2));
+    }
+
+    private synchronized void write(String entry) {
         entry = withDelegator(entry);
         try {
             Path parent = file.toAbsolutePath().getParent();

@@ -159,6 +159,14 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
             @if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
             @if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+            <label [for]="'statement-asof-' + p.id">as of</label>
+            <input
+              type="date"
+              [id]="'statement-asof-' + p.id"
+              data-testid="person-statement-asof"
+              [value]="statementAsOf()[p.id] ?? ''"
+              (input)="setStatementAsOf(p.id, value($event))"
+            />
             <button
               type="button"
               data-testid="person-statement"
@@ -302,6 +310,9 @@ export class PeoplePanel {
   protected readonly rowError = signal<Record<string, string>>({});
   /** A statement is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly stating = signal<Record<string, boolean>>({});
+
+  /** The date typed for a statement to be taken as of, by person id ("" = now). */
+  protected readonly statementAsOf = signal<Record<string, string>>({});
 
   /** The from-date typed for retiring a person, by person id. */
   protected readonly retireDate = signal<Record<string, string>>({});
@@ -476,7 +487,8 @@ export class PeoplePanel {
     const user = this.session.user() ?? '';
     this.stating.update((m) => ({ ...m, [p.id]: true }));
     try {
-      const person = await this.people.statement(sheet.id, user, p.id);
+      const person = await this.people.statement(sheet.id, user, p.id, this.statementAsOf()[p.id] ?? '');
+      this.setStatementAsOf(p.id, '', false);
       try {
         await this.claims.reload(sheet.id, user);
       } catch {
@@ -489,6 +501,17 @@ export class PeoplePanel {
     } finally {
       this.stating.update((m) => ({ ...m, [p.id]: false }));
     }
+  }
+
+  /** Sets the date a person's statement is to be taken as of; changing it clears the row's error. */
+  protected setStatementAsOf(id: string, date: string, clearError = true): void {
+    this.statementAsOf.update((m) => {
+      const next = { ...m };
+      if (date) next[id] = date;
+      else delete next[id];
+      return next;
+    });
+    if (clearError) this.setRowError(id, '');
   }
 
   /**

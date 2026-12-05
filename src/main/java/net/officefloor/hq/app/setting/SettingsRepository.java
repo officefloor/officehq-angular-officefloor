@@ -161,7 +161,7 @@ public class SettingsRepository {
     }
 
     /** A recorded value of a dated key: from its from-date (yyyy-mm-dd), its value (null: none). */
-    public record Dated(String from, Long value) {
+    public record Dated(String from, Long value) implements java.io.Serializable {
     }
 
     /** Every value recorded for the sheet's dated keys, by key, oldest from-date first. */

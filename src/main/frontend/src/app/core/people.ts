@@ -116,12 +116,15 @@ export class People {
     this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
   }
 
-  /** Takes the person's statement; rejects (and changes nothing) when refused. */
-  async statement(sheetId: string, user: string, id: string): Promise<Person> {
+  /**
+   * Takes the person's statement, as of a date on or before the sheet's today (blank = now); rejects (and
+   * changes nothing) when refused.
+   */
+  async statement(sheetId: string, user: string, id: string, asof = ''): Promise<Person> {
     return firstValueFrom(
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/statement`,
-        null,
+        { asof },
         { headers: headers(user) },
       ),
     );

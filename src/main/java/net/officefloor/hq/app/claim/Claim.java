@@ -16,7 +16,7 @@ import java.time.LocalDate;
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
         String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
-        String splitFrom, boolean lateEntry) {
+        String splitFrom, boolean lateEntry) implements java.io.Serializable {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {

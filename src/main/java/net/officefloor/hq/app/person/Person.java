@@ -14,7 +14,7 @@ import java.util.List;
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
-        List<GradeFrom> grades, Integer terms) {
+        List<GradeFrom> grades, Integer terms) implements java.io.Serializable {
 
     /** A person who has had no statement and is not retired. */
     public Person(long id, String sheetId, String name, String grade, long version) {

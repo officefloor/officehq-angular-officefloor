@@ -1,6 +1,10 @@
-# Take a person's statement: bind their counting claims to their figures now; 404 when not on the sheet.
+# Take a person's statement: bind their counting claims to their figures now, or as of a date on or before the
+# sheet's today (refused after it); 404 when not on the sheet. Validate first so a bad date is a 400.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.statement.ValidateStatement
   next: load
 load:
   class: net.officefloor.hq.app.person.LoadPerson

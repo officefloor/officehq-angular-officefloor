@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 
 /** One of a person's grades, in force from its from-date (null: from the beginning of time) until the next one. */
-public record GradeFrom(String grade, LocalDate from) {
+public record GradeFrom(String grade, LocalDate from) implements java.io.Serializable {
 
     /** The grade in force on a date: the one with the latest from-date on or before it; null when none applies. */
     public static String inForce(Collection<GradeFrom> grades, LocalDate date) {
