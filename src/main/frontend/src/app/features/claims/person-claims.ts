@@ -80,6 +80,17 @@ import { Settings } from '../../core/settings';
             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
           <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+          <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+            [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+          <label [for]="'claim-reject-reason-' + c.id">Reason</label>
+          <input
+            [id]="'claim-reject-reason-' + c.id"
+            data-testid="claim-reject-reason"
+            [value]="rejectReason()[c.id] ?? ''"
+            (input)="setReason(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
+            [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
           <button
             type="button"
             data-testid="claim-edit"
@@ -123,6 +134,8 @@ export class PersonClaims {
   protected readonly busy = signal(false);
   /** The refusal shown on a claim's row, by claim id. */
   protected readonly rowError = signal<Record<string, string>>({});
+  /** The reason typed for rejecting a claim, by claim id. */
+  protected readonly rejectReason = signal<Record<string, string>>({});
 
   /**
    * The due fixed when the claim was settled; otherwise the figure bound at its person's last
@@ -139,22 +152,30 @@ export class PersonClaims {
     return d === null ? 'n/a' : money(d);
   }
 
-  /** Whether the claim is OPEN and its due-by is before the sheet's today. */
+  /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   protected isOverdue(c: Claim): boolean {
     return overdue(c, this.settings.termsDays(), this.session.sheet()?.today ?? '');
   }
 
-  /** Opens, settles or voids a claim; a change its status does not allow shows the error on its row. */
+  /**
+   * Opens, settles, voids, approves or rejects (with the reason typed) a claim; a change its status does not
+   * allow shows the error on its row.
+   */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     this.setRowError(c.id, '');
     const sheet = this.session.sheet();
     if (!sheet) return;
     try {
-      await this.store.act(sheet.id, this.session.user() ?? '', c.id, action);
+      await this.store.act(sheet.id, this.session.user() ?? '', c.id, action, this.rejectReason()[c.id]);
+      if (action === 'reject') this.setReason(c.id, '');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
     }
+  }
+
+  protected setReason(id: string, reason: string): void {
+    this.rejectReason.update((m) => ({ ...m, [id]: reason }));
   }
 
   private setRowError(id: string, message: string): void {

@@ -8,7 +8,7 @@ import java.util.List;
  * {@code grades} — at a version bumped on every edit, with how many
  * statements they have had, the last one's due-total in cents (null when n/a or none) and its date (null when none),
  * the date they are retired from (null when not retired; set means retired at once, whatever the date), and
- * whether they are on hold (their OPEN claims then count in no live total; SETTLED ones still do), and the ids of
+ * whether they are on hold (their OPEN and PENDING claims then count in no live total; SETTLED ones still do), and the ids of
  * the people they have named as their patrons.
  */
 public record Person(long id, String sheetId, String name, String grade, long version,
@@ -44,8 +44,8 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return retiredFrom != null && date.isAfter(retiredFrom);
     }
 
-    /** Whether this claim of theirs counts in the live totals: it counts, and is not OPEN while they are held. */
+    /** Whether this claim of theirs counts in the live totals: it counts, and is not OPEN or PENDING while they are held. */
     public boolean countsLive(net.officefloor.hq.app.claim.Claim c) {
-        return c.counts() && !(held && c.status() == net.officefloor.hq.app.claim.ClaimStatus.OPEN);
+        return c.counts() && !(held && c.status().isOpen());
     }
 }

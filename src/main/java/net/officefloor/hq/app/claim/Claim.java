@@ -38,29 +38,31 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return amountCents < 0;
     }
 
-    /** Whether the claim counts toward claimed, due and every total: OPEN and SETTLED do. */
+    /** Whether the claim counts toward claimed, due and every total: OPEN, PENDING and SETTLED do. */
     public boolean counts() {
-        return status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED;
+        return status.isOpen() || status == ClaimStatus.SETTLED;
     }
 
     /**
      * The figure the claim shows, in cents: the due fixed when it was settled; else the figure bound at its
-     * person's last statement; else its live due ({@code live}, null when no rate applies).
+     * person's last statement (not while PENDING: then it is live); else its live due ({@code live}, null when
+     * no rate applies).
      */
     public Long figure(Long live) {
         if (status == ClaimStatus.SETTLED && settledDueCents != null) return settledDueCents;
-        if (stated) return statedDueCents;
+        if (stated && status != ClaimStatus.PENDING) return statedDueCents;
         return live;
     }
 
     /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
     public boolean keepsFigure() {
-        return (status == ClaimStatus.SETTLED && settledDueCents != null) || (stated && statedDueCents != null);
+        return (status == ClaimStatus.SETTLED && settledDueCents != null)
+                || (stated && statedDueCents != null && status != ClaimStatus.PENDING);
     }
 
-    /** Whether the claim is overdue: it is OPEN and its due-by (its date plus the terms in days) is before today. */
+    /** Whether the claim is overdue: it is OPEN or PENDING and its due-by (its date plus the terms in days) is before today. */
     public boolean overdue(int termsDays, LocalDate today) {
-        return status == ClaimStatus.OPEN && date.plusDays(termsDays).isBefore(today);
+        return status.isOpen() && date.plusDays(termsDays).isBefore(today);
     }
 
     /**

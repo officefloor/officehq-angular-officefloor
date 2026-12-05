@@ -1,0 +1,32 @@
+package net.officefloor.hq.app.claim;
+
+import jakarta.servlet.http.HttpServletRequest;
+import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Val;
+
+/**
+ * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its live figure
+ * (a PENDING claim is not bound by a statement) with its late charge on the sheet's today. Refused, changing
+ * nothing, when the claim is not PENDING, the user is not a steward, or the user opened the claim.
+ */
+public class ApproveClaim {
+    public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
+            throws InvalidClaimStatusException {
+        String user = AuditLine.user(request);
+        StewardCheck.check(claim, settings, user, "approve");
+        if (claim.openedBy() != null && claim.openedBy().equals(user)) {
+            throw new InvalidClaimStatusException("The user who opened a claim cannot approve it.");
+        }
+        Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
+        if (!repository.changeStatus(claim.id(), ClaimStatus.PENDING, ClaimStatus.SETTLED)) {
+            throw new InvalidClaimStatusException("Only a PENDING claim can be approved.");
+        }
+        repository.setSettledDue(claim.id(), due);
+        return claim.withStatus(ClaimStatus.SETTLED).withSettledDue(due);
+    }
+}

@@ -27,29 +27,38 @@ export interface Claim {
   corrects: string;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A change of a claim's status, as the server's route names it. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
-/** Only OPEN and SETTLED claims count toward claimed, due and every total. */
+/** Whether a claim is open: OPEN, or PENDING (settled above the clerk limit, awaiting a steward). */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due and every total. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return isOpen(c) || c.status === 'SETTLED';
 }
 
 /**
  * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
- * bound at its person's last statement; else its live due (null when no rate applies).
+ * bound at its person's last statement (not while PENDING: then it is live); else its live due (null when
+ * no rate applies).
  */
 export function figure(c: Claim, live: () => number | null): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return cents(c.settledDue);
-  if (c.stated) return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
+  if (c.stated && c.status !== 'PENDING') return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
   return live();
 }
 
 /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
 export function keepsFigure(c: Claim): boolean {
-  return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue && c.statedDue !== 'n/a');
+  return (
+    (c.status === 'SETTLED' && !!c.settledDue) ||
+    (c.stated && c.status !== 'PENDING' && !!c.statedDue && c.statedDue !== 'n/a')
+  );
 }
 
 /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
@@ -58,9 +67,9 @@ export function dueBy(c: Claim, termsDays: number): string {
   return new Date(Date.UTC(y, m - 1, d + termsDays)).toISOString().slice(0, 10);
 }
 
-/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: it is OPEN or PENDING and its due-by is before the sheet's today. */
 export function overdue(c: Claim, termsDays: number, today: string): boolean {
-  return c.status === 'OPEN' && !!today && dueBy(c, termsDays) < today;
+  return isOpen(c) && !!today && dueBy(c, termsDays) < today;
 }
 
 /**
@@ -143,10 +152,10 @@ export class Claims {
     });
   }
 
-  /** The claims that count toward the live totals: OPEN and SETTLED, but not the OPEN claims of a held person. */
+  /** The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not the open claims of a held person. */
   private readonly counted = computed(() => {
     const held = new Set(this.people.list().filter((p) => p.held).map((p) => p.id));
-    return this.list().filter((c) => counts(c) && !(c.status === 'OPEN' && held.has(c.personId)));
+    return this.list().filter((c) => counts(c) && !(isOpen(c) && held.has(c.personId)));
   });
 
   /** Each person's claimed (counted claims only), in cents, by person id. */
@@ -253,12 +262,15 @@ export class Claims {
     this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
   }
 
-  /** Changes a claim's status; rejects (and changes nothing) when its status does not allow it. */
-  async act(sheetId: string, user: string, id: string, action: ClaimAction): Promise<void> {
+  /**
+   * Changes a claim's status (a rejection with its reason); rejects (and changes nothing) when its status
+   * does not allow it.
+   */
+  async act(sheetId: string, user: string, id: string, action: ClaimAction, reason?: string): Promise<void> {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/${action}`,
-        null,
+        action === 'reject' ? { reason: reason ?? '' } : null,
         { headers: headers(user) },
       ),
     );

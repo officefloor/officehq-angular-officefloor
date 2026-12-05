@@ -30,7 +30,7 @@ export interface Person {
   retired: boolean;
   /** The date (yyyy-mm-dd) the person is retired from; "" when not retired. */
   retiredFrom: string;
-  /** On hold: their OPEN claims count in no live total (SETTLED ones still do). */
+  /** On hold: their OPEN and PENDING claims count in no live total (SETTLED ones still do). */
   held: boolean;
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: string[];
