@@ -1,0 +1,148 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 64900d887..ceba8fa4f 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -205,29 +205,37 @@ export class Claims {
+   }
+ 
+   /**
+-   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not an open claim dated within one
+-   * of its person's holds and not bound by a statement, nor one deferred past the sheet's today.
++   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as held or retired
++   * (see leftOut), nor one deferred past the sheet's today.
+    */
+   private readonly counted = computed(() => {
+     const today = this.today();
+-    const holds = new Map(this.people.list().map((p) => [p.id, p.holds]));
+-    const heldOn = (personId: string, date: string) =>
+-      (holds.get(personId) ?? []).some((h) => h.from <= date && (!h.to || date <= h.to));
+-    return this.list().filter((c) => counts(c) && !deferred(c, today) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
++    return this.list().filter((c) => counts(c) && !deferred(c, today) && !this.leftOut(c, today));
+   });
+ 
++  /**
++   * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
++   * dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
++   */
++  private leftOut(c: Claim, today: string): boolean {
++    if (!isOpen(c) || c.stated) return false;
++    const person = this.people.list().find((p) => p.id === c.personId);
++    if (!person) return false;
++    if (person.retiredFrom && today && today >= person.retiredFrom) return true;
++    return person.holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
++  }
++
+   /**
+    * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
+    * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
+-   * sheet's today, or unstated, open now and dated within one of its person's holds.
++   * sheet's today, or left out as held or retired (see leftOut).
+    */
+   countsAtEnd(c: Claim, end: string): boolean {
+     const status = statusAt(c, end);
+     if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
+-    if (deferred(c, this.today())) return false;
+-    const holds = this.people.list().find((p) => p.id === c.personId)?.holds ?? [];
+-    const held = holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
+-    return !(isOpen(c) && !c.stated && held);
++    const today = this.today();
++    if (deferred(c, today)) return false;
++    return !this.leftOut(c, today);
+   }
+ 
+   /** Each person's claimed (counted claims only), in cents, by person id. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index f6bcd47cf..d9ec59b6f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -64,11 +64,24 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+         return holds.stream().anyMatch(h -> h.covers(date));
+     }
+ 
++    /** Whether the person's retirement date is reached on {@code today} (today on or after it). */
++    public boolean retiredOn(LocalDate today) {
++        return retiredFrom != null && !today.isBefore(retiredFrom);
++    }
++
++    /**
++     * Whether a claim of theirs is left out of the live totals as held or retired: it is OPEN or PENDING, not bound
++     * by a statement, and dated within one of their holds or their retirement date is reached on {@code today}.
++     */
++    public boolean leftOut(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
++        return c.status().isOpen() && !c.stated() && (heldOn(c.date()) || retiredOn(today));
++    }
++
+     /**
+-     * Whether this claim of theirs counts in the live totals: it counts, unless it is OPEN or PENDING, dated within
+-     * one of their holds and not bound by a statement, or it is deferred past the sheet's {@code today}.
++     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
++     * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
+      */
+     public boolean countsLive(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+-        return c.counts() && !c.deferredOn(today) && !(c.status().isOpen() && !c.stated() && heldOn(c.date()));
++        return c.counts() && !c.deferredOn(today) && !leftOut(c, today);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 9e351c552..6ebd8a6d7 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+- * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds count in none), and audits what a change moved: one ROLLUP line per
++ * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
+  * person whose claimed, due-total or overdue-total changed (people in the order they were added; a new person
+  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
+  */
+@@ -108,7 +108,7 @@ public class Rollup {
+      * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
+      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
+      * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
+-     * dated within one of their holds). Each adds its due as shown now — its settled due, else its stated figure,
++     * dated within one of their holds or their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
+      * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
+      * with its late charge on the sheet's today on top.
+      */
+@@ -130,7 +130,7 @@ public class Rollup {
+             if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
+             Person p = byId.get(c.personId());
+             if (p == null || c.deferredOn(today)
+-                    || (c.status().isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
++                    || p.leftOut(c, today)) continue;
+             boolean halfUp = c.roundsHalfUp(claimList, policy);
+             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+index 639040f6a..9f3e3fda6 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+@@ -1,4 +1,4 @@
+-# Retire a person from a date (blank = the sheet's today). Validate first so a bad date is a 400 before anything is written.
++# Retire a person from a date (blank = the sheet's today). Audits what the retirement moved. Validate first so a bad date is a 400 before anything is written.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+   next: validate
+@@ -12,6 +12,10 @@ sheet:
+ load:
+   class: net.officefloor.hq.app.person.LoadPerson
+   govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.person.RetirePerson
+@@ -20,6 +24,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.person.RecordPersonRetired
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordPersonRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPerson
