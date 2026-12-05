@@ -1,4 +1,6 @@
 # Remind an OPEN or PENDING claim: it shows the sheet's today as its reminded date and REMIND is written.
+# When the claim's previous reminder was at least the sheet's escalation gap before today, it is escalated
+# (ESCALATE, after REMIND; once per claim ever).
 # Refused (409, nothing written) for a viewer, a claim in any other status, or one already reminded on the sheet's today.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
@@ -13,6 +15,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.claim.RecordClaimReminded
+  govern: [ transaction ]
+  next: escalate
+escalate:
+  class: net.officefloor.hq.app.claim.EscalateClaim
   govern: [ transaction ]
   next: respond
 respond:

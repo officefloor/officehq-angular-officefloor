@@ -466,6 +466,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's escalation gap in days (not dated); null when off. */
+    public Integer escalateAfter(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT escalate_after_days FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's escalation gap (null: off). */
+    public void setEscalateAfter(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET escalate_after_days = ? WHERE id = ?", days, sheetId);
+    }
+
     /** The sheet's pot in cents (not dated); null when there is none. */
     public Long pot(String sheetId) {
         List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",

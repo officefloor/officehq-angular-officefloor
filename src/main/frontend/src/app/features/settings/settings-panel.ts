@@ -98,6 +98,13 @@ import {
         }
       </p>
       <p>
+        Escalation gap (days):
+        <span data-testid="setting-escalate-after-current">{{ settings.current().escalateAfter ?? '' }}</span>
+        @if (!settings.current().escalateAfter) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ settings.current().parent ?? '' }}</span>
         @if (!settings.current().parent) {
@@ -327,6 +334,17 @@ import {
           [value]="graceDays()"
           (input)="graceDays.set(value($event)); graceDaysTouched.set(true); settingsError.set('')"
           (focus)="graceDaysTouched.set(true)"
+        />
+        <label for="setting-escalate-after"
+          >Escalation gap (reminding a claim at least this many days after its previous reminder escalates it; blank: off)</label
+        >
+        <input
+          id="setting-escalate-after"
+          inputmode="numeric"
+          data-testid="setting-escalate-after"
+          [value]="escalateAfter()"
+          (input)="escalateAfter.set(value($event)); escalateAfterTouched.set(true); settingsError.set('')"
+          (focus)="escalateAfterTouched.set(true)"
         />
         <label for="setting-parent">Parent sheet (a grade with no rate of its own takes the parent's; blank: none)</label>
         <input
@@ -603,6 +621,9 @@ export class SettingsPanel {
   protected readonly graceDays = signal('');
   /** The grace days were typed into, or focused (clearing already blank ones still saves them). */
   protected readonly graceDaysTouched = signal(false);
+  protected readonly escalateAfter = signal('');
+  /** The escalation gap was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly escalateAfterTouched = signal(false);
   protected readonly parent = signal('');
   /** The parent sheet was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly parentTouched = signal(false);
@@ -741,6 +762,8 @@ export class SettingsPanel {
     const saveEntryDate = this.entryDateTouched();
     const graceDays = this.graceDays().trim();
     const saveGraceDays = this.graceDaysTouched();
+    const escalateAfter = this.escalateAfter().trim();
+    const saveEscalateAfter = this.escalateAfterTouched();
     const parent = this.parent().trim();
     const saveParent = this.parentTouched();
     const pot = this.pot().trim();
@@ -773,6 +796,7 @@ export class SettingsPanel {
         !savePeriodNumberingFrom &&
         !saveEntryDate &&
         !saveGraceDays &&
+        !saveEscalateAfter &&
         !saveParent &&
         !savePot &&
         !saveAlertThreshold &&
@@ -852,6 +876,10 @@ export class SettingsPanel {
     }
     if (saveGraceDays && !GRACE_DAYS_PATTERN.test(graceDays)) {
       this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (saveEscalateAfter && !GRACE_DAYS_PATTERN.test(escalateAfter)) {
+      this.settingsError.set('The escalation gap must be a whole number of days, 0 or more, or blank.');
       return;
     }
     if (saveFiscalStartMonth && !FISCAL_START_MONTH_PATTERN.test(fiscalStartMonth)) {
@@ -955,6 +983,11 @@ export class SettingsPanel {
         await this.settings.setGraceDays(sheet.id, user, graceDays);
         this.graceDays.set('');
         this.graceDaysTouched.set(false);
+      }
+      if (saveEscalateAfter) {
+        await this.settings.setEscalateAfter(sheet.id, user, escalateAfter);
+        this.escalateAfter.set('');
+        this.escalateAfterTouched.set(false);
       }
       if (saveParent) {
         await this.settings.setParent(sheet.id, user, parent);

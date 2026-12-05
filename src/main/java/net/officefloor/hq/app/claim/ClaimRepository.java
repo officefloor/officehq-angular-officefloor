@@ -243,6 +243,11 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ?", Date.valueOf(until), id);
     }
 
+    /** Marks the claim escalated, unless it already was: true when this call marked it (once per claim ever). */
+    public boolean markEscalated(long id) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND escalated = FALSE", id) > 0;
+    }
+
     /** Records the sheet-today a claim was reminded on. */
     public void setRemindedOn(long id, LocalDate on) {
         jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ?", Date.valueOf(on), id);

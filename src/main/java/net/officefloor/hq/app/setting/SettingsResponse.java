@@ -26,21 +26,23 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         java.util.Map<String, String> permissions, String graceDays,
         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
-        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
+        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+        String escalateAfter) {
 
     /** These settings showing a parent sheet (null: none). */
     public SettingsResponse withParent(String parentId) {
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold,
-                rounding, reviewThreshold);
+                rounding, reviewThreshold, escalateAfter);
     }
 
     /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
     public SettingsResponse withFiscalStartMonth(int month) {
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
-                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold);
+                gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold,
+                escalateAfter);
     }
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
@@ -62,7 +64,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 String.valueOf(repository.fiscalStartMonth(sheetId)),
                 SettingsRepository.money(repository.alertThreshold(sheetId)),
                 SettingsRepository.roundingText(repository.rounding(sheetId)),
-                SettingsRepository.money(repository.reviewThreshold(sheetId)));
+                SettingsRepository.money(repository.reviewThreshold(sheetId)),
+                repository.escalateAfter(sheetId) == null ? "" : String.valueOf(repository.escalateAfter(sheetId)));
     }
 
     /**
@@ -95,7 +98,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
                 policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
                 SettingsRepository.roundingText(then.rounding(date)),
-                SettingsRepository.money(then.valueOn("review-threshold", date)));
+                SettingsRepository.money(then.valueOn("review-threshold", date)), "");
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
