@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index bf3d9c8bc..c16b64ee8 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -1,4 +1,5 @@
+ import { Injectable, computed, inject } from '@angular/core';
++import { Crews } from './crews';
+ import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, tagsOf } from './claims';
+ import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
+ import { Period, Periods } from './periods';
+@@ -24,6 +25,7 @@ export class Figures {
+   private readonly rates = inject(Rates);
+   private readonly settings = inject(Settings);
+   private readonly session = inject(Session);
++  private readonly crews = inject(Crews);
+ 
+   /**
+    * Whether a claim's live figures round half up: by the rounding mode in force on its date when there is one,
+@@ -188,6 +190,30 @@ export class Figures {
+    * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
+    * At most the sheet's cap, when it has one (an n/a due-total is not capped).
+    */
++  /** Each crew's due-total in cents, by crew name: the lead's and the members' due-totals added up, n/a skipped. */
++  readonly crewDues = computed(() => {
++    const byId = new Map(this.people.list().map((p) => [p.id, p]));
++    const dues = new Map<string, number>();
++    for (const crew of this.crews.list()) {
++      let sum = 0;
++      for (const who of [crew.lead, ...crew.members]) {
++        const p = byId.get(who.personId);
++        const d = p ? this.personDue(p) : null;
++        if (d !== null) sum += d;
++      }
++      dues.set(crew.name, sum);
++    }
++    return dues;
++  });
++
++  /** The due-totals (in cents) of the crews a person leads, added up; null when they lead none. */
++  crewLeadDue(p: Person): number | null {
++    const led = this.crews.list().filter((c) => c.lead.personId === p.id);
++    if (!led.length) return null;
++    const dues = this.crewDues();
++    return led.reduce((s, c) => s + (dues.get(c.name) ?? 0), 0);
++  }
++
+   personDue(p: Person): number | null {
+     const sum = this.personSum(p);
+     const cap = this.settings.capCents();
+diff --git a/src/main/frontend/src/app/features/crews/crews-panel.ts b/src/main/frontend/src/app/features/crews/crews-panel.ts
+index 47178b795..96ed19551 100644
+--- a/src/main/frontend/src/app/features/crews/crews-panel.ts
++++ b/src/main/frontend/src/app/features/crews/crews-panel.ts
+@@ -83,16 +83,8 @@ export class CrewsPanel {
+ 
+   /** Each crew with its due-total: the lead's and the members' due-totals added up, n/a skipped. */
+   protected readonly rows = computed(() => {
+-    const byId = new Map(this.people.list().map((p) => [p.id, p]));
+-    return this.crews.list().map((crew) => {
+-      let sum = 0;
+-      for (const who of [crew.lead, ...crew.members]) {
+-        const p = byId.get(who.personId);
+-        const d = p ? this.figures.personDue(p) : null;
+-        if (d !== null) sum += d;
+-      }
+-      return { crew, due: money(sum) };
+-    });
++    const dues = this.figures.crewDues();
++    return this.crews.list().map((crew) => ({ crew, due: money(dues.get(crew.name) ?? 0) }));
+   });
+ 
+   protected value(e: Event): string {
+diff --git a/src/main/frontend/src/app/features/header/header-bar.ts b/src/main/frontend/src/app/features/header/header-bar.ts
+index 4a30ad9aa..a3d1d2026 100644
+--- a/src/main/frontend/src/app/features/header/header-bar.ts
++++ b/src/main/frontend/src/app/features/header/header-bar.ts
+@@ -8,7 +8,8 @@ import { Session } from '../../core/session';
+ // The header shown at all times: the people on the sheet (retired included), the claims per status
+ // as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
+ // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
+-// overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared).
++// overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
++// due-totals of the crews that person leads, added up, when they lead one.
+ @Component({
+   selector: 'app-header-bar',
+   template: `
+@@ -40,6 +41,10 @@ import { Session } from '../../core/session';
+           <dt>My overdue total</dt>
+           <dd data-testid="my-overdue-total">{{ me() ? money(figures.overdueByPerson().get(me()!.id)?.total ?? 0) : '' }}</dd>
+         </div>
++        <div>
++          <dt>My crew due total</dt>
++          <dd data-testid="my-crew-due-total">{{ myCrewDue() }}</dd>
++        </div>
+       </dl>
+       <dl class="counters" aria-label="Consolidated with descendant sheets">
+         <div>
+@@ -78,6 +83,13 @@ export class HeaderBar {
+     return this.people.list().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+   });
+ 
++  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
++  protected readonly myCrewDue = computed(() => {
++    const me = this.me();
++    const due = me ? this.figures.crewLeadDue(me) : null;
++    return due === null ? '' : money(due);
++  });
++
+   protected shown(c: number | null): string {
+     return c === null ? 'n/a' : money(c);
+   }
