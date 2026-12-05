@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c18e79e7d2a872193059f370080cdf5b749612c8",
+  "reset_sha": "",
+  "preagent_sha": "b0737f499c21a7065dcb80555e766ead06274620",
+  "prev_sha": "b0737f499c21a7065dcb80555e766ead06274620",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4202296,
+    "input_tokens": 24,
+    "output_tokens": 4284,
+    "cache_read_tokens": 373868,
+    "cache_creation_tokens": 32460,
+    "num_turns": 12,
+    "duration_ms": 250207,
+    "duration_api_ms": 41570,
+    "model": "claude-opus-5-5",
+    "session_id": "2495e791-28db-4bbc-899f-9dccb93dca24",
+    "stop_reason": "success",
+    "result_text": "Each plan row now shows its next dates: up to five plan dates after the sheet's today and on or before the plan's end, separated by a comma and a space. The row is empty when there are none left. All 4 acceptance tests pass with `bin/e2e`.\n\n**How it works**\n- **Server:** I added `Plan.nextDates(today, count)`. It reuses the existing date logic, so monthly plans still land on the month's last day when the month is shorter. It keeps only dates after today and returns the first five. Dates that already have a claim are still listed, so the preview doesn't depend on what has been generated.\n- **Server response:** each plan now carries a new `nextDates` field built from the sheet's today. This applies both when listing plans and in the reply after adding one. For a sheet with no plans, the list stays empty and nothing extra is read from the store.\n- **Front end:** `nextDates` is added to the `Plan` type and shown in each plan row as `plan-next-dates`.\n\nThere is no change to stored data or the database schema, and no new audit records. The next dates depend on the sheet's today, so after today changes they only update when the sheet is re-loaded or the plans are regenerated.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4202296,
+        "num_turns": 12,
+        "duration_ms": 250207,
+        "duration_api_ms": 41570,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/app/core/plans.ts b/src/main/frontend/src/app/core/plans.ts
+index a4517eb9f..c4ce4229f 100644
+--- a/src/main/frontend/src/app/core/plans.ts
++++ b/src/main/frontend/src/app/core/plans.ts
+@@ -5,7 +5,7 @@ import { Claims } from './claims';
+ 
+ /**
+  * A person's plan: an amount, a start, either every N days or monthly on a day of the month (`day`, null for an
+- * every-N-days plan) and an end, with how many claims it has made so far.
++ * every-N-days plan) and an end, with how many claims it has made so far and its next dates after the sheet's today.
+  */
+ export interface Plan {
+   id: string;
+@@ -16,6 +16,8 @@ export interface Plan {
+   end: string;
+   generated: number;
+   day: number | null;
++  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
++  nextDates: string;
+ }
+ 
+ /** The plan form's fields as typed. */
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 9fc0f135d..563d78787 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -5,7 +5,7 @@ import { Session } from '../../core/session';
+ 
+ // One person's plans: a form that adds one (an amount, a start, every N days or monthly on a day
+ // of the month, and an end) and the list, in the
+-// order they were added, each with how many claims it has made so far.
++// order they were added, each with how many claims it has made so far and its next five dates.
+ @Component({
+   selector: 'app-person-plans',
+   template: `
+@@ -68,6 +68,7 @@ import { Session } from '../../core/session';
+             }
+             to <span data-testid="plan-end">{{ pl.end }}</span>
+             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
++            — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+           </li>
+         }
+       </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/plan/Plan.java b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+index 5837c2dab..99e155801 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+@@ -31,4 +31,9 @@ public record Plan(long id, String sheetId, long personId, long amountCents, Loc
+         }
+         return out;
+     }
++
++    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order. */
++    public java.util.List<LocalDate> nextDates(LocalDate today, int count) {
++        return dates(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index bb3b67f54..90a4d913d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -2,12 +2,16 @@ package net.officefloor.hq.app.plan;
+ 
+ import net.officefloor.hq.app.claim.Claim;
+ 
+-/** A plan as the screen shows it. */
++/** A plan as the screen shows it, with its next dates after the sheet's today (comma and space separated). */
+ public record PlanResponse(String id, String personId, String amount, String start, int every, String end,
+-        int generated, Integer day) {
+-    public static PlanResponse from(Plan p) {
++        int generated, Integer day, String nextDates) {
++    /** How many next dates a plan shows. */
++    public static final int NEXT_DATES = 5;
++
++    public static PlanResponse from(Plan p, java.time.LocalDate today) {
+         return new PlanResponse(String.valueOf(p.id()), String.valueOf(p.personId()), Claim.money(p.amountCents()),
+                 p.start().toString(), p.every(), p.end().toString(), p.generated(),
+-                p.monthly() ? p.day() : null);
++                p.monthly() ? p.day() : null,
++                String.join(", ", p.nextDates(today, NEXT_DATES).stream().map(Object::toString).toList()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
+index 0a3c09af7..3ef117722 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
+@@ -1,13 +1,15 @@
+ package net.officefloor.hq.app.plan;
+ 
++import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
+ 
+ /** Responds 201 with the plan just added. */
+ public class RespondWithPlanCreated {
+-    public void respond(@Parameter Plan plan, ObjectResponse<ResponseEntity<PlanResponse>> response) {
+-        response.send(new ResponseEntity<>(PlanResponse.from(plan), HttpStatus.CREATED));
++    public void respond(@Parameter Plan plan, @Val Sheet sheet, ObjectResponse<ResponseEntity<PlanResponse>> response) {
++        response.send(new ResponseEntity<>(PlanResponse.from(plan, sheet.todayDate()), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
+index 3d176d54d..67da6e883 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
+@@ -1,13 +1,24 @@
+ package net.officefloor.hq.app.plan;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Responds with the sheet's plans, in the order they were added (none for a sheet never used). */
++/**
++ * Responds with the sheet's plans, in the order they were added (none for a sheet never used), each with its next
++ * dates after the sheet's today.
++ */
+ public class RespondWithPlans {
+-    public void respond(@PathVariable("sheetId") String sheetId, PlanRepository repository,
++    public void respond(@PathVariable("sheetId") String sheetId, PlanRepository repository, SheetRepository sheets,
+             ObjectResponse<List<PlanResponse>> response) {
+-        response.send(repository.list(sheetId.trim()).stream().map(PlanResponse::from).toList());
++        String id = sheetId.trim();
++        List<Plan> plans = repository.list(id);
++        if (plans.isEmpty() || !sheets.exists(id)) {
++            response.send(List.of());
++            return;
++        }
++        java.time.LocalDate today = sheets.today(id);
++        response.send(plans.stream().map(p -> PlanResponse.from(p, today)).toList());
+     }
+ }
