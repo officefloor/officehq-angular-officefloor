@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aaf6716d4be55c7a1ef5c557472241f282e15702",
+  "reset_sha": "",
+  "preagent_sha": "865527790e21e23ba45a339d0ada42fb50854d49",
+  "prev_sha": "865527790e21e23ba45a339d0ada42fb50854d49",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9229434,
+    "input_tokens": 38,
+    "output_tokens": 10464,
+    "cache_read_tokens": 922597,
+    "cache_creation_tokens": 66124,
+    "num_turns": 20,
+    "duration_ms": 325591,
+    "duration_api_ms": 92947,
+    "model": "claude-opus-5-5",
+    "session_id": "6f556879-82b5-49c1-a320-525b92e7f606",
+    "stop_reason": "success",
+    "result_text": "Stewards can now waive a claim's late charge, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- Each claim row shows \"waived yes/no\" and has a **Waive late charge** button.\n- Only a steward can waive, and only on an OPEN or PENDING claim that isn't already waived. Anything else shows the claim's error message and saves nothing.\n- A successful waive writes `CLAIM_WAIVED` with the claim's person, amount, date and number. If waiving changes the totals, the usual `ROLLUP`/`TOTALS` lines follow.\n- A waived claim bears no late charge from then on, but it still shows as overdue when it is. This is true for the due shown on screen and for the server's rollups, statements and settling, including re-settling.\n\n**What changed**\n- **Database:** new migration `V93__claim_waived.sql` adds a `waived` column. Copying a sheet keeps the flag.\n- **Server:** a new `POST /api/sheets/{sheetId}/claims/{claimId}/waive` endpoint (`waive.POST.yml`, `WaiveClaim`, `RecordClaimWaived`). The `Claim` record and `ClaimResponse` carry the new `waived` field, and `Claim.lateChargeCents` returns 0 when it's set. I added a constructor without the flag so existing code that builds claims still compiles.\n- **Front end:** `core/claims.ts` gets the `waived` field, a `waive()` call, and a zero late charge for waived claims. `person-claims.ts` gets the display and the button.\n\nWhen a claim is split, the new piece starts out not waived, even if the original was.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9229434,
+        "num_turns": 20,
+        "duration_ms": 325591,
+        "duration_api_ms": 92947,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

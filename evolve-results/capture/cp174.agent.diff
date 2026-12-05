@@ -1,0 +1,420 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 2c16d637a..8b7c43d5f 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -55,6 +55,8 @@ export interface Claim {
+   lines?: string[];
+   /** Where it stands among rate saves: a forward-only rate applies to it only when this is above the rate's forwardAfter. */
+   mark?: number;
++  /** A steward waived its late charge: from then on it bears none, whatever its overdue state. */
++  waived?: boolean;
+ }
+ 
+ /** A claim's tags as a list, sorted. */
+@@ -158,7 +160,7 @@ export function overdue(c: Claim, today: string, grace: number): boolean {
+  * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
+  * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus its grace
+  * days, then plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries before it (compounding),
+- * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
++ * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived).
+  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
+  */
+ export function lateCharge(
+@@ -169,7 +171,7 @@ export function lateCharge(
+   halfUp: boolean,
+   grace: number,
+ ): number {
+-  if (fig === null || isCorrection(c) || !overdue(c, today, grace)) return 0;
++  if (fig === null || isCorrection(c) || c.waived || !overdue(c, today, grace)) return 0;
+   const dueBy = Date.parse(plusDays(c.dueBy, grace) + 'T00:00:00Z');
+   const days = (Date.parse(today + 'T00:00:00Z') - dueBy) / 86_400_000;
+   const periods = Math.floor(days / 30);
+@@ -589,6 +591,21 @@ export class Claims {
+     this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+   }
+ 
++  /**
++   * A steward waives an OPEN or PENDING claim's late charge; rejects (and changes nothing) when refused — anyone
++   * but a steward, a claim in any other status, or one already waived.
++   */
++  async waive(sheetId: string, user: string, id: string): Promise<void> {
++    const claim = await firstValueFrom(
++      this.http.post<Claim>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/waive`,
++        {},
++        { headers: headers(user) },
++      ),
++    );
++    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
++  }
++
+   /** Comments a claim; rejects (and changes nothing) when refused — an empty comment, a viewer, an archived sheet. */
+   async comment(sheetId: string, user: string, id: string, text: string): Promise<void> {
+     const claim = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 62803d71f..4aefcaa97 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -145,6 +145,9 @@ import { AuditLog } from '../../core/audit-log';
+             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+           <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
+             [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
++          — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
++          <button type="button" data-testid="claim-waive" (click)="waive(c)"
++            [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
+           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
+           <button type="button" data-testid="claim-remind" (click)="remind(c)"
+             [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+@@ -485,6 +488,19 @@ export class PersonClaims {
+     }
+   }
+ 
++  /** Waives a claim's late charge; a refusal shows the error on its row. */
++  protected async waive(c: Claim): Promise<void> {
++    this.setRowError(c.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    try {
++      await this.store.waive(sheet.id, this.session.user() ?? '', c.id);
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setRowError(c.id, reason || "The claim's late charge could not be waived.");
++    }
++  }
++
+   /** Reminds a claim on the sheet's today; a refusal shows the error on its row. */
+   protected async remind(c: Claim): Promise<void> {
+     this.setRowError(c.id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 0563e4dd3..59519362c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -14,12 +14,13 @@ import java.time.LocalDate;
+  * the number of the claim it was split from (null when it was not split from one), and whether it was added
+  * while its period was soft-closed (a late entry), and the last sheet-today it was reminded on (null when never),
+  * and its external reference (null when none), and its tags (lower-cased, sorted, comma separated; null when none),
+- * and its added mark (null: its own id; see {@link #addedMark()}).
++ * and its added mark (null: its own id; see {@link #addedMark()}), and whether a steward has waived its late charge
++ * (a waived claim bears no late charge from then on, whatever its overdue state).
+  */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+         String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
+-        String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark)
++        String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark, boolean waived)
+         implements java.io.Serializable {
+ 
+     /** A claim whose added mark is its own id. */
+@@ -31,6 +32,20 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+                 statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, null);
+     }
+ 
++    /** A claim whose late charge is not waived. */
++    public Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
++            ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
++            String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
++            String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark) {
++        this(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated,
++                statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, false);
++    }
++
++    /** The same claim with its late charge waived. */
++    public Claim withWaived() {
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, true);
++    }
++
+     /**
+      * Where the claim stands among rate saves: its id, or, for a copy on a cloned sheet, that of the claim it copies.
+      * A forward-only rate applies to it only when this is above the rate's forwardAfter (see Rate.forClaim).
+@@ -41,52 +56,52 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+ 
+     /** The same claim in another status. */
+     public Claim withStatus(ClaimStatus next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim with another number (null for none). */
+     public Claim withNumber(String next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim with another fixed due (null for none). */
+     public Claim withSettledDue(Long next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim opened by another user (null for none). */
+     public Claim withOpenedBy(String next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim moved to another person, no longer bound to any statement figure. */
+     public Claim withPerson(long next) {
+-        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim on another date (its due-by stays as it was fixed). */
+     public Claim withDate(LocalDate next) {
+-        return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim with another proofs count. */
+     public Claim withProofs(int next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim with another amount, no longer bound to any statement figure. */
+     public Claim withAmountUnbound(long next) {
+-        return new Claim(id, sheetId, personId, next, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, next, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim reminded on another date. */
+     public Claim withRemindedOn(LocalDate next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, next, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, next, ref, tags, mark, waived);
+     }
+ 
+     /** The same claim with other tags (null for none). */
+     public Claim withTags(String next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, next, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, next, mark, waived);
+     }
+ 
+     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
+@@ -136,7 +151,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+ 
+     /** The same claim deferred until another date. */
+     public Claim withDeferredUntil(LocalDate next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+     }
+ 
+     /**
+@@ -152,12 +167,12 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+      * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
+      * (its due-by plus the grace days {@code grace}, then plus 30, 60, 90 ... days, from {@code latePctOn}) of the
+      * figure plus the charges of the boundaries before it (compounding), each rounded like due, added up; a
+-     * boundary whose percent is 0.00 adds nothing; else 0. It is never bound by a statement: it follows the
++     * boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived). It is never bound by a statement: it follows the
+      * sheet's today.
+      */
+     public long lateChargeCents(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
+             boolean halfUp, int grace) {
+-        if (figure == null || isCorrection() || !overdue(today, grace)) return 0;
++        if (figure == null || isCorrection() || waived || !overdue(today, grace)) return 0;
+         LocalDate start = dueBy.plusDays(grace);
+         long periods = java.time.temporal.ChronoUnit.DAYS.between(start, today) / 30;
+         long total = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 7ad10504b..925fc8141 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, added_mark";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, added_mark, waived";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -35,7 +35,7 @@ public class ClaimRepository {
+                 rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
+                 rs.getString("split_from"), rs.getBoolean("late_entry"),
+                 rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(), rs.getString("ref"), rs.getString("tags"),
+-                rs.getObject("added_mark", Long.class));
++                rs.getObject("added_mark", Long.class), rs.getBoolean("waived"));
+     }
+ 
+     /** The sheet's claims, newest first. */
+@@ -94,7 +94,7 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET ref = ? WHERE id = ?", ref, c.id());
+         return new Claim(c.id(), c.sheetId(), c.personId(), c.amountCents(), c.date(), c.note(), c.status(), c.number(),
+                 c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(), c.corrects(), c.dueBy(),
+-                c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(), ref, c.tags(), c.mark());
++                c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(), ref, c.tags(), c.mark(), c.waived());
+     }
+ 
+     /** Sets a claim's tags (null for none), noting each as used on its sheet. */
+@@ -243,6 +243,11 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ?", Date.valueOf(until), id);
+     }
+ 
++    /** Waives a claim's late charge. */
++    public void setWaived(long id) {
++        jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ?", id);
++    }
++
+     /** Marks the claim escalated, unless it already was: true when this call marked it (once per claim ever). */
+     public boolean markEscalated(long id) {
+         return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND escalated = FALSE", id) > 0;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 78b820a9f..c1db56604 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -10,13 +10,13 @@ import java.util.List;
+  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
+  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
+  * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
+- * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none), and its lines (one each, in the order added), and its added mark (which forward-only rates apply to it).
++ * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none), and its lines (one each, in the order added), and its added mark (which forward-only rates apply to it), and whether its late charge is waived.
+  */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
+         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
+         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
+-        String voidReason, List<String> comments, String batch, List<String> lines, long mark) {
++        String voidReason, List<String> comments, String batch, List<String> lines, long mark, boolean waived) {
+     public static ClaimResponse from(Claim c) {
+         return from(c, List.of());
+     }
+@@ -58,13 +58,13 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString(),
+                 c.ref() == null ? "" : c.ref(), c.tags() == null ? "" : c.tags(),
+                 voidReason == null ? "" : voidReason, comments,
+-                batch == null ? "" : String.valueOf(batch), List.of(), c.addedMark());
++                batch == null ? "" : String.valueOf(batch), List.of(), c.addedMark(), c.waived());
+     }
+ 
+     /** The same claim response with its lines (one each, {@code <label> <qty> x <unit>}, in the order added). */
+     public ClaimResponse withLines(List<String> next) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                tags, voidReason, comments, batch, next, mark);
++                tags, voidReason, comments, batch, next, mark, waived);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java
+new file mode 100644
+index 000000000..0272ffa69
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the claim whose late charge was just waived (CLAIM_WAIVED, naming the claim); the claim goes on. */
++public class RecordClaimWaived {
++    public Claim record(@Parameter Claim claim, HttpServletRequest request, PersonRepository people, Audit audit) {
++        ClaimAudit.record(audit, "CLAIM_WAIVED", claim, AuditLine.user(request), people);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+index d433af32b..63722206a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+@@ -28,7 +28,7 @@ public class ResettleClaim {
+         Long old = SettlingDue.of(claim, repository, people, rates, settings, sheets);
+         Claim asOpen = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amountCents(), claim.date(),
+                 claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
+-                claim.corrects(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.mark());
++                claim.corrects(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.mark(), claim.waived());
+         Long due = SettlingDue.of(asOpen, repository, people, rates, settings, sheets);
+         repository.setSettledDue(claim.id(), due);
+         return new ResettledClaim(claim.withSettledDue(due), old);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+new file mode 100644
+index 000000000..d43c49b34
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * A steward waives an OPEN or PENDING claim's late charge: from then on it bears none. Refused (nothing written)
++ * for a user who is not a steward, a claim in any other status, or one already waived. The claim as it now is goes on.
++ */
++public class WaiveClaim {
++    public Claim apply(@Val Claim claim, ClaimRepository repository, SettingsRepository settings,
++            HttpServletRequest request) throws InvalidClaimStatusException {
++        if (!"steward".equals(settings.role(claim.sheetId(), AuditLine.user(request)))) {
++            throw new InvalidClaimStatusException("Only a steward can waive a claim's late charge.");
++        }
++        if (!claim.status().isOpen()) {
++            throw new InvalidClaimStatusException("Only an OPEN or PENDING claim's late charge can be waived; this one is "
++                    + claim.status() + ".");
++        }
++        if (claim.waived()) {
++            throw new InvalidClaimStatusException("This claim's late charge is already waived.");
++        }
++        repository.setWaived(claim.id());
++        return claim.withWaived();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index d0996e43a..f67ed3e9a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -176,11 +176,11 @@ public class SheetCloneRepository {
+             long newId = insertCopy("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, status,"
+                     + " claim_number, settled_due_cents, opened_by, stated, stated_due_cents, claim_label, corrects_label,"
+                     + " list_order, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags,"
+-                    + " void_reason, edited_by, settle_batch, terms, added_mark, escalated)"
++                    + " void_reason, edited_by, settle_batch, terms, added_mark, escalated, waived)"
+                     + " SELECT ?, ?, amount_cents, claim_date, note, status, NULL, settled_due_cents, opened_by, FALSE,"
+                     + " NULL, NULL, corrects_label, " + (++listOrder) + ", due_by, deferred_until, proofs, split_from,"
+                     + " late_entry, reminded_on, ref, tags, void_reason, edited_by, settle_batch, terms,"
+-                    + " COALESCE(added_mark, id), escalated FROM claim WHERE id = ?", to, person, o.id());
++                    + " COALESCE(added_mark, id), escalated, waived FROM claim WHERE id = ?", to, person, o.id());
+             for (Long log : ids("SELECT id FROM claim_log WHERE sheet_id = ? AND claim_id = " + o.id() + " ORDER BY id",
+                     from)) {
+                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due_cents)"
+diff --git a/src/main/resources/db/migration/V93__claim_waived.sql b/src/main/resources/db/migration/V93__claim_waived.sql
+new file mode 100644
+index 000000000..9558b966a
+--- /dev/null
++++ b/src/main/resources/db/migration/V93__claim_waived.sql
+@@ -0,0 +1,2 @@
++-- Whether a steward has waived the claim's late charge: a waived claim bears no late charge from then on.
++ALTER TABLE claim ADD COLUMN waived BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml
+new file mode 100644
+index 000000000..8e944f8e7
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml
+@@ -0,0 +1,26 @@
++# A steward waives an OPEN or PENDING claim's late charge: from then on it bears none, whatever its overdue state;
++# CLAIM_WAIVED names the claim. Refused (409, nothing written) for anyone but a steward, a claim in any other
++# status, or one already waived.
++load:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ transaction ]
++  next: figures
++figures:
++  class: net.officefloor.hq.app.rollup.TakeFigures
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.WaiveClaim
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimWaived
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.RecordClaimRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
++  govern: [ transaction ]
