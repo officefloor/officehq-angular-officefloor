@@ -118,7 +118,7 @@ export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', '
 export const ROUNDING_PATTERN = /^(half-up|half-even)?$/;
 
 /** The roles a user name can have. */
-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 
 /** An amount of 0.00 or more with up to two decimals, or blank. */
 export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{1,2})?)?$/;

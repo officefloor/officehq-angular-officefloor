@@ -8,6 +8,7 @@ import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
 import { Settings } from '../../core/settings';
+import { Crews } from '../../core/crews';
 import { Pools } from '../../core/pools';
 import { PoolCuts } from '../../core/pool-cuts';
 import { VoidReasons } from '../../core/void-reasons';
@@ -731,6 +732,7 @@ export class PeoplePanel {
   protected readonly figures = inject(Figures);
   protected readonly periods = inject(Periods);
   private readonly settings = inject(Settings);
+  private readonly crews = inject(Crews);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly columns = inject(UserColumns);
@@ -875,9 +877,32 @@ export class PeoplePanel {
   protected readonly bulkRetireErrorRow = signal('');
 
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
-  protected readonly listed = computed(() =>
-    this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
-  );
+  protected readonly listed = computed(() => {
+    const all = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired);
+    const visible = this.restrictedTo();
+    return visible ? all.filter((p) => visible.has(String(p.id))) : all;
+  });
+
+  /**
+   * For a restricted user, the ids of the people they may see listed: each person with the user's name, and the
+   * leads and members of every crew such a person leads or belongs to. Null for any other role (everyone listed).
+   * A steward delegation in force on the sheet's today makes the user a steward, not restricted.
+   */
+  private readonly restrictedTo = computed<Set<string> | null>(() => {
+    const user = (this.session.user() ?? '').trim();
+    const current = this.settings.current();
+    if (!current.roles.some((r) => r.user === user && r.role === 'restricted')) return null;
+    const today = this.today();
+    if ((current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to)) return null;
+    const key = user.toLowerCase();
+    const selves = new Set(this.people.list().filter((p) => p.name.trim().toLowerCase() === key).map((p) => String(p.id)));
+    const out = new Set(selves);
+    for (const crew of this.crews.list()) {
+      const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)].map(String);
+      if (ids.some((id) => selves.has(id))) ids.forEach((id) => out.add(id));
+    }
+    return out;
+  });
 
   /** How this user's screen orders the people list; display only — list order is unchanged. */
   protected readonly sortKey = signal<SortKey>('added');

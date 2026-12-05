@@ -77,6 +77,9 @@ public class SettingsRepository {
     /** The role that may see every screen and figure but change nothing. */
     public static final String VIEWER = "viewer";
 
+    /** The role that acts as a clerk but sees on the people list only their own crews' people and themselves. */
+    public static final String RESTRICTED = "restricted";
+
     /** Whether the user is a viewer on the sheet: every change they ask for is refused. */
     public boolean isViewer(String sheetId, String user) {
         return VIEWER.equals(role(sheetId, user));
@@ -121,7 +124,9 @@ public class SettingsRepository {
         List<String> found = jdbc.queryForList(
                 "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?", String.class, sheetId, action);
         String roles = found.isEmpty() ? defaultRoles(action) : found.get(0);
-        return java.util.Arrays.asList(roles.split(",")).contains(role(sheetId, user));
+        String role = role(sheetId, user);
+        if (RESTRICTED.equals(role)) role = DEFAULT_ROLE; // a restricted user acts as a clerk
+        return java.util.Arrays.asList(roles.split(",")).contains(role);
     }
 
     /** The sheet's today; null when the sheet does not exist yet. */

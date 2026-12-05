@@ -604,7 +604,7 @@ import {
           [value]="roleUser()"
           (input)="roleUser.set(value($event)); roleError.set('')"
         />
-        <label for="role-role">Role (clerk, steward or viewer)</label>
+        <label for="role-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-role"
           list="role-options"
@@ -1241,7 +1241,7 @@ export class SettingsPanel {
       return;
     }
     if (!(ROLES as readonly string[]).includes(role)) {
-      this.roleError.set('The role must be clerk, steward or viewer.');
+      this.roleError.set('The role must be clerk, steward, viewer or restricted.');
       return;
     }
     this.busy.set(true);
