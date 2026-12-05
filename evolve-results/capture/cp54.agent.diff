@@ -1,0 +1,649 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index dcc5f4a23..6f29a192a 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -66,7 +66,7 @@ export interface DatedValue {
+ export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold'] as const;
+ 
+ /** The roles a user name can have. */
+-export const ROLES = ['clerk', 'steward'] as const;
++export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+ 
+ /** An amount of 0.00 or more with up to two decimals, or blank. */
+ export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{1,2})?)?$/;
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index bcedccacd..92cbb75cb 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -18,7 +18,7 @@ import {
+ } from '../../core/settings';
+ 
+ // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
+-// and the role assigned to each user name (clerk by default, or steward).
++// and the role assigned to each user name (clerk by default, steward, or viewer — who sees everything and changes nothing).
+ @Component({
+   selector: 'app-settings-panel',
+   template: `
+@@ -260,7 +260,7 @@ import {
+           [value]="roleUser()"
+           (input)="roleUser.set(value($event)); roleError.set('')"
+         />
+-        <label for="role-role">Role (clerk or steward)</label>
++        <label for="role-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-role"
+           list="role-options"
+@@ -540,7 +540,7 @@ export class SettingsPanel {
+       return;
+     }
+     if (!(ROLES as readonly string[]).includes(role)) {
+-      this.roleError.set('The role must be clerk or steward.');
++      this.roleError.set('The role must be clerk, steward or viewer.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+index b636f3fc2..974a42c40 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+@@ -37,6 +37,9 @@ public class OpenSelectedClaims {
+                 refused++;
+             }
+         }
++        if (settings.isViewer(sheet, user)) {
++            return new BulkOpenResponse(0, refused + selected.size()); // a viewer changes nothing: every selected claim refused
++        }
+         List<Claim> all = claims.list(sheet);
+         int opened = 0;
+         int found = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+index ab86c4be0..b6a0f8453 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+@@ -40,6 +40,9 @@ public class SettleSelectedClaims {
+                 refused++;
+             }
+         }
++        if (settings.isViewer(sheet, user)) {
++            return new BulkSettleResponse(0, refused + selected.size()); // a viewer changes nothing: every selected claim refused
++        }
+         List<Claim> all = claims.list(sheet);
+         int settled = 0;
+         int found = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/setting/HandleViewerRefused.java b/src/main/java/net/officefloor/hq/app/setting/HandleViewerRefused.java
+new file mode 100644
+index 000000000..dffcfae75
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/HandleViewerRefused.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A change by a viewer is refused with 403. */
++public class HandleViewerRefused {
++    public void handle(@Parameter ViewerRefusedException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.FORBIDDEN));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+index b1f247c8b..ee571050c 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** The body of assigning a role: the user name and the role (clerk or steward). */
++/** The body of assigning a role: the user name and the role (clerk, steward or viewer). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+index a1df0638a..8cbe29431 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** A role a sheet assigns to a user name: clerk or steward. */
++/** A role a sheet assigns to a user name: clerk, steward or viewer. */
+ public record RoleResponse(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 3dcdd4504..ab32173e4 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -39,6 +39,14 @@ public class SettingsRepository {
+         return found.isEmpty() ? DEFAULT_ROLE : found.get(0);
+     }
+ 
++    /** The role that may see every screen and figure but change nothing. */
++    public static final String VIEWER = "viewer";
++
++    /** Whether the user is a viewer on the sheet: every change they ask for is refused. */
++    public boolean isViewer(String sheetId, String user) {
++        return VIEWER.equals(role(sheetId, user));
++    }
++
+     /** Assigns a role to a user name on the sheet, replacing the one it had. */
+     public void setRole(String sheetId, String user, String role) {
+         jdbc.update("MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+index c6b915c27..8686fd636 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -4,9 +4,9 @@ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Reads the role; refuses a blank user name or a role other than clerk or steward. */
++/** Reads the role; refuses a blank user name or a role other than clerk, steward or viewer. */
+ public class ValidateRole {
+-    private static final Set<String> ROLES = Set.of("clerk", "steward");
++    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
+ 
+     public void validate(@RequestBody RoleRequest request, Out<RoleResponse> body) throws InvalidSettingException {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+@@ -15,7 +15,7 @@ public class ValidateRole {
+             throw new InvalidSettingException("The user name must not be blank.");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new InvalidSettingException("The role must be clerk or steward.");
++            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
+         }
+         body.set(new RoleResponse(user, role));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java
+new file mode 100644
+index 000000000..d8725ddba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Refuses any change by a user the sheet makes a viewer: a viewer sees everything and changes nothing. */
++public class ViewerGuard {
++
++    public void guard(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            SettingsRepository settings) throws ViewerRefusedException {
++        if (settings.isViewer(sheetId.trim(), AuditLine.user(request))) {
++            throw new ViewerRefusedException("A viewer cannot change anything on this sheet.");
++        }
++    }
++
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ViewerRefusedException.java b/src/main/java/net/officefloor/hq/app/setting/ViewerRefusedException.java
+new file mode 100644
+index 000000000..45a1cfa1b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ViewerRefusedException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.setting;
++
++/** A change asked for by a user the sheet makes a viewer: refused, nothing written. */
++public class ViewerRefusedException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public ViewerRefusedException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/resources/db/migration/V38__viewer_role.sql b/src/main/resources/db/migration/V38__viewer_role.sql
+new file mode 100644
+index 000000000..12675af22
+--- /dev/null
++++ b/src/main/resources/db/migration/V38__viewer_role.sql
+@@ -0,0 +1,11 @@
++-- A third role, viewer: sees every screen and figure and can change nothing.
++-- The role check is rebuilt to allow it (the table is recreated, keeping every role assigned).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.ViewerRefusedException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.ViewerRefusedException.yml
+new file mode 100644
+index 000000000..daf8760b6
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.ViewerRefusedException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.setting.HandleViewerRefused
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+index 7dcf7dfca..583953230 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+@@ -1,5 +1,8 @@
+ # Paste lines of name,amount,date,note: every line is checked first with the claim form's rules; when any
+ # fails, nothing is added (refused). Otherwise a DRAFT claim is added per line, in order.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaimPaste
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index 01f841f5d..42179328e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -1,4 +1,7 @@
+ # Edit a DRAFT claim's amount, date and note (any other status is refused, 409). Validate first so an invalid body is a 400, not masked by a 404.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaim
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/approve.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/approve.POST.yml
+index d7b5767a3..4468fed5f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/approve.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/approve.POST.yml
+@@ -1,4 +1,7 @@
+ # A steward approves a PENDING claim: it becomes SETTLED, its due frozen now; refused (409, nothing written) otherwise.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.POST.yml
+index f75fa0ec7..c8891acd8 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.POST.yml
+@@ -1,4 +1,7 @@
+ # Defer an OPEN claim to a date after the sheet's today; refused (400/409, nothing written) otherwise, or when it is in a closed period.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateDefer
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
+index a9d7d3953..97786c65d 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/open.POST.yml
+@@ -1,4 +1,7 @@
+ # Move a claim to OPEN; refused (409, nothing written) when its status does not allow it.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.POST.yml
+index ec7642509..b18593888 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.POST.yml
+@@ -1,4 +1,7 @@
+ # Raise a claim's proofs count by one; refused (409, nothing written) for a SETTLED or VOID claim, or one in a closed period.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reassign.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reassign.POST.yml
+index a8638c09d..64f15ee76 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reassign.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reassign.POST.yml
+@@ -1,4 +1,7 @@
+ # A steward moves a DRAFT, OPEN or PENDING claim to another person; refused (400/409, nothing written) otherwise.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateReassign
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reject.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reject.POST.yml
+index 07ad22ff5..04df20941 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reject.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/reject.POST.yml
+@@ -1,4 +1,7 @@
+ # A steward rejects a PENDING claim with a reason: it goes back to OPEN; refused (400/409, nothing written) otherwise.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateReject
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml
+index 31725d530..a3abdebe6 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.POST.yml
+@@ -1,5 +1,8 @@
+ # A steward re-settles a SETTLED claim at the figure it would have today as an open claim bound by no
+ # statement; refused (409, nothing written) for anyone else, any other status, or a claim in a closed period.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+index 80b461273..099c699d1 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle.POST.yml
+@@ -1,4 +1,7 @@
+ # Move a claim to SETTLED; refused (409, nothing written) when its status does not allow it.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+index ac3d51349..028410dcf 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/void.POST.yml
+@@ -1,4 +1,7 @@
+ # Move a claim to VOID; refused (409, nothing written) when its status does not allow it.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 08648124c..01cb6607f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -1,4 +1,7 @@
+ # Add a person. Validate first so an empty name or unknown grade is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: load
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index be1da576c..3171ab6ec 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -1,4 +1,7 @@
+ # Edit a person. Validate first so an invalid body is a 400, not masked by a 404.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: load
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index 80d5a45ae..0239f7474 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -1,4 +1,7 @@
+ # Add a claim to a person. Validate first so a bad amount or date is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaim
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+index 024077d5e..fbe824fdf 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+@@ -1,5 +1,8 @@
+ # Add a hold to a person from a from-date (blank = the sheet's today) to an optional to-date; 404 when not on the
+ # sheet. Validate first so a bad date is a 400 before anything is written. Audits what the hold moved.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidateHold
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+index 12ca98541..e50dbf6be 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+@@ -1,5 +1,8 @@
+ # Name another person on the sheet as the person's patron. Validate first so a bad body is a 400 before anything is written;
+ # refused (400) for the person themselves, someone not on the sheet, or a patron already named.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePatron
+   next: load
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+index 4c9e289aa..639040f6a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+@@ -1,4 +1,7 @@
+ # Retire a person from a date (blank = the sheet's today). Validate first so a bad date is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidateRetirement
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+index 887a28718..5f109c5f4 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+@@ -1,4 +1,7 @@
+ # Take a person's statement: bind their counting claims to their figures now; 404 when not on the sheet.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.person.LoadPerson
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+index 60511d8f1..c94ad4b3d 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+@@ -1,4 +1,7 @@
+ # Add a period. Validate first so a bad name or dates is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.period.ValidatePeriod
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/close.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/close.POST.yml
+index 44bf1593b..a70a25b08 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/close.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/close.POST.yml
+@@ -1,4 +1,7 @@
+ # Close a period, fixing its due-total; refused (400, nothing written) when already closed.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.period.LoadPeriod
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml
+index 4827c10f6..b6b1dc58b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/reopen.POST.yml
+@@ -1,5 +1,8 @@
+ # Reopen a closed period, making its due-total live again; refused (400, nothing written) for a non-steward
+ # or a period not closed.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
+ load:
+   class: net.officefloor.hq.app.period.LoadPeriod
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+index b0944615b..f8d5beede 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -1,5 +1,8 @@
+ # Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with grade A
+ # when not on the sheet. Every check runs before anything is written, so a refusal adds no one and audits nothing.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+index d90c7d56a..65bd6ab7b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set a grade's rate. Validate first so a bad grade or percent is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.rate.ValidateRate
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.POST.yml
+index 9ebb39c36..a916c2451 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.POST.yml
+@@ -1,4 +1,7 @@
+ # Assign a role (clerk or steward) to a user name. Validate first so a bad role is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateRole
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/cap.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/cap.PUT.yml
+index e3f618591..72a0fde95 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/cap.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/cap.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's cap (blank: none). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateCap
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/clerk-limit.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/clerk-limit.PUT.yml
+index 5ed4f94bf..f9ef0a362 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/clerk-limit.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/clerk-limit.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's clerk limit (blank: no limit). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateClerkLimit
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/floor.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/floor.PUT.yml
+index 7cbdb8c6e..58d5f2c06 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/floor.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/floor.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's floor (blank: the default 1.00). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateFloor
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/late-pct.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/late-pct.PUT.yml
+index 884cc6d38..2395f843f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/late-pct.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/late-pct.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's late percent (blank: the default 0.00). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateLatePct
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml
+index 0f185673e..0d71c6531 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the date the sheet's period numbering is on from (blank: off). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidatePeriodNumberingFrom
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/permissions/{action}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/permissions/{action}.PUT.yml
+index a5b38d69c..3d4c3a942 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/permissions/{action}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/permissions/{action}.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the roles that may take an action (blank: the standing rule). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidatePermission
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/policy-date.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/policy-date.PUT.yml
+index 162cfa3dc..aa4156e4b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/policy-date.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/policy-date.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's policy date (blank: the sheet's today). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidatePolicyDate
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/proof-threshold.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/proof-threshold.PUT.yml
+index f485150d7..ae78a95ca 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/proof-threshold.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/proof-threshold.PUT.yml
+@@ -1,4 +1,7 @@
+ # Set the sheet's proof threshold (blank: none). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateProofThreshold
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms.PUT.yml
+index 06ebd9e90..1232c7ec0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms.PUT.yml
+@@ -1,5 +1,8 @@
+ # Set the sheet's terms in days (blank: the default 14). Validate first so a bad value is a 400 before anything is written.
+ # A claim's due-by is fixed when it is created, so the terms move no figure of an existing claim; any figure moved is still audited.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateTerms
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms/{grade}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms/{grade}.PUT.yml
+index d80efe9c7..2666fd4c3 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms/{grade}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/terms/{grade}.PUT.yml
+@@ -1,5 +1,8 @@
+ # Set a grade's own terms in days (blank: none, the grade uses the sheet's terms). Validate first so a bad
+ # value is a 400 before anything is written. A claim's due-by is fixed when it is created, so no figure moves.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateGradeTerms
+   next: sheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index e574139bc..d1e11810e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -1,4 +1,7 @@
+ # Change the sheet's today. Validate first so a non-date is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.sheet.ValidateToday
+   next: load
