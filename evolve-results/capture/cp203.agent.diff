@@ -1,0 +1,480 @@
+diff --git a/src/main/frontend/src/app/core/plans.ts b/src/main/frontend/src/app/core/plans.ts
+index c4ce4229f..902b44fe2 100644
+--- a/src/main/frontend/src/app/core/plans.ts
++++ b/src/main/frontend/src/app/core/plans.ts
+@@ -18,6 +18,8 @@ export interface Plan {
+   day: number | null;
+   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+   nextDates: string;
++  /** Whether the plan is paused now (paused and not yet resumed): its dates from the pause on are skipped. */
++  paused: boolean;
+ }
+ 
+ /** The plan form's fields as typed. */
+@@ -60,6 +62,21 @@ export class Plans {
+     this.list.update((l) => [...l, plan]);
+   }
+ 
++  /**
++   * Pauses (true) or resumes (false) a plan on the sheet's today and shows it as now stored; rejects (and changes
++   * nothing) when refused: pausing a paused plan or resuming a running one.
++   */
++  async setPaused(sheetId: string, user: string, planId: string, paused: boolean): Promise<void> {
++    const plan = await firstValueFrom(
++      this.http.post<Plan>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/plans/${encodeURIComponent(planId)}/${paused ? 'pause' : 'resume'}`,
++        null,
++        { headers: headers(user) },
++      ),
++    );
++    this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
++  }
++
+   /** Makes the claims every plan is due; shows them and the plans' counts, and gives back how many were made. */
+   async generate(sheetId: string, user: string): Promise<number> {
+     const result = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 563d78787..927b39625 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -16,7 +16,7 @@ import { Session } from '../../core/session';
+         inputmode="decimal"
+         data-testid="plan-form-amount"
+         [value]="amount()"
+-        (input)="amount.set(value($event)); error.set('')"
++        (input)="amount.set(value($event)); clearErrors()"
+       />
+       <label [for]="'plan-start-' + personId()">Start</label>
+       <input
+@@ -24,7 +24,7 @@ import { Session } from '../../core/session';
+         type="date"
+         data-testid="plan-form-start"
+         [value]="start()"
+-        (input)="start.set(value($event)); error.set('')"
++        (input)="start.set(value($event)); clearErrors()"
+       />
+       <label [for]="'plan-every-' + personId()">Every (days)</label>
+       <input
+@@ -32,7 +32,7 @@ import { Session } from '../../core/session';
+         inputmode="numeric"
+         data-testid="plan-form-every"
+         [value]="every()"
+-        (input)="every.set(value($event)); error.set('')"
++        (input)="every.set(value($event)); clearErrors()"
+       />
+       <label [for]="'plan-day-' + personId()">Or monthly on day</label>
+       <input
+@@ -40,7 +40,7 @@ import { Session } from '../../core/session';
+         inputmode="numeric"
+         data-testid="plan-form-day"
+         [value]="day()"
+-        (input)="day.set(value($event)); error.set('')"
++        (input)="day.set(value($event)); clearErrors()"
+       />
+       <label [for]="'plan-end-' + personId()">End</label>
+       <input
+@@ -48,7 +48,7 @@ import { Session } from '../../core/session';
+         type="date"
+         data-testid="plan-form-end"
+         [value]="end()"
+-        (input)="end.set(value($event)); error.set('')"
++        (input)="end.set(value($event)); clearErrors()"
+       />
+       <button type="submit" data-testid="plan-form-submit" [attr.aria-busy]="busy()">Add plan</button>
+     </form>
+@@ -69,6 +69,12 @@ import { Session } from '../../core/session';
+             to <span data-testid="plan-end">{{ pl.end }}</span>
+             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+             — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
++            — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
++            <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause</button>
++            <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume</button>
++            @if (rowError()?.id === pl.id) {
++              <p role="alert" data-testid="plan-error">{{ rowError()?.message }}</p>
++            }
+           </li>
+         }
+       </ul>
+@@ -91,6 +97,26 @@ export class PersonPlans {
+   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+   protected readonly busy = signal(false);
+   protected readonly error = signal('');
++  /** A refused pause or resume: the plan it was on and why. */
++  protected readonly rowError = signal<{ id: string; message: string } | null>(null);
++
++  protected clearErrors(): void {
++    this.error.set('');
++    this.rowError.set(null);
++  }
++
++  /** Pauses (true) or resumes (false) a plan; a refusal shows on the plan's row. */
++  protected async setPaused(planId: string, paused: boolean): Promise<void> {
++    this.clearErrors();
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    try {
++      await this.plans.setPaused(sheet.id, this.session.user() ?? '', planId, paused);
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.rowError.set({ id: planId, message: reason || (paused ? 'The plan could not be paused.' : 'The plan could not be resumed.') });
++    }
++  }
+ 
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+@@ -99,7 +125,7 @@ export class PersonPlans {
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy()) return;
+-    this.error.set('');
++    this.clearErrors();
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/plan/LoadPlan.java b/src/main/java/net/officefloor/hq/app/plan/LoadPlan.java
+new file mode 100644
+index 000000000..8e6ba156b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/LoadPlan.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.plan;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Locks the sheet and loads the plan by id within it; refuses one not on it. */
++public class LoadPlan {
++    public void load(@PathVariable("planId") String planId, @Val Sheet sheet, PlanRepository repository,
++            Out<Plan> plan) throws InvalidPlanException {
++        repository.lockSheet(sheet.id()); // two pauses at once never both go through
++        Plan found = null;
++        try {
++            found = repository.find(Long.parseLong(planId.trim()));
++        } catch (NumberFormatException e) {
++            // not an id: not found
++        }
++        if (found == null || !found.sheetId().equals(sheet.id())) {
++            throw new InvalidPlanException("No such plan on this sheet.");
++        }
++        plan.set(found);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PausePlan.java b/src/main/java/net/officefloor/hq/app/plan/PausePlan.java
+new file mode 100644
+index 000000000..b8e1f276f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PausePlan.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.plan;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Pauses the plan from the sheet's today; refuses a plan already paused. The plan as now stored goes on. */
++public class PausePlan {
++    public Plan pause(@Val Plan plan, @Val Sheet sheet, PlanRepository repository) throws InvalidPlanException {
++        if (plan.paused()) {
++            throw new InvalidPlanException("The plan is already paused.");
++        }
++        repository.pause(plan.id(), sheet.todayDate());
++        return repository.find(plan.id());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/Plan.java b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+index 99e155801..e4adc0b0f 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+@@ -4,17 +4,28 @@ import java.time.LocalDate;
+ 
+ /**
+  * A person's plan: an amount in cents, a start date, either every N days (at least 1, day 0) or monthly on a day of
+- * the month (1 to 31, every 0), and an end date (not before the start), with how many claims it has made so far.
++ * the month (1 to 31, every 0), and an end date (not before the start), with how many claims it has made so far
++ * and its pauses (a date in a pause is skipped).
+  */
+ public record Plan(long id, String sheetId, long personId, long amountCents, LocalDate start, int every,
+-        LocalDate end, int generated, int day) {
++        LocalDate end, int generated, int day, java.util.List<PlanPause> pauses) {
++
++    /** Whether the plan is paused now (paused and not yet resumed). */
++    public boolean paused() {
++        return pauses.stream().anyMatch(p -> p.resumedOn() == null);
++    }
++
++    /** Whether the plan date falls in one of the plan's pauses and so is skipped. */
++    public boolean skipped(LocalDate d) {
++        return pauses.stream().anyMatch(p -> p.skips(d));
++    }
+ 
+     /** Whether the plan runs monthly on a day of the month rather than every N days. */
+     public boolean monthly() {
+         return day > 0;
+     }
+ 
+-    /** The plan's dates from its start up to and including the last date, in date order. */
++    /** The plan's dates from its start up to and including the last date, in date order, skipped (paused) dates left out. */
+     public java.util.List<LocalDate> dates(LocalDate last) {
+         java.util.List<LocalDate> out = new java.util.ArrayList<>();
+         if (monthly()) {
+@@ -29,11 +40,13 @@ public record Plan(long id, String sheetId, long personId, long amountCents, Loc
+                 out.add(d);
+             }
+         }
++        out.removeIf(this::skipped);
+         return out;
+     }
+ 
+-    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order. */
++    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order; none while paused. */
+     public java.util.List<LocalDate> nextDates(LocalDate today, int count) {
++        if (paused()) return java.util.List.of();
+         return dates(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanPause.java b/src/main/java/net/officefloor/hq/app/plan/PlanPause.java
+new file mode 100644
+index 000000000..5391b53c8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanPause.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.plan;
++
++import java.time.LocalDate;
++
++/** A pause of a plan: from the day it was paused up to (not including) the day it was resumed, null while paused. */
++public record PlanPause(LocalDate pausedOn, LocalDate resumedOn) {
++
++    /** Whether the plan date falls in this pause and so is skipped. */
++    public boolean skips(LocalDate d) {
++        return !d.isBefore(pausedOn) && (resumedOn == null || d.isBefore(resumedOn));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index f4fffd288..16f4ac228 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -23,9 +23,29 @@ public class PlanRepository {
+     }
+ 
+     private List<Plan> query(String where, Object... args) {
+-        return jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
+-                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9)),
+-                args);
++        List<Plan> found = jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
++                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9),
++                List.of()), args);
++        return found.stream().map(p -> new Plan(p.id(), p.sheetId(), p.personId(), p.amountCents(), p.start(), p.every(),
++                p.end(), p.generated(), p.day(), pauses(p.id()))).toList();
++    }
++
++    /** The plan's pauses, in the order they were made. */
++    private List<PlanPause> pauses(long planId) {
++        return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
++                (rs, i) -> new PlanPause(rs.getDate(1).toLocalDate(),
++                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate()), planId);
++    }
++
++    /** Pauses the plan from the day given. */
++    public void pause(long planId, LocalDate on) {
++        jdbc.update("INSERT INTO plan_pause (plan_id, paused_on) VALUES (?, ?)", planId, Date.valueOf(on));
++    }
++
++    /** Resumes the plan's open pause on the day given. */
++    public void resume(long planId, LocalDate on) {
++        jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL", Date.valueOf(on),
++                planId);
+     }
+ 
+     /** The sheet's plans, in the order they were added. */
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index 90a4d913d..9c957aef8 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -2,9 +2,10 @@ package net.officefloor.hq.app.plan;
+ 
+ import net.officefloor.hq.app.claim.Claim;
+ 
+-/** A plan as the screen shows it, with its next dates after the sheet's today (comma and space separated). */
++/** A plan as the screen shows it, with its next dates after the sheet's today (comma and space separated)
++ * and whether it is paused now. */
+ public record PlanResponse(String id, String personId, String amount, String start, int every, String end,
+-        int generated, Integer day, String nextDates) {
++        int generated, Integer day, String nextDates, boolean paused) {
+     /** How many next dates a plan shows. */
+     public static final int NEXT_DATES = 5;
+ 
+@@ -12,6 +13,7 @@ public record PlanResponse(String id, String personId, String amount, String sta
+         return new PlanResponse(String.valueOf(p.id()), String.valueOf(p.personId()), Claim.money(p.amountCents()),
+                 p.start().toString(), p.every(), p.end().toString(), p.generated(),
+                 p.monthly() ? p.day() : null,
+-                String.join(", ", p.nextDates(today, NEXT_DATES).stream().map(Object::toString).toList()));
++                String.join(", ", p.nextDates(today, NEXT_DATES).stream().map(Object::toString).toList()),
++                p.paused());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RecordPlanPaused.java b/src/main/java/net/officefloor/hq/app/plan/RecordPlanPaused.java
+new file mode 100644
+index 000000000..0420ab0f8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/RecordPlanPaused.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.plan;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the plan paused (PLAN_PAUSED name= start=); the plan goes on. */
++public class RecordPlanPaused {
++    public Plan record(@Parameter Plan plan, PersonRepository people, HttpServletRequest request, Audit audit) {
++        Person person = people.find(plan.sheetId(), plan.personId());
++        audit.record(AuditLine.of("PLAN_PAUSED", plan.sheetId(), AuditLine.user(request),
++                "name=" + (person == null ? "" : person.name()), "start=" + plan.start()));
++        return plan;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RecordPlanResumed.java b/src/main/java/net/officefloor/hq/app/plan/RecordPlanResumed.java
+new file mode 100644
+index 000000000..823c78174
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/RecordPlanResumed.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.plan;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the plan resumed (PLAN_RESUMED name= start=); the plan goes on. */
++public class RecordPlanResumed {
++    public Plan record(@Parameter Plan plan, PersonRepository people, HttpServletRequest request, Audit audit) {
++        Person person = people.find(plan.sheetId(), plan.personId());
++        audit.record(AuditLine.of("PLAN_RESUMED", plan.sheetId(), AuditLine.user(request),
++                "name=" + (person == null ? "" : person.name()), "start=" + plan.start()));
++        return plan;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlan.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlan.java
+new file mode 100644
+index 000000000..64b91aeb1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlan.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.plan;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with the plan as now stored. */
++public class RespondWithPlan {
++    public void respond(@Parameter Plan plan, @Val Sheet sheet, ObjectResponse<PlanResponse> response) {
++        response.send(PlanResponse.from(plan, sheet.todayDate()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ResumePlan.java b/src/main/java/net/officefloor/hq/app/plan/ResumePlan.java
+new file mode 100644
+index 000000000..710a996bc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ResumePlan.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.plan;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Resumes the paused plan on the sheet's today; refuses a plan that is running. The plan as now stored goes on. */
++public class ResumePlan {
++    public Plan resume(@Val Plan plan, @Val Sheet sheet, PlanRepository repository) throws InvalidPlanException {
++        if (!plan.paused()) {
++            throw new InvalidPlanException("The plan is not paused.");
++        }
++        repository.resume(plan.id(), sheet.todayDate());
++        return repository.find(plan.id());
++    }
++}
+diff --git a/src/main/resources/db/migration/V104__plan_pause.sql b/src/main/resources/db/migration/V104__plan_pause.sql
+new file mode 100644
+index 000000000..0920cc58c
+--- /dev/null
++++ b/src/main/resources/db/migration/V104__plan_pause.sql
+@@ -0,0 +1,10 @@
++-- A plan's pauses: paused_on is the sheet's today when it was paused, resumed_on the sheet's today when it was
++-- resumed (NULL while still paused). A plan date on or after paused_on and before resumed_on is skipped, not
++-- postponed: generate makes nothing for it and the plan's next dates leave it out.
++CREATE TABLE plan_pause (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    plan_id    BIGINT NOT NULL REFERENCES plan (id),
++    paused_on  DATE   NOT NULL,
++    resumed_on DATE
++);
++CREATE INDEX plan_pause_plan ON plan_pause (plan_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/pause.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/pause.POST.yml
+new file mode 100644
+index 000000000..1cfd2cbc1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/pause.POST.yml
+@@ -0,0 +1,24 @@
++# Pause a plan on the sheet's today (PLAN_PAUSED name= start=). A date on or after the day it was paused and before
++# the day it was resumed is skipped. Pausing a paused plan is refused (400), as is a viewer or an archived sheet.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: plan
++plan:
++  class: net.officefloor.hq.app.plan.LoadPlan
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.plan.PausePlan
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.plan.RecordPlanPaused
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.plan.RespondWithPlan
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/resume.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/resume.POST.yml
+new file mode 100644
+index 000000000..f4f08e558
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/resume.POST.yml
+@@ -0,0 +1,24 @@
++# Resume a plan on the sheet's today (PLAN_RESUMED name= start=). A date on or after the day it was paused and before
++# the day it was resumed is skipped. Resuming a running plan is refused (400), as is a viewer or an archived sheet.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: plan
++plan:
++  class: net.officefloor.hq.app.plan.LoadPlan
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.plan.ResumePlan
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.plan.RecordPlanResumed
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.plan.RespondWithPlan
++  govern: [ transaction ]
