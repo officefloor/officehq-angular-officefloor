@@ -1,0 +1,512 @@
+diff --git a/src/main/frontend/src/app/core/pool-history.ts b/src/main/frontend/src/app/core/pool-history.ts
+index 640b6e604..3d20a68d0 100644
+--- a/src/main/frontend/src/app/core/pool-history.ts
++++ b/src/main/frontend/src/app/core/pool-history.ts
+@@ -6,8 +6,9 @@ import { Pool } from './pools';
+ import { bigMoney, cutsByPool } from './pool-cuts';
+ 
+ /**
+- * A period's pools as they stood at the end of its to-date: the period's name and to-date (yyyy-mm-dd), the pot then
+- * ("" for none), the pools then, and the ids of the people retired then and of those on hold on that day.
++ * A period's pools as they stood at the end of its to-date, or, once it is closed or soft-closed, as they stood at
++ * that moment (frozen): the period's name and to-date (yyyy-mm-dd), the day its cuts are taken on (yyyy-mm-dd), the
++ * pot then ("" for none), the pools then, and the ids of the people retired then and of those on hold on that day.
+  */
+ export interface PoolHistoryEntry {
+   period: string;
+@@ -16,6 +17,8 @@ export interface PoolHistoryEntry {
+   pools: Pool[];
+   retired: string[];
+   held: string[];
++  day: string;
++  frozen: boolean;
+ }
+ 
+ function potCents(pot: string): number | null {
+@@ -24,7 +27,10 @@ function potCents(pot: string): number | null {
+   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+ }
+ 
+-/** Each member's cut as it stood at the end of every period whose to-date is on or before the sheet's today. */
++/**
++ * Each member's cut as it stood at the end of every period whose to-date is on or before the sheet's today, or, for a
++ * closed or soft-closed period, as it stood when it was closed.
++ */
+ @Injectable({ providedIn: 'root' })
+ export class PoolHistory {
+   private readonly http = inject(HttpClient);
+@@ -42,15 +48,15 @@ export class PoolHistory {
+   }
+ 
+   /**
+-   * The periods ended by the sheet's today, by from-date, each with its cuts as money by pool name and then by
++   * The periods ended by the sheet's today or closed (with their cuts fixed then), by from-date, each with its cuts as money by pool name and then by
+    * member key (a member with no cut then is absent).
+    */
+   readonly ended = computed(() => {
+     const today = this.claims.today();
+     return this.list()
+-      .filter((e) => !!today && e.to <= today)
++      .filter((e) => e.frozen || (!!today && e.to <= today))
+       .map((e) => {
+-        const byPool = cutsByPool(e.pools, e.to, potCents(e.pot), new Set(e.retired), new Set(e.held));
++        const byPool = cutsByPool(e.pools, e.day || e.to, potCents(e.pot), new Set(e.retired), new Set(e.held));
+         const cuts = new Map<string, Record<string, string>>();
+         for (const [name, c] of byPool) {
+           cuts.set(name, Object.fromEntries(Object.entries(c).map(([k, v]) => [k, bigMoney(v)])));
+diff --git a/src/main/frontend/src/app/features/periods/periods-panel.ts b/src/main/frontend/src/app/features/periods/periods-panel.ts
+index 20eed1b25..7a2009145 100644
+--- a/src/main/frontend/src/app/features/periods/periods-panel.ts
++++ b/src/main/frontend/src/app/features/periods/periods-panel.ts
+@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
+ import { money } from '../../core/claims';
+ import { Figures } from '../../core/figures';
+ import { Openings } from '../../core/openings';
++import { PoolHistory } from '../../core/pool-history';
+ import { DATE_PATTERN, Period, Periods } from '../../core/periods';
+ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+@@ -176,6 +177,7 @@ export class PeriodsPanel {
+   protected readonly fyYear = signal('');
+   protected readonly quarterYear = signal('');
+   private readonly openings = inject(Openings);
++  private readonly poolHistory = inject(PoolHistory);
+   protected readonly rollYear = signal('');
+   protected readonly rollError = signal('');
+   /** How many periods the last rollover made; null while one runs or before any. */
+@@ -192,6 +194,7 @@ export class PeriodsPanel {
+     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+     try {
+       await this.periods.close(sheet.id, this.session.user() ?? '', p.id);
++      await this.refreshPoolCuts(sheet.id);
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be closed.' }));
+@@ -205,6 +208,7 @@ export class PeriodsPanel {
+     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+     try {
+       await this.periods.softClose(sheet.id, this.session.user() ?? '', p.id);
++      await this.refreshPoolCuts(sheet.id);
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be soft-closed.' }));
+@@ -218,12 +222,22 @@ export class PeriodsPanel {
+     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+     try {
+       await this.periods.reopen(sheet.id, this.session.user() ?? '', p.id);
++      await this.refreshPoolCuts(sheet.id);
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
+     }
+   }
+ 
++  /** Re-reads the pools' per-period cuts, fixed or made live again by a close, soft-close or reopen (best effort). */
++  private async refreshPoolCuts(sheetId: string): Promise<void> {
++    try {
++      this.poolHistory.list.set(await this.poolHistory.fetch(sheetId, this.session.user() ?? ''));
++    } catch {
++      // the cuts are shown again on the next load of the sheet
++    }
++  }
++
+   /** Locks or unlocks a period (a steward only); a refusal shows the error on its row. */
+   protected async setLocked(p: Period, lock: boolean): Promise<void> {
+     const sheet = this.session.sheet();
+diff --git a/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+index 591d8bc8f..bfdf5fa17 100644
+--- a/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+@@ -19,7 +19,7 @@ import net.officefloor.plugin.section.clazz.Parameter;
+  */
+ public class AutoClosePeriods {
+     public Sheet close(@Parameter Sheet sheet, PeriodRepository repository, SettingsRepository settings, Rollup rollup,
+-            HttpServletRequest request, Audit audit) {
++            HttpServletRequest request, net.officefloor.hq.app.pool.PoolFreeze freeze, Audit audit) {
+         Integer grace = settings.graceDays(sheet.id());
+         if (grace == null) return sheet;
+         LocalDate today = sheet.todayDate();
+@@ -31,8 +31,9 @@ public class AutoClosePeriods {
+             Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
+         java.util.Map<Long, Long> personCarried =
+                 rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+-            repository.close(period.id(), personTotals, personCarried);
+-            Period closed = period.closedWith(personTotals, personCarried);
++            net.officefloor.hq.app.pool.FrozenPools pools = freeze.now(period.sheetId());
++            repository.close(period.id(), personTotals, personCarried, pools);
++            Period closed = period.closedWith(personTotals, personCarried, pools);
+             audit.record(AuditLine.of("PERIOD_CLOSED", closed.sheetId(), AuditLine.user(request),
+                     "period=" + closed.name(), "total=" + Claim.money(closed.closedTotalCents()), "auto=yes"));
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index d8974845c..0cf96890b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -7,12 +7,13 @@ import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Closes the period, fixing each person's due-total for it, and so its own (their sum), as they are now (later rate changes do not alter it); a soft-closed period is closed
++ * Closes the period, fixing each person's due-total for it, and so its own (their sum), as they are now (later rate changes do not alter it),
++ * and every pool member's cut for it as it stands now; a soft-closed period is closed
+  * with its figures fixed afresh; refuses a period already closed, or a user whose role may not close (the permission matrix). The closed period goes on.
+  */
+ public class ClosePeriod {
+     public Period close(@Val Period period, PeriodRepository repository, Rollup rollup, SettingsRepository settings,
+-            HttpServletRequest request) throws InvalidPeriodException {
++            HttpServletRequest request, net.officefloor.hq.app.pool.PoolFreeze freeze) throws InvalidPeriodException {
+         if (!settings.allowed(period.sheetId(), AuditLine.user(request), "close")) {
+             throw new InvalidPeriodException("Your role may not close a period.");
+         }
+@@ -23,7 +24,8 @@ public class ClosePeriod {
+                 rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
+         java.util.Map<Long, Long> personCarried =
+                 rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+-        repository.close(period.id(), personTotals, personCarried);
+-        return period.closedWith(personTotals, personCarried);
++        net.officefloor.hq.app.pool.FrozenPools pools = freeze.now(period.sheetId());
++        repository.close(period.id(), personTotals, personCarried, pools);
++        return period.closedWith(personTotals, personCarried, pools);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index 6dc9f3f3f..f0bc11e59 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -10,15 +10,17 @@ import java.util.Map;
+  * the same way, but claims due by inside it can still be added and changed. Its cap (null: none) is the most
+  * OPEN or PENDING claims a person may have in it: opening one beyond that is refused. Closing or soft-closing it
+  * also fixes each person's carried figure for it (by person id; a person without one shows 0.00); reopening
+- * makes them live again. A steward may lock it ({@code locked}): a locked period cannot be reopened.
++ * makes them live again. A steward may lock it ({@code locked}): a locked period cannot be reopened. Closing or
++ * soft-closing it fixes every pool member's cut for it as it stood at that moment ({@code frozenPools}; null while
++ * open, or for an older snapshot); reopening makes them live again.
+  */
+ public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
+         Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft, Integer cap, Map<Long, Long> personCarriedCents,
+-        boolean locked)
++        boolean locked, net.officefloor.hq.app.pool.FrozenPools frozenPools)
+         implements java.io.Serializable {
+ 
+     public Period(long id, String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+-        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), false);
++        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), false, null);
+     }
+ 
+     /** Whether the period is fully closed: no claim due by inside it (a claim belongs to the period of its due-by) can be added or changed. */
+@@ -40,20 +42,22 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
+      * This period closed with each person's due-total and carried figure (by person id) fixed, and its own
+      * due-total as their sum.
+      */
+-    public Period closedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
++    public Period closedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried,
++            net.officefloor.hq.app.pool.FrozenPools pools) {
+         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
+         return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), false, cap,
+-                Map.copyOf(personCarried), locked);
++                Map.copyOf(personCarried), locked, pools);
+     }
+ 
+     /**
+      * This period soft-closed with each person's due-total and carried figure (by person id) fixed, and its own
+      * due-total as their sum.
+      */
+-    public Period softClosedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
++    public Period softClosedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried,
++            net.officefloor.hq.app.pool.FrozenPools pools) {
+         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
+         return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), true, cap,
+-                Map.copyOf(personCarried), locked);
++                Map.copyOf(personCarried), locked, pools);
+     }
+ 
+     /** Each person's carried figure fixed at closing (by person id); empty while open (or for an older snapshot). */
+@@ -63,12 +67,12 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
+ 
+     /** This period reopened: its due-total live again. */
+     public Period reopened() {
+-        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), locked);
++        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), locked, null);
+     }
+ 
+     /** This period locked or unlocked. */
+     public Period withLocked(boolean lock) {
+         return new Period(id, sheetId, name, from, to, closed, closedTotalCents, personTotalCents, soft, cap,
+-                personCarriedCents, lock);
++                personCarriedCents, lock, frozenPools);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 7d18db812..c067640b2 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -30,14 +30,15 @@ public class PeriodRepository {
+                     personCarried.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(4));
+                 },
+                 sheetId);
+-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period"
++        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked, frozen_pools FROM period"
+                 + " WHERE sheet_id = ? ORDER BY from_date, id",
+                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
+                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
+                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
+                         Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft"),
+                         (Integer) rs.getObject("claim_cap", Integer.class),
+-                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("locked")),
++                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("locked"),
++                        net.officefloor.hq.app.pool.FrozenPools.fromBytes(rs.getBytes("frozen_pools"))),
+                 sheetId);
+     }
+ 
+@@ -52,24 +53,28 @@ public class PeriodRepository {
+     }
+ 
+     /**
+-     * Closes the period, fixing each person's due-total and carried figure for it (in cents, by person id) and its
+-     * own due-total as their sum.
++     * Closes the period, fixing each person's due-total and carried figure for it (in cents, by person id), its
++     * own due-total as their sum, and the pools as they stand now (each member's cut).
+      */
+-    public void close(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+-        fix(id, personTotals, personCarried, false);
++    public void close(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried,
++            net.officefloor.hq.app.pool.FrozenPools pools) {
++        fix(id, personTotals, personCarried, false, pools);
+     }
+ 
+     /**
+      * Soft-closes the period, fixing each person's due-total and carried figure for it and its own due-total as
+      * their sum; claims stay changeable.
+      */
+-    public void softClose(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+-        fix(id, personTotals, personCarried, true);
++    public void softClose(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried,
++            net.officefloor.hq.app.pool.FrozenPools pools) {
++        fix(id, personTotals, personCarried, true, pools);
+     }
+ 
+-    private void fix(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried, boolean soft) {
++    private void fix(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried, boolean soft,
++            net.officefloor.hq.app.pool.FrozenPools pools) {
+         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
+-        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ?", soft, total, id);
++        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, frozen_pools = ? WHERE id = ?", soft,
++                total, pools == null ? null : pools.toBytes(), id);
+         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
+         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(personTotals.keySet());
+         ids.addAll(personCarried.keySet());
+@@ -80,9 +85,9 @@ public class PeriodRepository {
+         }
+     }
+ 
+-    /** Reopens the period: no longer closed, its due-total and everyone's carried figure live again. */
++    /** Reopens the period: no longer closed, its due-total, everyone's carried figure and pool cuts live again. */
+     public void reopen(long id) {
+-        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ?", id);
++        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, frozen_pools = NULL WHERE id = ?", id);
+         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/SoftClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/SoftClosePeriod.java
+index 9c85b6f9c..06bdfa480 100644
+--- a/src/main/java/net/officefloor/hq/app/period/SoftClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/SoftClosePeriod.java
+@@ -8,13 +8,14 @@ import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Soft-closes the period, fixing each person's due-total for it, and so its own (their sum), as they are now, while
++ * Soft-closes the period, fixing each person's due-total for it, and so its own (their sum), and every pool member's
++ * cut for it, as they are now, while
+  * claims dated inside it can still be added and changed; refuses a period already closed or soft-closed, or a user
+  * whose role may not close (the permission matrix). The soft-closed period goes on.
+  */
+ public class SoftClosePeriod {
+     public Period softClose(@Val Period period, PeriodRepository repository, Rollup rollup,
+-            SettingsRepository settings, HttpServletRequest request) throws InvalidPeriodException {
++            SettingsRepository settings, HttpServletRequest request, net.officefloor.hq.app.pool.PoolFreeze freeze) throws InvalidPeriodException {
+         if (!settings.allowed(period.sheetId(), AuditLine.user(request), "close")) {
+             throw new InvalidPeriodException("Your role may not close a period.");
+         }
+@@ -25,7 +26,8 @@ public class SoftClosePeriod {
+         Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
+         java.util.Map<Long, Long> personCarried =
+                 rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+-        repository.softClose(period.id(), personTotals, personCarried);
+-        return period.softClosedWith(personTotals, personCarried);
++        net.officefloor.hq.app.pool.FrozenPools pools = freeze.now(period.sheetId());
++        repository.softClose(period.id(), personTotals, personCarried, pools);
++        return period.softClosedWith(personTotals, personCarried, pools);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/FrozenPools.java b/src/main/java/net/officefloor/hq/app/pool/FrozenPools.java
+new file mode 100644
+index 000000000..bc7332d05
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/FrozenPools.java
+@@ -0,0 +1,43 @@
++package net.officefloor.hq.app.pool;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.ObjectInputStream;
++import java.io.ObjectOutputStream;
++import java.io.Serializable;
++import java.io.UncheckedIOException;
++import java.util.List;
++
++/**
++ * The pools as they stood when a period was closed or soft-closed, so each member's cut for it is fixed: the sheet's
++ * today then (yyyy-mm-dd), the pot then with two decimals ("" for none), the pools and their members then, and the
++ * ids of the people retired then and of those with a hold covering that day.
++ */
++public record FrozenPools(String day, String pot, List<PoolResponse> pools, List<String> retired, List<String> held)
++        implements Serializable {
++
++    /** This as bytes to store. */
++    public byte[] toBytes() {
++        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++                ObjectOutputStream out = new ObjectOutputStream(bytes)) {
++            out.writeObject(this);
++            out.flush();
++            return bytes.toByteArray();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
++    /** The frozen pools stored as these bytes; null for none. */
++    public static FrozenPools fromBytes(byte[] data) {
++        if (data == null) return null;
++        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
++            return (FrozenPools) in.readObject();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        } catch (ClassNotFoundException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolFreeze.java b/src/main/java/net/officefloor/hq/app/pool/PoolFreeze.java
+new file mode 100644
+index 000000000..d0ef6be09
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolFreeze.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app.pool;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import org.springframework.stereotype.Service;
++
++/** Takes the sheet's pools as they stand now, to fix the cuts of a period being closed. */
++@Service
++public class PoolFreeze {
++
++    private final PoolRepository pools;
++    private final PersonRepository people;
++    private final SettingsRepository settings;
++    private final SheetRepository sheets;
++
++    public PoolFreeze(PoolRepository pools, PersonRepository people, SettingsRepository settings,
++            SheetRepository sheets) {
++        this.pools = pools;
++        this.people = people;
++        this.settings = settings;
++        this.sheets = sheets;
++    }
++
++    /** The sheet's pools, pot, retired and held people as they stand now, at the sheet's today. */
++    public FrozenPools now(String sheetId) {
++        LocalDate day = sheets.today(sheetId);
++        List<String> retired = new ArrayList<>();
++        List<String> held = new ArrayList<>();
++        for (Person p : people.list(sheetId)) {
++            if (p.retired()) retired.add(String.valueOf(p.id()));
++            if (day != null && p.holds() != null && p.holds().stream().anyMatch(h -> h.covers(day))) {
++                held.add(String.valueOf(p.id()));
++            }
++        }
++        Long pot = settings.pot(sheetId);
++        return new FrozenPools(day == null ? "" : day.toString(), pot == null ? "" : money(pot),
++                new ArrayList<>(pools.list(sheetId)), retired, held);
++    }
++
++    static String money(long cents) {
++        String sign = cents < 0 ? "-" : "";
++        long a = Math.abs(cents);
++        return sign + (a / 100) + "." + String.format("%02d", a % 100);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+index f3c48f524..872be7ac5 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+@@ -3,10 +3,12 @@ package net.officefloor.hq.app.pool;
+ import java.util.List;
+ 
+ /**
+- * A period's pools as they stood at the end of its to-date (the sheet's today then being that day): the period's
+- * name and to-date (yyyy-mm-dd), the pot then with two decimals ("" for none), the pools and their members then, the
+- * ids of the people retired then and of those with a hold covering that day.
++ * A period's pools as they stood at the end of its to-date (the sheet's today then being that day), or, once the
++ * period is closed or soft-closed, as they stood at that moment ({@code frozen}): the period's name and to-date
++ * (yyyy-mm-dd), the day the cuts are taken on (the to-date, or the sheet's today when it was closed), the pot then
++ * with two decimals ("" for none), the pools and their members then, the ids of the people retired then and of those
++ * with a hold covering that day.
+  */
+ public record PoolHistoryResponse(String period, String to, String pot, List<PoolResponse> pools,
+-        List<String> retired, List<String> held) {
++        List<String> retired, List<String> held, String day, boolean frozen) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java
+index a71c821c5..dbe9d2e6c 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java
+@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /**
+  * Responds with, for each of the sheet's periods (by from-date; at the screen's as-of date, those as they stood at
+  * the end of it), the pools, the pot and the people's retirements and holds as they stood at the end of its to-date
+- * (none of them when no change was made by then).
++ * (none of them when no change was made by then); a closed or soft-closed period's as they stood when it was closed.
+  */
+ public class RespondWithPoolHistory {
+     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+@@ -26,6 +26,13 @@ public class RespondWithPoolHistory {
+         List<Period> list = asOf != null ? history.asOfOrEmpty(sheet, asOf).periods() : periods.list(sheet);
+         List<PoolHistoryResponse> out = new ArrayList<>();
+         for (Period period : list) {
++            FrozenPools frozen = period.closed() ? period.frozenPools() : null;
++            if (frozen != null) {
++                out.add(new PoolHistoryResponse(period.name(), period.to().toString(), frozen.pot(),
++                        frozen.pools() != null ? frozen.pools() : List.of(), frozen.retired(), frozen.held(),
++                        frozen.day(), true));
++                continue;
++            }
+             LocalDate day = period.to();
+             SheetSnapshot then = history.asOfOrEmpty(sheet, day);
+             List<String> retired = new ArrayList<>();
+@@ -36,7 +43,7 @@ public class RespondWithPoolHistory {
+             }
+             String pot = then.pot() == null ? "" : money(then.pot());
+             List<PoolResponse> pools = then.pools() != null ? then.pools() : List.of();
+-            out.add(new PoolHistoryResponse(period.name(), day.toString(), pot, pools, retired, held));
++            out.add(new PoolHistoryResponse(period.name(), day.toString(), pot, pools, retired, held, day.toString(), false));
+         }
+         response.send(out);
+     }
+diff --git a/src/main/resources/db/migration/V111__period_frozen_pools.sql b/src/main/resources/db/migration/V111__period_frozen_pools.sql
+new file mode 100644
+index 000000000..cbfa197a0
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__period_frozen_pools.sql
+@@ -0,0 +1,3 @@
++-- Closing or soft-closing a period fixes every pool member's cut for it as it stood then: the pools, the pot, the
++-- retired and held people and the sheet's today at that moment (serialized; NULL while open). Reopening clears it.
++ALTER TABLE period ADD COLUMN frozen_pools VARBINARY(1000000);
