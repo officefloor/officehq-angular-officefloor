@@ -20,6 +20,7 @@ public class RespondWithSettings {
                 ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
                         .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
+                        .withDefaultGrade(repository.defaultGrade(sheet))
                 : SettingsResponse.of(sheet, repository)).withParent(sheets.parent(sheet)));
     }
 }

@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Refuses a quick-add whose claim's due-by — its date plus the terms it would get (those of the named person,
- * else of a new grade A person) — falls inside a closed period. Runs before the person is added.
+ * else of a new person of the sheet's default grade) — falls inside a closed period. Runs before the person is added.
  */
 public class CheckQuickAddPeriod {
     public void check(@Val QuickAddName name, @Val ValidClaim request, @Val Sheet sheet, PersonRepository people,
@@ -21,7 +21,7 @@ public class CheckQuickAddPeriod {
         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
         Person found = people.findByName(sheet.id(), name.name());
         int terms = found != null ? found.termsForNewClaim(settings)
-                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, sheet.todayDate());
+                : settings.termsFor(sheet.id(), settings.defaultGradeOrA(sheet.id()), sheet.todayDate());
         LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
         Period closed = periods.closedContaining(sheet.id(), dueBy);
         if (closed != null) {

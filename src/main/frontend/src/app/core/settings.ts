@@ -52,6 +52,8 @@ export interface SheetSettings {
   reviewSla?: string;
   /** The proof kinds (not dated; comma separated; "" for none): a claim above the proof threshold needs a proof of each. */
   proofKinds?: string;
+  /** The default grade (not dated; A, B or C): the grade a quick-added person, or an import line with a blank grade, takes; "" for none (A). */
+  defaultGrade?: string;
   /** The delegations of the steward role, oldest first. */
   delegations?: Delegation[];
   /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
@@ -158,6 +160,7 @@ const EMPTY: SheetSettings = {
   delegations: [],
   entryDate: '',
   pot: '',
+  defaultGrade: '',
   parent: '',
   fiscalStartMonth: '1',
   alertThreshold: '',
@@ -502,6 +505,19 @@ export class Settings {
     const year = Number(date.slice(0, 4));
     const month = Number(date.slice(5, 7));
     return 'FY' + String(month >= this.fiscalStartMonth() ? year : year - 1).padStart(4, '0');
+  }
+
+  /** Sets the default grade ("" none: A); rejects (and changes nothing) when refused. */
+  async setDefaultGrade(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/default-grade`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
   }
 
   /** Sets the pot ("" none); rejects (and changes nothing) when refused. */

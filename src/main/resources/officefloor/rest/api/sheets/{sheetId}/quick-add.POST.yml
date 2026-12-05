@@ -1,4 +1,4 @@
-# Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with grade A
+# Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with the sheet's default grade (A when none)
 # when not on the sheet. Every check runs before anything is written, so a refusal adds no one and audits nothing.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard

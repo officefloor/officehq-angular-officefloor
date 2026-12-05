@@ -508,6 +508,24 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds.isEmpty() ? null : String.join(",", kinds), sheetId);
     }
 
+    /** The sheet's default grade as set (not dated): A, B or C; "" when none is (a new person then takes A). */
+    public String defaultGrade(String sheetId) {
+        List<String> found = jdbc.query("SELECT default_grade FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getString(1), sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
+    }
+
+    /** The grade a new person takes when none is given: the sheet's default grade, else A. */
+    public String defaultGradeOrA(String sheetId) {
+        String grade = defaultGrade(sheetId);
+        return grade.isEmpty() ? "A" : grade;
+    }
+
+    /** Sets the sheet's default grade ("": none, so A). */
+    public void setDefaultGrade(String sheetId, String grade) {
+        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade.isEmpty() ? null : grade, sheetId);
+    }
+
     /** The sheet's pot in cents (not dated); null when there is none. */
     public Long pot(String sheetId) {
         List<Long> found = jdbc.query("SELECT pot_cents FROM sheet WHERE id = ?",

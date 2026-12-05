@@ -138,6 +138,13 @@ import {
         }
       </p>
       <p>
+        Default grade:
+        <span data-testid="setting-default-grade-current">{{ settings.current().defaultGrade ?? '' }}</span>
+        @if (!settings.current().defaultGrade) {
+          <span>(A)</span>
+        }
+      </p>
+      <p>
         Pot:
         <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
         @if (!settings.current().pot) {
@@ -408,6 +415,14 @@ import {
           (input)="alertThreshold.set(value($event)); alertThresholdTouched.set(true); settingsError.set('')"
           (focus)="alertThresholdTouched.set(true)"
         />
+        <label for="setting-default-grade">Default grade (A, B or C: the grade a quick-added person or an import line with a blank grade takes; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGrade()"
+          (input)="defaultGrade.set(value($event)); defaultGradeTouched.set(true); settingsError.set('')"
+          (focus)="defaultGradeTouched.set(true)"
+        />
         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
         <input
           id="setting-pot"
@@ -675,6 +690,9 @@ export class SettingsPanel {
   protected readonly alertThreshold = signal('');
   /** The alert threshold was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly alertThresholdTouched = signal(false);
+  protected readonly defaultGrade = signal('');
+  /** The default grade was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly defaultGradeTouched = signal(false);
   protected readonly pot = signal('');
   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
   protected readonly potTouched = signal(false);
@@ -812,6 +830,8 @@ export class SettingsPanel {
     const saveProofKinds = this.proofKindsTouched();
     const parent = this.parent().trim();
     const saveParent = this.parentTouched();
+    const defaultGrade = this.defaultGrade().trim();
+    const saveDefaultGrade = this.defaultGradeTouched();
     const pot = this.pot().trim();
     const savePot = this.potTouched();
     const alertThreshold = this.alertThreshold().trim();
@@ -847,6 +867,7 @@ export class SettingsPanel {
         !saveProofKinds &&
         !saveParent &&
         !savePot &&
+        !saveDefaultGrade &&
         !saveAlertThreshold &&
         !saveFiscalStartMonth &&
         !saveCap &&
@@ -940,6 +961,10 @@ export class SettingsPanel {
     }
     if (saveFiscalStartMonth && !FISCAL_START_MONTH_PATTERN.test(fiscalStartMonth)) {
       this.settingsError.set('The fiscal year start month must be a month from 1 to 12.');
+      return;
+    }
+    if (saveDefaultGrade && defaultGrade !== '' && !(GRADES as readonly string[]).includes(defaultGrade)) {
+      this.settingsError.set('The default grade must be A, B or C, or blank.');
       return;
     }
     if (savePot && !POT_PATTERN.test(pot)) {
@@ -1065,6 +1090,11 @@ export class SettingsPanel {
         await this.settings.setFiscalStartMonth(sheet.id, user, fiscalStartMonth);
         this.fiscalStartMonth.set('');
         this.fiscalStartMonthTouched.set(false);
+      }
+      if (saveDefaultGrade) {
+        await this.settings.setDefaultGrade(sheet.id, user, defaultGrade);
+        this.defaultGrade.set('');
+        this.defaultGradeTouched.set(false);
       }
       if (savePot) {
         await this.settings.setPot(sheet.id, user, pot);
