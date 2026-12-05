@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 4ff968072..9fe93414d 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -118,7 +118,7 @@ export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', '
+ export const ROUNDING_PATTERN = /^(half-up|half-even)?$/;
+ 
+ /** The roles a user name can have. */
+-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
++export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
+ 
+ /** An amount of 0.00 or more with up to two decimals, or blank. */
+ export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{1,2})?)?$/;
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index e19efa894..9a216f275 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -8,6 +8,7 @@ import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
+ import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
+ import { Settings } from '../../core/settings';
++import { Crews } from '../../core/crews';
+ import { Pools } from '../../core/pools';
+ import { PoolCuts } from '../../core/pool-cuts';
+ import { VoidReasons } from '../../core/void-reasons';
+@@ -731,6 +732,7 @@ export class PeoplePanel {
+   protected readonly figures = inject(Figures);
+   protected readonly periods = inject(Periods);
+   private readonly settings = inject(Settings);
++  private readonly crews = inject(Crews);
+   private readonly session = inject(Session);
+   protected readonly grades = GRADES;
+   protected readonly columns = inject(UserColumns);
+@@ -875,9 +877,32 @@ export class PeoplePanel {
+   protected readonly bulkRetireErrorRow = signal('');
+ 
+   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
+-  protected readonly listed = computed(() =>
+-    this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
+-  );
++  protected readonly listed = computed(() => {
++    const all = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired);
++    const visible = this.restrictedTo();
++    return visible ? all.filter((p) => visible.has(String(p.id))) : all;
++  });
++
++  /**
++   * For a restricted user, the ids of the people they may see listed: each person with the user's name, and the
++   * leads and members of every crew such a person leads or belongs to. Null for any other role (everyone listed).
++   * A steward delegation in force on the sheet's today makes the user a steward, not restricted.
++   */
++  private readonly restrictedTo = computed<Set<string> | null>(() => {
++    const user = (this.session.user() ?? '').trim();
++    const current = this.settings.current();
++    if (!current.roles.some((r) => r.user === user && r.role === 'restricted')) return null;
++    const today = this.today();
++    if ((current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to)) return null;
++    const key = user.toLowerCase();
++    const selves = new Set(this.people.list().filter((p) => p.name.trim().toLowerCase() === key).map((p) => String(p.id)));
++    const out = new Set(selves);
++    for (const crew of this.crews.list()) {
++      const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)].map(String);
++      if (ids.some((id) => selves.has(id))) ids.forEach((id) => out.add(id));
++    }
++    return out;
++  });
+ 
+   /** How this user's screen orders the people list; display only — list order is unchanged. */
+   protected readonly sortKey = signal<SortKey>('added');
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index aba16f9a0..0cc85fc28 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -604,7 +604,7 @@ import {
+           [value]="roleUser()"
+           (input)="roleUser.set(value($event)); roleError.set('')"
+         />
+-        <label for="role-role">Role (clerk, steward or viewer)</label>
++        <label for="role-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-role"
+           list="role-options"
+@@ -1241,7 +1241,7 @@ export class SettingsPanel {
+       return;
+     }
+     if (!(ROLES as readonly string[]).includes(role)) {
+-      this.roleError.set('The role must be clerk, steward or viewer.');
++      this.roleError.set('The role must be clerk, steward, viewer or restricted.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+index ee571050c..6dbb1a4e9 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** The body of assigning a role: the user name and the role (clerk, steward or viewer). */
++/** The body of assigning a role: the user name and the role (clerk, steward, viewer or restricted). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+index cd24edf34..212ec55ba 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** A role a sheet assigns to a user name: clerk, steward or viewer. */
++/** A role a sheet assigns to a user name: clerk, steward, viewer or restricted. */
+ public record RoleResponse(String user, String role) implements java.io.Serializable {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index a4f757d05..c8d645f49 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -77,6 +77,9 @@ public class SettingsRepository {
+     /** The role that may see every screen and figure but change nothing. */
+     public static final String VIEWER = "viewer";
+ 
++    /** The role that acts as a clerk but sees on the people list only their own crews' people and themselves. */
++    public static final String RESTRICTED = "restricted";
++
+     /** Whether the user is a viewer on the sheet: every change they ask for is refused. */
+     public boolean isViewer(String sheetId, String user) {
+         return VIEWER.equals(role(sheetId, user));
+@@ -121,7 +124,9 @@ public class SettingsRepository {
+         List<String> found = jdbc.queryForList(
+                 "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?", String.class, sheetId, action);
+         String roles = found.isEmpty() ? defaultRoles(action) : found.get(0);
+-        return java.util.Arrays.asList(roles.split(",")).contains(role(sheetId, user));
++        String role = role(sheetId, user);
++        if (RESTRICTED.equals(role)) role = DEFAULT_ROLE; // a restricted user acts as a clerk
++        return java.util.Arrays.asList(roles.split(",")).contains(role);
+     }
+ 
+     /** The sheet's today; null when the sheet does not exist yet. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+index 8686fd636..da3c8b94b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -4,9 +4,9 @@ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Reads the role; refuses a blank user name or a role other than clerk, steward or viewer. */
++/** Reads the role; refuses a blank user name or a role other than clerk, steward, viewer or restricted. */
+ public class ValidateRole {
+-    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
++    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer", "restricted");
+ 
+     public void validate(@RequestBody RoleRequest request, Out<RoleResponse> body) throws InvalidSettingException {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+@@ -15,7 +15,7 @@ public class ValidateRole {
+             throw new InvalidSettingException("The user name must not be blank.");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
++            throw new InvalidSettingException("The role must be clerk, steward, viewer or restricted.");
+         }
+         body.set(new RoleResponse(user, role));
+     }
+diff --git a/src/main/resources/db/migration/V106__restricted_role.sql b/src/main/resources/db/migration/V106__restricted_role.sql
+new file mode 100644
+index 000000000..1d95af35a
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__restricted_role.sql
+@@ -0,0 +1,12 @@
++-- A fourth role, restricted: acts as a clerk, but sees on the people list only the people of the crews they lead or
++-- belong to (by a person with the user's name) and that person themselves. Every other figure is over everyone.
++-- The role check is rebuilt to allow it (the table is recreated, keeping every role assigned).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
