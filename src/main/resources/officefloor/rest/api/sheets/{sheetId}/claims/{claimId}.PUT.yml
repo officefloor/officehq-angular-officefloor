@@ -32,6 +32,10 @@ retired:
 correction:
   class: net.officefloor.hq.app.claim.CheckEditedClaimCorrection
   govern: [ transaction ]
+  next: ref
+ref:
+  class: net.officefloor.hq.app.claim.CheckEditedClaimRef
+  govern: [ transaction ]
   next: figures
 figures:
   class: net.officefloor.hq.app.rollup.TakeFigures

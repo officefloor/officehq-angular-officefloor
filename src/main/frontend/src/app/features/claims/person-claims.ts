@@ -42,6 +42,13 @@ import { Settings } from '../../core/settings';
         [value]="corrects()"
         (input)="corrects.set(value($event)); error.set('')"
       />
+      <label [for]="'claim-ref-' + personId()">Reference</label>
+      <input
+        [id]="'claim-ref-' + personId()"
+        data-testid="claim-form-ref"
+        [value]="ref()"
+        (input)="ref.set(value($event)); error.set('')"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -67,6 +74,7 @@ import { Settings } from '../../core/settings';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           @if (c.corrects) {<span> corrects #</span>}<span data-testid="claim-corrects">{{ c.corrects }}</span>
+          @if (c.ref) {<span> ref </span>}<span data-testid="claim-ref">{{ c.ref }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
@@ -202,6 +210,7 @@ export class PersonClaims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
@@ -394,7 +403,7 @@ export class PersonClaims {
   }
 
   /**
-   * Saves the amount typed in a claim's row, keeping its date, note and the number it corrects: the claim form's
+   * Saves the amount typed in a claim's row, keeping its date, note, the number it corrects and its reference: the claim form's
    * rules apply (a DRAFT only, not locked by another user, not in a closed period, not for a viewer); a refusal
    * shows the error on its row.
    */
@@ -417,6 +426,7 @@ export class PersonClaims {
         date: c.date,
         note: c.note,
         corrects: c.corrects ?? '',
+        ref: c.ref ?? '',
       });
       this.inlineAmount.update((m) => {
         const next = { ...m };
@@ -514,6 +524,7 @@ export class PersonClaims {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects);
+    this.ref.set(c.ref ?? '');
     this.error.set('');
   }
 
@@ -537,6 +548,7 @@ export class PersonClaims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set('');
   }
 
@@ -555,6 +567,7 @@ export class PersonClaims {
       date: this.date().trim(),
       note: this.note(),
       corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
     };
     const user = this.session.user() ?? '';
     const id = this.editing();

@@ -41,6 +41,8 @@ export interface Claim {
   reminded?: string;
   /** The user whose open editor locks the claim for everyone else; "" when it is not locked. */
   lockedBy?: string;
+  /** Its external reference, unique on the sheet regardless of case; "" when none. */
+  ref?: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -169,6 +171,8 @@ export interface ClaimFields {
   note: string;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
   corrects: string;
+  /** The external reference (surrounding spaces removed; blank = none); refused when already used on the sheet. */
+  ref: string;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -377,7 +381,7 @@ export class Claims {
     return result.added;
   }
 
-  /** Saves a claim's amount, date, note and the number it corrects; rejects (and changes nothing) when refused. */
+  /** Saves a claim's amount, date, note, the number it corrects and its reference; rejects (and changes nothing) when refused. */
   async edit(sheetId: string, user: string, id: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(
       this.http.put<Claim>(

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateClaim {
     public void validate(@RequestBody ClaimRequest request, Out<ValidClaim> body) throws InvalidClaimException {
-        body.set(request == null ? ClaimFieldsCheck.check(null, null, null, null)
-                : ClaimFieldsCheck.check(request.amount(), request.date(), request.note(), request.corrects()));
+        body.set(request == null ? ClaimFieldsCheck.check(null, null, null, null, null)
+                : ClaimFieldsCheck.check(request.amount(), request.date(), request.note(), request.corrects(), request.ref()));
     }
 }

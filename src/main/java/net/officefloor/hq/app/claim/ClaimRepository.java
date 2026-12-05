@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref";
 
     private final JdbcTemplate jdbc;
 
@@ -32,7 +32,7 @@ public class ClaimRepository {
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
                 rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getBoolean("late_entry"),
-                rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate());
+                rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(), rs.getString("ref"));
     }
 
     /** The sheet's claims, newest first. */
@@ -85,13 +85,28 @@ public class ClaimRepository {
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null, lateEntry, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null, lateEntry, null, null);
     }
 
-    /** Changes a claim's amount, date, note and the number it corrects. */
+    /** Sets a claim's external reference (null for none). */
+    public Claim setRef(Claim c, String ref) {
+        jdbc.update("UPDATE claim SET ref = ? WHERE id = ?", ref, c.id());
+        return new Claim(c.id(), c.sheetId(), c.personId(), c.amountCents(), c.date(), c.note(), c.status(), c.number(),
+                c.settledDueCents(), c.openedBy(), c.stated(), c.statedDueCents(), c.corrects(), c.dueBy(),
+                c.deferredUntil(), c.proofs(), c.splitFrom(), c.lateEntry(), c.remindedOn(), ref);
+    }
+
+    /** Whether a claim on the sheet other than {@code exceptId} (null: any) carries this reference, ignoring case. */
+    public boolean refUsed(String sheetId, String ref, Long exceptId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?)"
+                + " AND id <> ?", Integer.class, sheetId, ref, exceptId == null ? -1L : exceptId);
+        return n != null && n > 0;
+    }
+
+    /** Changes a claim's amount, date, note, the number it corrects and its reference. */
     public void update(Claim c) {
-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_label = ? WHERE id = ?",
-                c.amountCents(), Date.valueOf(c.date()), c.note(), c.corrects(), c.id());
+        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_label = ?, ref = ? WHERE id = ?",
+                c.amountCents(), Date.valueOf(c.date()), c.note(), c.corrects(), c.ref(), c.id());
     }
 
     /** Moves a claim from one status to another; false (and nothing changed) when it is no longer in the first. */

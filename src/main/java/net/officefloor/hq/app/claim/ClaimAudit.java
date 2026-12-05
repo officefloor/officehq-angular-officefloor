@@ -12,6 +12,15 @@ final class ClaimAudit {
     private ClaimAudit() {
     }
 
+    /** CLAIM_ADDED for a claim just added: its fields, then ref= when it has a reference. */
+    static void recordAdded(Audit audit, Claim claim, String user, PersonRepository people) {
+        if (claim.ref() == null) {
+            record(audit, "CLAIM_ADDED", claim, user, people);
+        } else {
+            record(audit, "CLAIM_ADDED", claim, user, people, "ref=" + claim.ref());
+        }
+    }
+
     static void record(Audit audit, String event, Claim claim, String user, PersonRepository people,
             String... extra) {
         Person person = people.find(claim.sheetId(), claim.personId());

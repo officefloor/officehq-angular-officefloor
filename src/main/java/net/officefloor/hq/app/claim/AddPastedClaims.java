@@ -26,8 +26,9 @@ public class AddPastedClaims {
             LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
             Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
                     valid.corrects(), dueBy);
+            if (valid.ref() != null) claim = repository.setRef(claim, valid.ref());
             log.record(claim, user);
-            ClaimAudit.record(audit, "CLAIM_ADDED", claim, user, people);
+            ClaimAudit.recordAdded(audit, claim, user, people);
             if (claim.lateEntry()) {
                 ClaimAudit.record(audit, "LATE_ENTRY", claim, user, people);
             }

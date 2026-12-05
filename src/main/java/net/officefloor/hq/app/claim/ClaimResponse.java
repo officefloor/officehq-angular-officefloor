@@ -10,12 +10,12 @@ import java.util.List;
  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
  * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
- * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never).
+ * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy, boolean lateEntry, String reminded) {
+        String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref) {
     public static ClaimResponse from(Claim c) {
         return from(c, List.of());
     }
@@ -37,6 +37,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.corrects() == null ? "" : c.corrects(), c.dueBy().toString(), log,
                 c.deferredUntil() == null ? "" : c.deferredUntil().toString(), c.proofs(),
                 c.splitFrom() == null ? "" : c.splitFrom(), lockedBy == null ? "" : lockedBy,
-                c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString());
+                c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString(),
+                c.ref() == null ? "" : c.ref());
     }
 }

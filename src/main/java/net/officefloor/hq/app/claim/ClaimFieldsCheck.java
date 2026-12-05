@@ -23,7 +23,7 @@ public final class ClaimFieldsCheck {
 
     /** The claim's fields once checked (naming no claim it corrects); throws when one breaks a rule. */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote) throws InvalidClaimException {
-        return check(rawAmount, rawDate, rawNote, null);
+        return check(rawAmount, rawDate, rawNote, null, null);
     }
 
     /**
@@ -32,6 +32,20 @@ public final class ClaimFieldsCheck {
      */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects)
             throws InvalidClaimException {
+        return check(rawAmount, rawDate, rawNote, rawCorrects, null);
+    }
+
+    /**
+     * The claim's fields once checked, with its external reference ({@code rawRef}: surrounding spaces removed, blank
+     * = none, at most 600 characters); throws when one breaks a rule. Whether the reference is free on the sheet is
+     * checked against the store, not here.
+     */
+    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef)
+            throws InvalidClaimException {
+        String ref = rawRef == null ? "" : rawRef.trim();
+        if (ref.length() > 600) {
+            throw new InvalidClaimException("The reference is too long.");
+        }
         String corrects = rawCorrects == null ? "" : rawCorrects.trim();
         String amount = rawAmount == null ? "" : rawAmount.trim();
         String date = rawDate == null ? "" : rawDate.trim();
@@ -64,6 +78,6 @@ public final class ClaimFieldsCheck {
         if (note.length() > 2000) {
             throw new InvalidClaimException("The note is too long.");
         }
-        return new ValidClaim(cents, parsed, note, correctsNumber);
+        return new ValidClaim(cents, parsed, note, correctsNumber, ref.isEmpty() ? null : ref);
     }
 }

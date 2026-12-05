@@ -12,7 +12,7 @@ public class RecordClaimAdded {
             HttpServletRequest request, ClaimLog log,
             PersonRepository people, Audit audit) {
         log.record(claim, AuditLine.user(request));
-        ClaimAudit.record(audit, "CLAIM_ADDED", claim, AuditLine.user(request), people);
+        ClaimAudit.recordAdded(audit, claim, AuditLine.user(request), people);
         if (claim.lateEntry()) {
             ClaimAudit.record(audit, "LATE_ENTRY", claim, AuditLine.user(request), people);
         }
