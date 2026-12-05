@@ -183,7 +183,7 @@ public class ClaimRepository {
     public int refixDueBys(String sheetId, LocalDate from, java.util.Set<LocalDate> holidays) {
         record Due(long id, LocalDate date, LocalDate dueBy, int terms) {}
         List<Due> due = jdbc.query("SELECT id, claim_date, due_by, terms FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ?",
                 (rs, i) -> new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
                         rs.getInt(4)), sheetId, Date.valueOf(from));
         int moved = 0;

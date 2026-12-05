@@ -63,10 +63,10 @@ export function shownTags(c: Claim): string {
   return tagsOf(c).join(', ');
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 /** A change of a claim's status, as the server's route names it. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
 
 /** Whether a claim is open: OPEN, or PENDING (settled above the clerk limit, awaiting a steward). */
 export function isOpen(c: Claim): boolean {

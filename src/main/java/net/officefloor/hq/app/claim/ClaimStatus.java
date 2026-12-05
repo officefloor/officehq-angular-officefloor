@@ -3,9 +3,10 @@ package net.officefloor.hq.app.claim;
 /**
  * Where a claim is: DRAFT, then OPEN, then SETTLED; a clerk's settling above the clerk limit makes it PENDING
  * instead, which a steward approves (SETTLED) or rejects (back to OPEN); a DRAFT, OPEN or PENDING claim may be VOID.
+ * A DRAFT may be DELETED (it then counts nowhere); on the sheet-today it was deleted it may be restored to DRAFT.
  */
 public enum ClaimStatus {
-    DRAFT, OPEN, PENDING, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
 
     /** Whether a claim in this status may move to the next one by opening, settling or voiding it. */
     public boolean canBecome(ClaimStatus next) {
@@ -13,7 +14,8 @@ public enum ClaimStatus {
             case OPEN -> this == DRAFT;
             case SETTLED, PENDING -> this == OPEN;
             case VOID -> this == DRAFT || this == OPEN || this == PENDING;
-            case DRAFT -> false;
+            case DELETED -> this == DRAFT;
+            case DRAFT -> false; // a DELETED claim is restored by RestoreClaim, on the day it was deleted only
         };
     }
 
