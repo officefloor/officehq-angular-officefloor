@@ -16,7 +16,7 @@ import java.time.LocalDate;
  * and its external reference (null when none), and its tags (lower-cased, sorted, comma separated; null when none),
  * and its added mark (null: its own id; see {@link #addedMark()}), and whether a steward has waived its late charge
  * (a waived claim bears no late charge from then on, whatever its overdue state), and whether it is held (a held
- * claim, while OPEN or PENDING and not bound by a statement, counts in no live total, as a held person's claims).
+ * claim, while OPEN or PENDING and not bound by a statement, still counts in claimed but in no due figure, as a held person's claims).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,

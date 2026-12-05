@@ -133,6 +133,15 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
+     * Whether this claim of theirs counts in their claimed (and the claimed-total): a hold does not take it out —
+     * it counts unless it is deferred past the sheet's {@code today}, or unstated, open and their retirement date is
+     * reached on {@code today}.
+     */
+    public boolean countsClaimed(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+        return c.counts() && !c.deferredOn(today) && !(c.status().isOpen() && !c.stated() && retiredOn(today));
+    }
+
+    /**
      * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
      * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
      */

@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims held, or dated within one of their holds, still count in their claimed but in no due figure; all of them once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
@@ -64,8 +64,9 @@ public class Rollup {
             long overdue = 0;
             boolean kept = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !p.countsLive(c, today)) continue;
+                if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
                 if (!c.correctsAnother()) claimed += c.amountCents();
+                if (!p.countsLive(c, today)) continue;
                 boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
                 Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);

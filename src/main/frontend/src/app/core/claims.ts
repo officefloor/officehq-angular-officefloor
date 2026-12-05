@@ -291,6 +291,23 @@ export class Claims {
   });
 
   /**
+   * The claims that count toward claimed and the claimed-total: OPEN, PENDING and SETTLED, held or not (a hold
+   * leaves only the due figures), but not one left out as retired (see retiredOut), nor one deferred past the
+   * sheet's today.
+   */
+  private readonly claimedCounted = computed(() => {
+    const today = this.today();
+    return this.list().filter((c) => counts(c) && !deferred(c, today) && !this.retiredOut(c, today));
+  });
+
+  /** Whether a claim is left out as retired: open now, not bound by a statement, and its person's retirement date is reached on the sheet's today. */
+  private retiredOut(c: Claim, today: string): boolean {
+    if (!isOpen(c) || c.stated) return false;
+    const person = this.people.list().find((p) => p.id === c.personId);
+    return !!person?.retiredFrom && !!today && today >= person.retiredFrom;
+  }
+
+  /**
    * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
    * held itself, or dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
    */
@@ -316,10 +333,10 @@ export class Claims {
     return !this.leftOut(c, today);
   }
 
-  /** Each person's claimed (counted claims only, leaving out claims that correct another), in cents, by person id. */
+  /** Each person's claimed (held claims count; leaving out claims that correct another), in cents, by person id. */
   readonly claimedByPerson = computed(() => {
     const out = new Map<string, number>();
-    for (const c of this.counted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claimedCounted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
     return out;
   });
 
@@ -330,8 +347,8 @@ export class Claims {
     return out;
   });
 
-  /** Everyone's claimed (counted claims only, leaving out claims that correct another) added up, in cents. */
-  readonly total = computed(() => this.counted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
+  /** Everyone's claimed (held claims count; leaving out claims that correct another) added up, in cents. */
+  readonly total = computed(() => this.claimedCounted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
 
   /**
    * Whether a claim's live figures (the rate step and the late charge) round half up: the date that
