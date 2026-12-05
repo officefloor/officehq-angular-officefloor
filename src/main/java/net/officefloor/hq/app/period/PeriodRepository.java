@@ -2,7 +2,9 @@ package net.officefloor.hq.app.period;
 
 import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -19,11 +21,18 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
+        Map<Long, Map<Long, Long>> personTotals = new HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.total_cents FROM period_person_total t"
+                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> personTotals
+                        .computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(3)),
+                sheetId);
         return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
-                        rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class)),
+                        rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
+                        Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of()))),
                 sheetId);
     }
 
@@ -37,14 +46,21 @@ public class PeriodRepository {
         return list(sheetId).stream().filter(p -> p.closed() && p.contains(date)).findFirst().orElse(null);
     }
 
-    /** Closes the period, fixing its due-total in cents. */
-    public void close(long id, long totalCents) {
-        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", totalCents, id);
+    /** Closes the period, fixing each person's due-total for it (in cents, by person id) and its own as their sum. */
+    public void close(long id, Map<Long, Long> personTotals) {
+        long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", total, id);
+        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
+        for (Map.Entry<Long, Long> e : personTotals.entrySet()) {
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents) VALUES (?, ?, ?)",
+                    id, e.getKey(), e.getValue());
+        }
     }
 
     /** Reopens the period: no longer closed, its due-total live again. */
     public void reopen(long id) {
         jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ?", id);
+        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
     }
 
     /** Locks the sheet's row so periods are added to it one at a time. */

@@ -89,6 +89,14 @@ public class Rollup {
      * on its date (a claim with no figure adds nothing) — with its late charge on the sheet's today on top.
      */
     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
+        return periodDueByPerson(sheetId, from, to).values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /**
+     * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
+     * added (0 with nothing that counts): the figures of their counted claims dated in it, as for {@link #periodDue}.
+     */
+    public Map<Long, Long> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
         long latePct = settings.latePct(sheetId);
@@ -98,19 +106,20 @@ public class Rollup {
         LocalDate policy = settings.policyDate(sheetId, today);
         Map<Long, Person> byId = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
-        long total = 0;
+        Map<Long, Long> out = new LinkedHashMap<>();
+        for (Long id : byId.keySet()) out.put(id, 0L);
         List<Claim> claimList = claims.list(sheetId);
         for (Claim c : claimList) {
             if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
             Person p = byId.get(c.personId());
-            if (p != null && !p.countsLive(c)) continue;
+            if (p == null || !p.countsLive(c)) continue;
             boolean halfUp = c.roundsHalfUp(claimList, policy);
-            Long live = p == null ? null : Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+            Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
             Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
-            total += figure == null ? 0 : figure;
+            out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
-        return total;
+        return out;
     }
 
     /** Audits the figures that moved on the sheet since {@code before}, by the user. */

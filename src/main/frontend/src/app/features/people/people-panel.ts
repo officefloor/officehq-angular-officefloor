@@ -3,6 +3,7 @@ import { Component, computed, inject, signal, WritableSignal } from '@angular/co
 import { Claims, money } from '../../core/claims';
 import { GRADES, Grade, People, Person, gradeOn } from '../../core/people';
 import { Figures } from '../../core/figures';
+import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
@@ -132,6 +133,12 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            @for (period of periods.sorted(); track period.id) {
+              — {{ period.name }}
+              <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
+                figures.personPeriodDue(p, period)
+              }}</span>
+            }
             @if (overdueByPerson().get(p.id); as o) {
               — overdue <span data-testid="person-overdue-count">{{ o.count }}</span>
               totalling <span data-testid="person-overdue-total">{{ money(o.total) }}</span>
@@ -240,6 +247,7 @@ export class PeoplePanel {
   protected readonly money = money;
   private readonly rates = inject(Rates);
   protected readonly figures = inject(Figures);
+  protected readonly periods = inject(Periods);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;

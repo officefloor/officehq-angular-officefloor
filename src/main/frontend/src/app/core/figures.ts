@@ -1,5 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, keepsFigure, overdue } from './claims';
+import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from './claims';
 import { People, Person, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates } from './rates';
@@ -109,28 +109,53 @@ export class Figures {
   }
 
   /**
-   * Each period's live due-total in cents, by period id: the figures of the counted claims (OPEN and
+   * Each person's live due-total for each period in cents, by person id then period id: the figures of
+   * their counted claims whose date falls in it — a settled claim's frozen due, else the figure bound at
+   * their last statement, else its live due at their grade's rate in force on its date (a claim with no
+   * figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
+   */
+  readonly personPeriodDues = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const latePct = this.settings.latePctBp();
+    const policy = this.settings.policyDate(today);
+    const counted = this.claims.countedByPerson();
+    const out = new Map<string, Map<string, number>>();
+    for (const person of this.people.list()) {
+      const dues = new Map<string, number>();
+      for (const c of counted.get(person.id) ?? []) {
+        const period: Period | undefined = this.periods.containing(c.date);
+        if (!period) continue;
+        const grade = gradeOn(person, c.date);
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), grade, c.date, halfUp));
+        const due = dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
+        dues.set(period.id, (dues.get(period.id) ?? 0) + due);
+      }
+      out.set(person.id, dues);
+    }
+    return out;
+  });
+
+  /**
+   * A person's due-total for a period, two decimals: fixed when the period was closed (0.00 for a person
+   * added after), else live (see personPeriodDues).
+   */
+  personPeriodDue(person: Person, period: Period): string {
+    if (period.closed) return period.personTotals?.[person.id] ?? money(0);
+    return money(this.personPeriodDues().get(person.id)?.get(period.id) ?? 0);
+  }
+
+  /**
+   * Each period's live due-total in cents, by period id: the sum of the people's live due-totals for it
+   * (see personPeriodDues) — the figures of the counted claims (OPEN and
    * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
    * person's last statement, else its live due at its person's grade's rate in force on its date
    * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
    */
   readonly periodDues = computed(() => {
-    const byId = new Map(this.people.list().map((p) => [p.id, p]));
-    const today = this.session.sheet()?.today ?? '';
-    const latePct = this.settings.latePctBp();
-    const policy = this.settings.policyDate(today);
     const out = new Map<string, number>();
-    for (const list of this.claims.countedByPerson().values()) {
-      for (const c of list) {
-        const period: Period | undefined = this.periods.containing(c.date);
-        if (!period) continue;
-        const person = byId.get(c.personId);
-        const grade = person ? gradeOn(person, c.date) : undefined;
-        const halfUp = this.claims.roundsHalfUp(c, policy);
-        const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-        const due = dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
-        out.set(period.id, (out.get(period.id) ?? 0) + due);
-      }
+    for (const dues of this.personPeriodDues().values()) {
+      for (const [id, due] of dues) out.set(id, (out.get(id) ?? 0) + due);
     }
     return out;
   });

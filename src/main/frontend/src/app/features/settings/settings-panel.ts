@@ -143,6 +143,7 @@ import {
           data-testid="setting-cap"
           [value]="cap()"
           (input)="cap.set(value($event)); capTouched.set(true); settingsError.set('')"
+          (focus)="capTouched.set(true)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -209,6 +210,7 @@ export class SettingsPanel {
   protected readonly periodNumberingFrom = signal('');
   protected readonly periodNumberingFromTouched = signal(false);
   protected readonly cap = signal('');
+  /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
   protected readonly capTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
