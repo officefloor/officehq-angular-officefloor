@@ -1,0 +1,324 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index f74676b51..d0694dcd4 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -403,6 +403,25 @@ export class Claims {
+     return result;
+   }
+ 
++  /**
++   * Re-dates the ticked claims together to the date (blank: the sheet's today), in list order, by the rules of
++   * re-dating one; each that cannot be re-dated is left as it is. Shows the claims as they now are, unticks them
++   * all and gives back how many were re-dated and refused.
++   */
++  async bulkRedate(sheetId: string, user: string, date: string): Promise<{ redated: number; refused: number }> {
++    const ids = [...this.selected()];
++    const result = await firstValueFrom(
++      this.http.post<{ redated: number; refused: number }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-redate`,
++        { ids, date },
++        { headers: headers(user) },
++      ),
++    );
++    this.selected.set(new Set());
++    await this.reload(sheetId, user);
++    return result;
++  }
++
+   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
+   async add(sheetId: string, user: string, personId: string, f: ClaimFields): Promise<void> {
+     const claim = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index e2e16a348..e0f5e59c4 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -227,6 +227,33 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+       @if (bulkReassignError()) {
+         <p role="alert" data-testid="bulk-reassign-error">{{ bulkReassignError() }}</p>
+       }
++      <p>
++        <label for="bulk-redate-date">Re-date selected claims to</label>
++        <input
++          id="bulk-redate-date"
++          type="date"
++          data-testid="bulk-redate-date"
++          [value]="bulkRedateDate()"
++          (input)="bulkRedateDate.set(inputValue($event)); bulkRedateError.set('')"
++        />
++        <button
++          type="button"
++          data-testid="bulk-redate"
++          [attr.aria-busy]="bulkRedating()"
++          (click)="bulkRedate()"
++        >
++          Re-date selected claims
++        </button>
++        @if (bulkRedateResult(); as r) {
++          <span role="status">
++            re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
++            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
++          </span>
++        }
++      </p>
++      @if (bulkRedateError()) {
++        <p role="alert" data-testid="bulk-redate-error">{{ bulkRedateError() }}</p>
++      }
+       <p>
+         <label for="bulk-grade">Grade selected people</label>
+         <select id="bulk-grade" data-testid="bulk-grade" (change)="bulkGradeChoice.set(gradeOf($event)); clearBulkGradeError()">
+@@ -648,6 +675,13 @@ export class PeoplePanel {
+   protected readonly bulkSettling = signal(false);
+   protected readonly bulkSettleError = signal('');
+ 
++  /** The date a bulk re-date moves the ticked claims to; "" for the sheet's today. */
++  protected readonly bulkRedateDate = signal('');
++  /** How many the last bulk re-date re-dated and refused; null while one runs or before the first. */
++  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
++  /** A bulk re-date is waiting for its answer; another press meanwhile is ignored. */
++  protected readonly bulkRedating = signal(false);
++  protected readonly bulkRedateError = signal('');
+   /** The person (by id) a bulk reassign moves the ticked claims to; "" before one is chosen. */
+   protected readonly bulkReassignTo = signal('');
+   /** How many the last bulk reassign moved and refused; null while one runs or before the first. */
+@@ -822,6 +856,31 @@ export class PeoplePanel {
+     return (e.target as HTMLSelectElement).value;
+   }
+ 
++  /** The value typed in an input. */
++  protected inputValue(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  /** Re-dates the ticked claims together and shows how many were re-dated and refused. */
++  protected async bulkRedate(): Promise<void> {
++    if (this.bulkRedating()) return;
++    this.bulkRedateResult.set(null);
++    this.bulkRedateError.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    this.bulkRedating.set(true);
++    try {
++      this.bulkRedateResult.set(
++        await this.claims.bulkRedate(sheet.id, this.session.user() ?? '', this.bulkRedateDate().trim()),
++      );
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.bulkRedateError.set(reason || 'The selected claims could not be re-dated.');
++    } finally {
++      this.bulkRedating.set(false);
++    }
++  }
++
+   /** Moves the ticked claims to the chosen person together and shows how many were moved and refused. */
+   protected async bulkReassign(): Promise<void> {
+     if (this.bulkReassigning()) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkRedateRequest.java b/src/main/java/net/officefloor/hq/app/claim/BulkRedateRequest.java
+new file mode 100644
+index 000000000..498f2a516
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkRedateRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** The body of a bulk re-date: the ids of the selected claims and the new date (yyyy-mm-dd). */
++public record BulkRedateRequest(List<String> ids, String date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkRedateResponse.java b/src/main/java/net/officefloor/hq/app/claim/BulkRedateResponse.java
+new file mode 100644
+index 000000000..8e86eca78
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkRedateResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** How many of the selected claims a bulk re-date re-dated and how many it refused. */
++public record BulkRedateResponse(int redated, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+index 69215889f..2ebdb7099 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+@@ -18,15 +18,21 @@ public class RedateClaim {
+     public Claim apply(@Val ValidRedate body, @Val Claim claim, ClaimRepository repository, PersonRepository people,
+             SettingsRepository settings, HttpServletRequest request)
+             throws InvalidClaimStatusException, ClaimAfterRetirementException {
++        return redate(claim, body.date(), AuditLine.user(request), repository, people, settings);
++    }
++
++    /** Re-dates the claim to {@code next} as the user, exactly as the row's re-date does; gives back the claim as it now is. */
++    static Claim redate(Claim claim, LocalDate next, String user, ClaimRepository repository,
++            PersonRepository people, SettingsRepository settings)
++            throws InvalidClaimStatusException, ClaimAfterRetirementException {
+         String sheetId = claim.sheetId();
+-        if (!"steward".equals(settings.role(sheetId, AuditLine.user(request)))) {
++        if (!"steward".equals(settings.role(sheetId, user))) {
+             throw new InvalidClaimStatusException("Only a steward can re-date a claim.");
+         }
+         if (!claim.status().isOpen()) {
+             throw new InvalidClaimStatusException("Only an OPEN or PENDING claim can be re-dated; this one is "
+                     + claim.status() + ".");
+         }
+-        LocalDate next = body.date();
+         RetirementGuard.check(people.find(sheetId, claim.personId()), next);
+         if (!repository.redate(claim, next)) {
+             throw new InvalidClaimStatusException("The claim changed meanwhile; it was not re-dated.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RedateSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/RedateSelectedClaims.java
+new file mode 100644
+index 000000000..d3e1025eb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RedateSelectedClaims.java
+@@ -0,0 +1,72 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rollup.Figures;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Re-dates each selected claim in list order (people in list position order, newest claim first within a person),
++ * exactly as re-dating it alone would — auditing CLAIM_REDATED then what it moved (ROLLUP, TOTALS). A selected
++ * claim that cannot be re-dated (not on the sheet, due in a closed period, a status, user or retirement that does
++ * not allow it) is left as it is and counted as refused.
++ */
++public class RedateSelectedClaims {
++    public BulkRedateResponse redate(@Val ValidBulkRedate body, @PathVariable("sheetId") String sheetId,
++            ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup, Audit audit,
++            HttpServletRequest request, SheetRepository sheets, SettingsRepository settings) {
++        String sheet = sheetId.trim();
++        String user = AuditLine.user(request);
++        Set<Long> selected = new HashSet<>();
++        int refused = 0;
++        for (String raw : body.ids()) {
++            try {
++                if (!selected.add(Long.parseLong(raw == null ? "" : raw.trim()))) continue;
++            } catch (NumberFormatException e) {
++                refused++;
++            }
++        }
++        if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
++            return new BulkRedateResponse(0, refused + selected.size());
++        }
++        List<Claim> all = claims.list(sheet);
++        int redated = 0;
++        int found = 0;
++        for (Person p : people.list(sheet)) {
++            for (Claim listed : all) {
++                if (listed.personId() != p.id() || !selected.contains(listed.id())) continue;
++                found++;
++                Claim c = claims.find(sheet, listed.id());
++                if (c == null) {
++                    refused++;
++                    continue;
++                }
++                try {
++                    ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
++                    Figures before = rollup.figures(sheet);
++                    Claim now = RedateClaim.redate(c, body.date(), user, claims, people, settings);
++                    ClaimAudit.record(audit, "CLAIM_REDATED", now, user, people,
++                            "old=" + c.date(), "new=" + now.date());
++                    rollup.record(sheet, user, before);
++                    redated++;
++                } catch (ClaimInClosedPeriodException | InvalidClaimStatusException
++                        | ClaimAfterRetirementException e) {
++                    refused++;
++                }
++            }
++        }
++        refused += selected.size() - found;
++        return new BulkRedateResponse(redated, refused);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkRedate.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkRedate.java
+new file mode 100644
+index 000000000..8488cdb6d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkRedate.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with how many claims a bulk re-date re-dated and refused. */
++public class RespondWithBulkRedate {
++    public void respond(@Parameter BulkRedateResponse result, ObjectResponse<BulkRedateResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidBulkRedate.java b/src/main/java/net/officefloor/hq/app/claim/ValidBulkRedate.java
+new file mode 100644
+index 000000000..58df383d4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidBulkRedate.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.util.List;
++
++/** A bulk re-date read from the body: the selected claim ids and their new date. */
++public record ValidBulkRedate(List<String> ids, LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateBulkRedate.java b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkRedate.java
+new file mode 100644
+index 000000000..384f5d4b9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkRedate.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.List;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the selected claim ids (none when it names none) and the new date (blank: the sheet's today); a malformed date is refused. */
++public class ValidateBulkRedate {
++    public void validate(@RequestBody(required = false) BulkRedateRequest request, Out<ValidBulkRedate> body,
++            @PathVariable("sheetId") String sheetId, SheetRepository sheets)
++            throws InvalidClaimException {
++        String date = request == null || request.date() == null ? "" : request.date().trim();
++        LocalDate parsed;
++        try {
++            parsed = date.isEmpty() ? sheets.today(sheetId.trim()) : LocalDate.parse(date);
++        } catch (DateTimeParseException e) {
++            throw new InvalidClaimException("The new date must be a date (yyyy-mm-dd).");
++        }
++        List<String> ids = request == null || request.ids() == null ? List.of() : request.ids();
++        body.set(new ValidBulkRedate(ids, parsed));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-redate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-redate.POST.yml
+new file mode 100644
+index 000000000..d25f0d640
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-redate.POST.yml
+@@ -0,0 +1,11 @@
++# Re-date the selected claims together, in list order; each that cannot be re-dated is left as it is (refused).
++validate:
++  class: net.officefloor.hq.app.claim.ValidateBulkRedate
++  next: redate
++redate:
++  class: net.officefloor.hq.app.claim.RedateSelectedClaims
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithBulkRedate
++  govern: [ transaction ]
