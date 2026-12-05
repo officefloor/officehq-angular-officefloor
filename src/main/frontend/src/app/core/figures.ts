@@ -296,21 +296,24 @@ export class Figures {
    * Each person's settled-total and open-total in cents, by person id: the dues (as in personSum, before the cap)
    * of their counted SETTLED claims (at their frozen figures, corrections included), and of their counted OPEN and
    * PENDING claims (late charge on top). A claim with no figure adds nothing; together they make the untrimmed sum.
+   * scored is the settled-total less corrections: the dues of their counted SETTLED claims that correct nothing.
    */
   readonly splitByPerson = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
-    const out = new Map<string, { settled: number; open: number }>();
+    const out = new Map<string, { settled: number; open: number; scored: number }>();
     for (const p of this.people.list()) {
-      const split = { settled: 0, open: 0 };
+      const split = { settled: 0, open: 0, scored: 0 };
       for (const c of counted.get(p.id) ?? []) {
         const halfUp = this.halfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due =
           dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
-        if (c.status === 'SETTLED') split.settled += due;
-        else split.open += due;
+        if (c.status === 'SETTLED') {
+          split.settled += due;
+          if (!c.corrects) split.scored += due;
+        } else split.open += due;
       }
       out.set(p.id, split);
     }
@@ -318,16 +321,16 @@ export class Figures {
   });
 
   /**
-   * Each person's score, by person id: their settled figures (the settled-total of splitByPerson, in currency
-   * units) divided by 100, minus 5 for every overdue claim of theirs that counts (see overdueByPerson), rounded
+   * Each person's score, by person id: their settled figures, corrections left out (the scored total of
+   * splitByPerson, in currency units) divided by 100, minus 5 for every overdue claim of theirs that counts (see overdueByPerson), rounded
    * half to even to a whole number. Worked in integers (cents) so no floating-point error creeps in.
    */
   readonly scoreByPerson = computed(() => {
     const overdue = this.overdueByPerson();
     const out = new Map<string, number>();
     for (const [id, split] of this.splitByPerson()) {
-      // score × 10000 = settled cents − 50000 per overdue claim
-      out.set(id, roundHalfEven(split.settled - 50_000 * (overdue.get(id)?.count ?? 0), 10_000));
+      // score × 10000 = settled cents (corrections left out) − 50000 per overdue claim
+      out.set(id, roundHalfEven(split.scored - 50_000 * (overdue.get(id)?.count ?? 0), 10_000));
     }
     return out;
   });

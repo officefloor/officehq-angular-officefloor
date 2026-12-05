@@ -76,7 +76,7 @@ public class Rollup {
                 Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
-                if (c.status() == ClaimStatus.SETTLED) settled += figure == null ? 0 : figure;
+                if (c.status() == ClaimStatus.SETTLED && !c.correctsAnother()) settled += figure == null ? 0 : figure;
                 if (c.overdue(today, grace)) {
                     overdue += figure == null ? 0 : figure;
                     overdueCount++;

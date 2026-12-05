@@ -11,7 +11,7 @@ public record Figures(Map<Long, PersonFigures> people, long claimedTotal, long d
 
     /**
      * One person's figures: their name, claimed in cents, due-total in cents (null when n/a) and overdue-total in
-     * cents; and, for their score, their settled-total in cents and their count of overdue claims.
+     * cents; and, for their score, their settled-total in cents (SETTLED claims that correct nothing) and their count of overdue claims.
      */
     public record PersonFigures(String name, long claimed, Long due, long overdue, long settled, int overdueCount) {
 
