@@ -17,6 +17,9 @@ public class SettingsRepository {
     /** The terms of a sheet that sets none, in days. */
     public static final int DEFAULT_TERMS = 14;
 
+    /** The late percent of a sheet that sets none, in hundredths of a percent. */
+    public static final long DEFAULT_LATE_PCT = 0;
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -77,6 +80,17 @@ public class SettingsRepository {
     /** Sets the sheet's terms in days. */
     public void setTerms(String sheetId, int days) {
         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The sheet's late percent in hundredths of a percent (0.00 when the sheet does not exist yet). */
+    public long latePct(String sheetId) {
+        List<Long> found = jdbc.queryForList("SELECT late_pct_bp FROM sheet WHERE id = ?", Long.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? DEFAULT_LATE_PCT : found.get(0);
+    }
+
+    /** Sets the sheet's late percent in hundredths of a percent. */
+    public void setLatePct(String sheetId, long basisPoints) {
+        jdbc.update("UPDATE sheet SET late_pct_bp = ? WHERE id = ?", basisPoints, sheetId);
     }
 
     /** Cents as money with two decimals ("" for none). */

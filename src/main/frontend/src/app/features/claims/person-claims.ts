@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, figure, money, overdue } from '../../core/claims';
+import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { Grade } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -110,11 +110,13 @@ export class PersonClaims {
   /**
    * The due fixed when the claim was settled; otherwise the figure bound at its person's last
    * statement; otherwise its due at its person's grade's rate in force on the claim's date, or n/a
-   * when none is.
+   * when none is — with its late charge on top while it is overdue.
    */
   protected due(c: Claim): string {
     if (c.settledDue) return c.settledDue;
-    const d = figure(c, () => this.rates.due(cents(c.amount), this.grade(), c.date));
+    const fig = figure(c, () => this.rates.due(cents(c.amount), this.grade(), c.date));
+    const today = this.session.sheet()?.today ?? '';
+    const d = dueWithCharge(c, fig, this.settings.termsDays(), today, this.settings.latePctBp());
     return d === null ? 'n/a' : money(d);
   }
 

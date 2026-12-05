@@ -16,6 +16,8 @@ export interface SheetSettings {
   floor: string;
   /** The terms in days: a claim's due-by is its date plus them. */
   terms: string;
+  /** The late percent with two decimals: an overdue claim gains it of its figure for every full 30 days. */
+  latePct: string;
 }
 
 /** The roles a user name can have. */
@@ -36,7 +38,19 @@ export const TERMS_PATTERN = /^(\d{1,5})?$/;
 /** The terms of a sheet that sets none, in days. */
 export const DEFAULT_TERMS = '14';
 
-const EMPTY: SheetSettings = { clerkLimit: '', roles: [], floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS };
+/** A percent of 0.00 or more with up to two decimals (blank: the default). */
+export const LATE_PCT_PATTERN = /^(\d{1,6}(\.\d{1,2})?)?$/;
+
+/** The late percent of a sheet that sets none. */
+export const DEFAULT_LATE_PCT = '0.00';
+
+const EMPTY: SheetSettings = {
+  clerkLimit: '',
+  roles: [],
+  floor: DEFAULT_FLOOR,
+  terms: DEFAULT_TERMS,
+  latePct: DEFAULT_LATE_PCT,
+};
 
 /** The sheet's settings: its clerk limit and the role it assigns to each user name. */
 @Injectable({ providedIn: 'root' })
@@ -99,6 +113,25 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The late percent in hundredths of a percent. */
+  readonly latePctBp = computed(() => {
+    const [whole, frac = ''] = (this.current().latePct || DEFAULT_LATE_PCT).split('.');
+    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  });
+
+  /** Sets the late percent ("" the default); rejects (and changes nothing) when refused. */
+  async setLatePct(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/late-pct`,
           { value },
           { headers: headers(user) },
         ),

@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, cents, figure, money } from '../../core/claims';
+import { Claims, cents, dueWithCharge, figure, money } from '../../core/claims';
 import { People } from '../../core/people';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 
 // The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
 // closed) and whether it is closed, with a button that closes it.
@@ -69,6 +70,7 @@ export class PeriodsPanel {
   private readonly people = inject(People);
   private readonly rates = inject(Rates);
   private readonly session = inject(Session);
+  private readonly settings = inject(Settings);
   protected readonly money = money;
   protected readonly name = signal('');
   protected readonly from = signal('');
@@ -83,17 +85,21 @@ export class PeriodsPanel {
    * Each period's due-total in cents, by period id: the figures of the counted claims (OPEN and
    * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
    * person's last statement, else its live due at its person's grade's rate in force on its date
-   * (a claim with no figure adds nothing).
+   * (a claim with no figure adds nothing) — with an overdue claim's late charge on the sheet's today on top.
    */
   protected readonly dueTotals = computed(() => {
     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+    const today = this.session.sheet()?.today ?? '';
+    const terms = this.settings.termsDays();
+    const latePct = this.settings.latePctBp();
     const out = new Map<string, number>();
     for (const list of this.claims.countedByPerson().values()) {
       for (const c of list) {
         const period: Period | undefined = this.periods.containing(c.date);
         if (!period) continue;
         const grade = grades.get(c.personId);
-        const due = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null)) ?? 0;
+        const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
+        const due = dueWithCharge(c, fig, terms, today, latePct) ?? 0;
         out.set(period.id, (out.get(period.id) ?? 0) + due);
       }
     }

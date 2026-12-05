@@ -51,6 +51,31 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return (status == ClaimStatus.SETTLED && settledDueCents != null) || (stated && statedDueCents != null);
     }
 
+    /** Whether the claim is overdue: it is OPEN and its due-by (its date plus the terms in days) is before today. */
+    public boolean overdue(int termsDays, LocalDate today) {
+        return status == ClaimStatus.OPEN && date.plusDays(termsDays).isBefore(today);
+    }
+
+    /**
+     * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, the
+     * late percent (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like
+     * due; else 0. It is never bound by a statement: it follows the sheet's today.
+     */
+    public long lateChargeCents(Long figure, int termsDays, LocalDate today, long latePctBasisPoints) {
+        if (figure == null || latePctBasisPoints == 0 || !overdue(termsDays, today)) return 0;
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(termsDays), today) / 30;
+        return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints);
+    }
+
+    /**
+     * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
+     * on top (a settled claim's due already has it frozen in).
+     */
+    public Long dueWithCharge(Long figure, int termsDays, LocalDate today, long latePctBasisPoints) {
+        if (figure == null) return null;
+        return figure + lateChargeCents(figure, termsDays, today, latePctBasisPoints);
+    }
+
     /** Cents as money with two decimals, e.g. "12.50". */
     public static String money(long cents) {
         return String.format("%d.%02d", cents / 100, cents % 100);

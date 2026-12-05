@@ -15,7 +15,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Takes the person's statement on the sheet's today: works out their due-total as it is now (the sum of their
  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
- * counting claim to the figure it has now and unbinds the rest, and records the statement on the person.
+ * counting claim to the figure it has now (its late charge is never bound: it follows the sheet's today, though
+ * it counts in the due-total) and unbinds the rest, and records the statement on the person.
  */
 public class TakeStatement {
     public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
@@ -25,11 +26,13 @@ public class TakeStatement {
         LocalDate today = sheets.today(person.sheetId());
         List<Rate> rates = rateStore.list(person.sheetId());
         long floor = settings.floor(person.sheetId());
+        int terms = settings.terms(person.sheetId());
+        long latePct = settings.latePct(person.sheetId());
         long total = 0;
         boolean kept = false;
         int counted = 0;
         for (Claim c : claims.listForPerson(person.sheetId(), person.id())) {
-            if (!c.counts()) {
+            if (!person.countsLive(c)) {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }
@@ -37,7 +40,8 @@ public class TakeStatement {
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure()) kept = true;
-            total += figure == null ? 0 : figure;
+            Long due = c.dueWithCharge(figure, terms, today, latePct);
+            total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);
         }

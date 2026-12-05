@@ -49,6 +49,8 @@ public class Rollup {
         LocalDate today = todays.get(0);
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
+        int terms = settings.terms(sheetId);
+        long latePct = settings.latePct(sheetId);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
@@ -62,7 +64,7 @@ public class Rollup {
                 claimed += c.amountCents();
                 Long live = Rate.inForce(rateList, p.grade(), c.date())
                         .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
-                Long figure = c.figure(live);
+                Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
                 if (c.keepsFigure()) kept = true;
                 due += figure == null ? 0 : figure;
             }
@@ -77,11 +79,16 @@ public class Rollup {
     /**
      * The due-total in cents of the counted claims (OPEN and SETTLED; not OPEN ones of a held person) dated from..to (inclusive): each claim's
      * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
-     * on its date (a claim with no figure adds nothing).
+     * on its date (a claim with no figure adds nothing) — with its late charge on the sheet's today on top.
      */
     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
+        int terms = settings.terms(sheetId);
+        long latePct = settings.latePct(sheetId);
+        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
+        LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
         Map<Long, Person> byId = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
         long total = 0;
@@ -91,7 +98,7 @@ public class Rollup {
             if (p != null && !p.countsLive(c)) continue;
             Long live = p == null ? null : Rate.inForce(rateList, p.grade(), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
-            Long figure = c.figure(live);
+            Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
             total += figure == null ? 0 : figure;
         }
         return total;

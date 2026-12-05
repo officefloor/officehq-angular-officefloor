@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, cents, figure, keepsFigure, money, overdue } from '../../core/claims';
+import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -174,11 +174,12 @@ export class PeoplePanel {
 
   /**
    * Each person's overdue count and overdue-total in cents, by person id: their counted claims that are
-   * OPEN with a due-by before the sheet's today, and those claims' figures added up (one with no figure adds nothing).
+   * OPEN with a due-by before the sheet's today, and those claims' figures with their late charges added up (one with no figure adds nothing).
    */
   protected readonly overdueByPerson = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const terms = this.settings.termsDays();
+    const latePct = this.settings.latePctBp();
     const counted = this.claims.countedByPerson();
     const out = new Map<string, { count: number; total: number }>();
     for (const p of this.people.list()) {
@@ -187,7 +188,8 @@ export class PeoplePanel {
       for (const c of counted.get(p.id) ?? []) {
         if (!overdue(c, terms, today)) continue;
         count++;
-        total += figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date)) ?? 0;
+        const fig = figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date));
+        total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
       }
       out.set(p.id, { count, total });
     }
@@ -208,17 +210,21 @@ export class PeoplePanel {
   /**
    * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
    * claim's frozen due, else the figure bound at their last statement, else its live due at their
-   * grade's rate in force on the claim's date (a claim with no figure adds nothing). 0 with nothing
+   * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
+   * no figure adds nothing). 0 with nothing
    * that counts. null (n/a) when their grade has no rate on the sheet's today, unless a settled or
    * stated claim keeps a figure.
    */
   protected personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
+    const terms = this.settings.termsDays();
+    const latePct = this.settings.latePctBp();
     let total = 0;
     let frozen = false;
     for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
       if (keepsFigure(c)) frozen = true;
-      total += figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date)) ?? 0;
+      const fig = figure(c, () => this.rates.due(cents(c.amount), p.grade, c.date));
+      total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
     }
     if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
     return total;

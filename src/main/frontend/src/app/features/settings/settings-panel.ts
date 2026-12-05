@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
-import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '../../core/settings';
+import { FLOOR_PATTERN, LATE_PCT_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '../../core/settings';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
 // and the role assigned to each user name (clerk by default, or steward).
@@ -24,6 +24,10 @@ import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '..
       <p>
         Terms (days):
         <span data-testid="setting-terms-current">{{ settings.current().terms }}</span>
+      </p>
+      <p>
+        Late percent:
+        <span data-testid="setting-late-pct-current">{{ settings.current().latePct }}</span>
       </p>
       <form (submit)="saveSettings($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
@@ -49,6 +53,14 @@ import { FLOOR_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '..
           data-testid="setting-terms"
           [value]="terms()"
           (input)="terms.set(value($event)); termsTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-late-pct">Late percent (an overdue claim gains it of its figure every full 30 days; blank: 0.00)</label>
+        <input
+          id="setting-late-pct"
+          inputmode="decimal"
+          data-testid="setting-late-pct"
+          [value]="latePct()"
+          (input)="latePct.set(value($event)); latePctTouched.set(true); settingsError.set('')"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -105,6 +117,8 @@ export class SettingsPanel {
   protected readonly floorTouched = signal(false);
   protected readonly terms = signal('');
   protected readonly termsTouched = signal(false);
+  protected readonly latePct = signal('');
+  protected readonly latePctTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -125,10 +139,12 @@ export class SettingsPanel {
     const limit = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();
+    const latePct = this.latePct().trim();
     // With none typed into, the clerk limit is saved as it stands (as before the floor existed).
     const saveFloor = this.floorTouched();
     const saveTerms = this.termsTouched();
-    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms);
+    const saveLatePct = this.latePctTouched();
+    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -139,6 +155,10 @@ export class SettingsPanel {
     }
     if (saveTerms && !TERMS_PATTERN.test(terms)) {
       this.settingsError.set('The terms must be a whole number of days, 0 or more.');
+      return;
+    }
+    if (saveLatePct && !LATE_PCT_PATTERN.test(latePct)) {
+      this.settingsError.set('The late percent must be a percent of 0.00 or more, with up to two decimals.');
       return;
     }
     this.busy.set(true);
@@ -155,6 +175,10 @@ export class SettingsPanel {
       if (saveTerms) {
         await this.settings.setTerms(sheet.id, user, terms);
         this.termsTouched.set(false);
+      }
+      if (saveLatePct) {
+        await this.settings.setLatePct(sheet.id, user, latePct);
+        this.latePctTouched.set(false);
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');

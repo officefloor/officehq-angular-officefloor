@@ -2,6 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { People, Person } from './people';
+import { dueCents } from './rates';
 
 export interface Claim {
   id: string;
@@ -58,6 +59,23 @@ export function dueBy(c: Claim, termsDays: number): string {
 /** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
 export function overdue(c: Claim, termsDays: number, today: string): boolean {
   return c.status === 'OPEN' && !!today && dueBy(c, termsDays) < today;
+}
+
+/**
+ * A claim's late charge in cents on its figure (null for none): when it is overdue, the late percent (in
+ * hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like due; else 0.
+ * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
+ */
+export function lateCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number): number {
+  if (fig === null || latePctBp === 0 || !overdue(c, termsDays, today)) return 0;
+  const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(dueBy(c, termsDays) + 'T00:00:00Z')) / 86_400_000;
+  const periods = Math.floor(days / 30);
+  return periods === 0 ? 0 : dueCents(fig * periods, latePctBp);
+}
+
+/** A claim's due in cents: its figure (null for none) with its late charge on top. */
+export function dueWithCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number): number | null {
+  return fig === null ? null : fig + lateCharge(c, fig, termsDays, today, latePctBp);
 }
 
 export interface ClaimFields {
