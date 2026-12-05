@@ -1,0 +1,377 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 67edb55a2..9f8645aaa 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -59,6 +59,8 @@ export interface SheetSettings {
+   parent?: string;
+   /** The month (1 to 12, not dated) the sheet's fiscal year starts in; "" (as of a past date) reads as 1. */
+   fiscalStartMonth?: string;
++  /** The alert threshold with two decimals (not dated): a due-total crossing above it is alerted; "" when off. */
++  alertThreshold?: string;
+ }
+ 
+ /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
+@@ -141,6 +143,7 @@ const EMPTY: SheetSettings = {
+   pot: '',
+   parent: '',
+   fiscalStartMonth: '1',
++  alertThreshold: '',
+ };
+ 
+ /** The fiscal year start month: a whole month from 1 to 12. */
+@@ -149,6 +152,9 @@ export const FISCAL_START_MONTH_PATTERN = /^(0?[1-9]|1[0-2])$/;
+ /** The pot: an amount of 0.00 or more with up to two decimals, or blank (none). */
+ export const POT_PATTERN = LIMIT_PATTERN;
+ 
++/** The alert threshold: an amount of 0.00 or more with up to two decimals, or blank (off). */
++export const ALERT_THRESHOLD_PATTERN = LIMIT_PATTERN;
++
+ /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
+ export const CAP_PATTERN = LIMIT_PATTERN;
+ 
+@@ -430,6 +436,19 @@ export class Settings {
+     );
+   }
+ 
++  /** Sets the alert threshold ("" off); rejects (and changes nothing) when refused. */
++  async setAlertThreshold(sheetId: string, user: string, value: string): Promise<void> {
++    this.current.set(
++      await firstValueFrom(
++        this.http.put<SheetSettings>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/settings/alert-threshold`,
++          { value },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
+   /** The pot in cents; null when there is none. */
+   readonly potCents = computed(() => {
+     const pot = this.current().pot;
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index ab1acb422..bdf95b845 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -6,6 +6,7 @@ import { Session } from '../../core/session';
+ import {
+   CAP_PATTERN,
+   POT_PATTERN,
++  ALERT_THRESHOLD_PATTERN,
+   FISCAL_START_MONTH_PATTERN,
+   FLOOR_PATTERN,
+   GRACE_DAYS_PATTERN,
+@@ -105,6 +106,13 @@ import {
+         Fiscal year starts in month:
+         <span data-testid="setting-fiscal-start-month-current">{{ settings.current().fiscalStartMonth || '1' }}</span>
+       </p>
++      <p>
++        Alert threshold:
++        <span data-testid="setting-alert-threshold-current">{{ settings.current().alertThreshold ?? '' }}</span>
++        @if (!settings.current().alertThreshold) {
++          <span>(off)</span>
++        }
++      </p>
+       <p>
+         Pot:
+         <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
+@@ -321,6 +329,15 @@ import {
+           (input)="fiscalStartMonth.set(value($event)); fiscalStartMonthTouched.set(true); settingsError.set('')"
+           (focus)="fiscalStartMonthTouched.set(true)"
+         />
++        <label for="setting-alert-threshold">Alert threshold (a due-total crossing above it is alerted; blank: off)</label>
++        <input
++          id="setting-alert-threshold"
++          inputmode="decimal"
++          data-testid="setting-alert-threshold"
++          [value]="alertThreshold()"
++          (input)="alertThreshold.set(value($event)); alertThresholdTouched.set(true); settingsError.set('')"
++          (focus)="alertThresholdTouched.set(true)"
++        />
+         <label for="setting-pot">Pot (each member of a balanced pool cuts their share of it; blank: none)</label>
+         <input
+           id="setting-pot"
+@@ -541,6 +558,9 @@ export class SettingsPanel {
+   protected readonly fiscalStartMonth = signal('');
+   /** The fiscal year start month was typed into, or focused. */
+   protected readonly fiscalStartMonthTouched = signal(false);
++  protected readonly alertThreshold = signal('');
++  /** The alert threshold was typed into, or focused (clearing an already blank one still saves it). */
++  protected readonly alertThresholdTouched = signal(false);
+   protected readonly pot = signal('');
+   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
+   protected readonly potTouched = signal(false);
+@@ -666,6 +686,8 @@ export class SettingsPanel {
+     const saveParent = this.parentTouched();
+     const pot = this.pot().trim();
+     const savePot = this.potTouched();
++    const alertThreshold = this.alertThreshold().trim();
++    const saveAlertThreshold = this.alertThresholdTouched();
+     const fiscalStartMonth = this.fiscalStartMonth().trim();
+     const saveFiscalStartMonth = this.fiscalStartMonthTouched();
+     const cap = this.cap().trim();
+@@ -690,6 +712,7 @@ export class SettingsPanel {
+         !saveGraceDays &&
+         !saveParent &&
+         !savePot &&
++        !saveAlertThreshold &&
+         !saveFiscalStartMonth &&
+         !saveCap &&
+         !saveProofThreshold &&
+@@ -770,6 +793,10 @@ export class SettingsPanel {
+       this.settingsError.set('The pot must be an amount of 0.00 or more, with up to two decimals, or blank.');
+       return;
+     }
++    if (saveAlertThreshold && !ALERT_THRESHOLD_PATTERN.test(alertThreshold)) {
++      this.settingsError.set('The alert threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
++      return;
++    }
+     if (saveCap && !CAP_PATTERN.test(cap)) {
+       this.settingsError.set('The cap must be an amount of 0.00 or more, with up to two decimals, or blank.');
+       return;
+@@ -868,6 +895,11 @@ export class SettingsPanel {
+         this.pot.set('');
+         this.potTouched.set(false);
+       }
++      if (saveAlertThreshold) {
++        await this.settings.setAlertThreshold(sheet.id, user, alertThreshold);
++        this.alertThreshold.set('');
++        this.alertThresholdTouched.set(false);
++      }
+       if (saveCap) {
+         await this.settings.setCap(sheet.id, user, cap, froms.cap);
+         this.capFrom.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 255e6e17d..a7b6f5c98 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -20,7 +20,9 @@ import org.springframework.stereotype.Service;
+ /**
+  * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
+  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
+- * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
++ * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
++ * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
++ * below it (or n/a, or a new person) to above it.
+  */
+ @Service
+ public class Rollup {
+@@ -180,5 +182,15 @@ public class Rollup {
+                     "due-total=" + Claim.money(after.dueTotal()),
+                     "overdue-total=" + Claim.money(after.overdueTotal())));
+         }
++        Long threshold = settings.alertThreshold(sheetId);
++        if (threshold == null) return;
++        for (Map.Entry<Long, Figures.PersonFigures> e : after.people().entrySet()) {
++            Figures.PersonFigures now = e.getValue();
++            if (now.due() == null || now.due() <= threshold) continue;
++            Figures.PersonFigures was = before.people().get(e.getKey());
++            if (was != null && was.due() != null && was.due() > threshold) continue;
++            audit.record(AuditLine.of("ALERT", sheetId, user, "name=" + now.name(),
++                    "due-total=" + Claim.money(now.due())));
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/AlertThreshold.java b/src/main/java/net/officefloor/hq/app/setting/AlertThreshold.java
+new file mode 100644
+index 000000000..fcbaa6192
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/AlertThreshold.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** The alert threshold once read and checked, in cents: a due-total crossing above it is alerted; null: off. */
++public record AlertThreshold(Long cents) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordAlertThresholdChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordAlertThresholdChanged.java
+new file mode 100644
+index 000000000..b22eb3f8d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordAlertThresholdChanged.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the alert threshold just saved (SETTING_CHANGED key=alert-threshold value=<amount>, blank when off). */
++public class RecordAlertThresholdChanged {
++    public void record(@Val AlertThreshold threshold, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
++                "key=alert-threshold", "value=" + SettingsRepository.money(threshold.cents())));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveAlertThreshold.java b/src/main/java/net/officefloor/hq/app/setting/SaveAlertThreshold.java
+new file mode 100644
+index 000000000..446202bc2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveAlertThreshold.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's alert threshold (blank: off). */
++public class SaveAlertThreshold {
++    public void save(@Val AlertThreshold threshold, @Val Sheet sheet, SettingsRepository repository) {
++        repository.setAlertThreshold(sheet.id(), threshold.cents());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 1af3d8a11..f25b4bdec 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -430,6 +430,18 @@ public class SettingsRepository {
+         jdbc.update("UPDATE sheet SET pot_cents = ? WHERE id = ?", cents, sheetId);
+     }
+ 
++    /** The sheet's alert threshold in cents (not dated); null when off. */
++    public Long alertThreshold(String sheetId) {
++        List<Long> found = jdbc.query("SELECT alert_threshold_cents FROM sheet WHERE id = ?",
++                (rs, i) -> (Long) rs.getObject(1, Long.class), sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Sets the sheet's alert threshold in cents (null: off). */
++    public void setAlertThreshold(String sheetId, Long cents) {
++        jdbc.update("UPDATE sheet SET alert_threshold_cents = ? WHERE id = ?", cents, sheetId);
++    }
++
+     /** The month (1 to 12, not dated) the sheet's fiscal year starts in; 1 unless set. */
+     public int fiscalStartMonth(String sheetId) {
+         List<Integer> found = jdbc.query("SELECT fiscal_start_month FROM sheet WHERE id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index b07b59943..574ebeb3a 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -16,7 +16,7 @@ import java.util.List;
+  * grace days each grade has in force on the sheet's today, by grade (a grade with none is left out; grace-<grade> is
+  * dated too), and the proof threshold each grade has of its own in force on the sheet's today, by grade (two
+  * decimals; a grade with none is left out; proof-threshold-<grade> is dated too), and the pot (two decimals, not
+- * dated; "" for none), and the parent sheet's id (not dated; "" for none), and the fiscal year start month (1 to 12, not dated).
++ * dated; "" for none), and the parent sheet's id (not dated; "" for none), and the fiscal year start month (1 to 12, not dated), and the alert threshold (two decimals, not dated; "" when off).
+  */
+ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
+         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+@@ -24,13 +24,13 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+         java.util.Map<String, String> permissions, String graceDays,
+         List<DelegationResponse> delegations, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+-        String fiscalStartMonth) {
++        String fiscalStartMonth, String alertThreshold) {
+ 
+     /** These settings showing a parent sheet (null: none). */
+     public SettingsResponse withParent(String parentId) {
+         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
+-                gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth);
++                gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold);
+     }
+ 
+     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
+@@ -49,7 +49,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 repository.delegations(sheetId), SettingsRepository.money(repository.noteThreshold(sheetId)),
+                 policyDateText(repository.entryDate(sheetId)), gradeGrace(sheetId, repository),
+                 gradeProofThreshold(sheetId, repository), SettingsRepository.money(repository.pot(sheetId)), "",
+-                String.valueOf(repository.fiscalStartMonth(sheetId)));
++                String.valueOf(repository.fiscalStartMonth(sheetId)),
++                SettingsRepository.money(repository.alertThreshold(sheetId)));
+     }
+ 
+     /**
+@@ -80,7 +81,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
+                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
+                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
+                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
+-                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "", "", "");
++                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "", "", "", "");
+     }
+ 
+     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateAlertThreshold.java b/src/main/java/net/officefloor/hq/app/setting/ValidateAlertThreshold.java
+new file mode 100644
+index 000000000..4b82471fe
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateAlertThreshold.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the alert threshold; refuses one that is not money of 0.00 or more with up to two decimals (blank: off). */
++public class ValidateAlertThreshold {
++    private static final Pattern MONEY = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
++
++    public void validate(@RequestBody SettingRequest request, Out<AlertThreshold> body) throws InvalidSettingException {
++        String value = request == null || request.value() == null ? "" : request.value().trim();
++        if (value.isEmpty()) {
++            body.set(new AlertThreshold(null));
++            return;
++        }
++        if (!MONEY.matcher(value).matches()) {
++            throw new InvalidSettingException(
++                    "The alert threshold must be an amount of 0.00 or more, with up to two decimals, or blank.");
++        }
++        String[] parts = value.split("\\.");
++        String frac = parts.length > 1 ? (parts[1] + "00").substring(0, 2) : "00";
++        body.set(new AlertThreshold(Long.parseLong(parts[0]) * 100 + Long.parseLong(frac)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 844e121d3..9e1260447 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -37,9 +37,9 @@ public class SheetCloneRepository {
+     public void copy(String from, String to, String user) {
+         jdbc.update("INSERT INTO sheet (id, created_by, today, last_claim_number, clerk_limit_cents, floor_cents,"
+                 + " terms_days, late_pct_bp, policy_date, period_numbering_from, grace_days, archived, entry_date,"
+-                + " cap_cents, pot_cents, parent_id, fiscal_start_month)"
++                + " cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents)"
+                 + " SELECT ?, ?, today, 0, clerk_limit_cents, floor_cents, terms_days, late_pct_bp, policy_date,"
+-                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month"
++                + " period_numbering_from, grace_days, FALSE, entry_date, cap_cents, pot_cents, parent_id, fiscal_start_month, alert_threshold_cents"
+                 + " FROM sheet WHERE id = ?", to, user, from);
+ 
+         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, value_num)"
+diff --git a/src/main/resources/db/migration/V78__alert_threshold.sql b/src/main/resources/db/migration/V78__alert_threshold.sql
+new file mode 100644
+index 000000000..d62482d6f
+--- /dev/null
++++ b/src/main/resources/db/migration/V78__alert_threshold.sql
+@@ -0,0 +1,2 @@
++-- The sheet's alert threshold in cents (NULL: off, not dated): a person whose due-total crosses above it is alerted.
++ALTER TABLE sheet ADD COLUMN alert_threshold_cents BIGINT;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/alert-threshold.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/alert-threshold.PUT.yml
+new file mode 100644
+index 000000000..76daa7bd1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/alert-threshold.PUT.yml
+@@ -0,0 +1,22 @@
++# Set the sheet's alert threshold (blank: off). Validate first so a bad value is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.setting.ValidateAlertThreshold
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SaveAlertThreshold
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordAlertThresholdChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
++  govern: [ transaction ]
