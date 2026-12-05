@@ -1,0 +1,158 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 5c08e2ff3..5cf44da15 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -54,6 +54,8 @@ export interface Person {
+   tags?: string;
+   /** The person's snapshot lines, oldest first: the day being left and their due-total on it ("n/a" when none). */
+   snapshots?: string[];
++  /** The person's statement lines still standing ("<statement date> <due-total>", "n/a" when none), oldest first. */
++  statementLines?: string[];
+ }
+ 
+ /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index e90b6329f..27713552a 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -471,6 +471,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             @for (s of p.snapshots ?? []; track $index) {
+               <span data-testid="person-snapshot-line">{{ s }}</span>
+             }
++            @for (l of p.statementLines ?? []; track $index) {
++              <span data-testid="person-statement-line-line">{{ l }}</span>
++            }
+             — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
+             @if (columns.shows('hold')) {— on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
+             @for (h of p.holds; track $index) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 0bed33e4c..c5c96483d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -13,16 +13,18 @@ import java.util.List;
+  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
+  * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
+  * (each from its from-date to the day they were unretired), in the order they ended, and their tags (lower-cased,
+- * sorted, comma separated without spaces; null for none), and their snapshot lines ("<day left> <due-total>"), oldest first.
++ * sorted, comma separated without spaces; null for none), and their snapshot lines ("<day left> <due-total>"), oldest first, and their statement lines still standing
++ * ("<statement date> <due-total>", "n/a" when none), oldest first (null in history taken before they were kept).
+  */
+ public record Person(long id, String sheetId, String name, String grade, long version,
+         int statementCount, Long statedTotalCents, LocalDate statementDate, LocalDate retiredFrom, List<Hold> holds, List<Long> patronIds,
+         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases,
+-        String originSheetId, List<Hold> pastRetirements, String tags, List<String> snapshots) implements java.io.Serializable {
++        String originSheetId, List<Hold> pastRetirements, String tags, List<String> snapshots,
++        List<String> statementLines) implements java.io.Serializable {
+ 
+     /** A person who has had no statement and is not retired. */
+     public Person(long id, String sheetId, String name, String grade, long version) {
+-        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null, List.of());
++        this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null, List.of(), List.of());
+     }
+ 
+     /**
+@@ -35,7 +37,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+         List<String> kept = snapshots.stream().filter(s -> s.substring(0, Math.min(10, s.length())).compareTo(day) < 0).toList();
+         if (kept.size() == snapshots.size()) return this;
+         return new Person(id, sheetId, name, grade, version, statementCount, statedTotalCents, statementDate, retiredFrom,
+-                holds, patronIds, grades, terms, contact, aliases, originSheetId, pastRetirements, tags, kept);
++                holds, patronIds, grades, terms, contact, aliases, originSheetId, pastRetirements, tags, kept, statementLines);
+     }
+ 
+     /** The grade in force on a date: the one with the latest from-date on or before it. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index bba29c5a0..893e5d600 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -28,6 +28,8 @@ public class PersonRepository {
+                     + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS retirement_list,"
+                     + " (SELECT LISTAGG(CAST(ps.left_date AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_cents AS VARCHAR), 'n/a'), ',')"
+                     + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
++                    + " (SELECT LISTAGG(CAST(st.statement_date AS VARCHAR) || ' ' || COALESCE(CAST(st.total_cents AS VARCHAR), 'n/a'), ',')"
++                    + " WITHIN GROUP (ORDER BY st.statement_date, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
+                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
+ 
+     private final JdbcTemplate jdbc;
+@@ -48,7 +50,7 @@ public class PersonRepository {
+                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
+                 rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
+                 rs.getString("origin_sheet_id"), holds(rs.getString("retirement_list")), rs.getString("tags"),
+-                snapshots(rs.getString("snapshot_list")));
++                snapshots(rs.getString("snapshot_list")), snapshots(rs.getString("statement_list")));
+     }
+ 
+     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
+@@ -313,10 +315,10 @@ public class PersonRepository {
+      */
+     public void cancelStatement(long id) {
+         List<Long> last = jdbc.queryForList(
+-                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", Long.class, id);
++                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY brought, id DESC LIMIT 1", Long.class, id);
+         if (!last.isEmpty()) jdbc.update("DELETE FROM person_statement WHERE id = ?", last.get(0));
+         List<java.util.Map<String, Object>> before = jdbc.queryForList(
+-                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", id);
++                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY brought, id DESC LIMIT 1", id);
+         Object total = before.isEmpty() ? null : before.get(0).get("total_cents");
+         Object date = before.isEmpty() ? null : before.get(0).get("statement_date");
+         jdbc.update("UPDATE person SET statement_count = GREATEST(statement_count - 1, 0), stated_total_cents = ?,"
+@@ -408,8 +410,9 @@ public class PersonRepository {
+ 
+     /**
+      * Combines the statements of a person leaving into the person receiving them: the receiving person's count
+-     * becomes their own plus the other's; their last statement stays theirs, or, having none, becomes the other's
+-     * (with the other's statement history). The leaving person's statements are then gone.
++     * becomes their own plus the other's; their last statement stays theirs, or, having none, becomes the other's.
++     * The other's statements (their history) are brought over to show among the receiving person's, by date; brought
++     * to a person with statements of their own, they never become the last one.
+      */
+     private void combineStatements(long f, long t) {
+         java.util.Map<String, Object> other = jdbc.queryForMap(
+@@ -422,7 +425,7 @@ public class PersonRepository {
+                     + " statement_date = ? WHERE id = ?", count, other.get("stated_total_cents"),
+                     other.get("statement_date"), t);
+         } else {
+-            jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
++            jdbc.update("UPDATE person_statement SET person_id = ?, brought = TRUE WHERE person_id = ?", t, f);
+             jdbc.update("UPDATE person SET statement_count = statement_count + ? WHERE id = ?", count, t);
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 0f66768ef..420c465ae 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -13,14 +13,15 @@ import net.officefloor.hq.app.claim.Claim;
+  * of the sheet's tree; {@code origin} the sheet they were transferred from ("" when never transferred);
+  * {@code pastRetirements} each past retirement (from, to the day unretired), in the order they ended; {@code tags} their
+  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
+- * ("<day left> <due-total>"), oldest first.
++ * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
++ * ("<statement date> <due-total>"), oldest first.
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+         java.util.List<HoldResponse> holds,
+         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
+         java.util.List<String> aliases, boolean clashing, String origin, java.util.List<HoldResponse> pastRetirements, String tags,
+-        java.util.List<String> snapshots) {
++        java.util.List<String> snapshots, java.util.List<String> statementLines) {
+ 
+     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
+     public record GradeResponse(String grade, String from) {
+@@ -64,6 +65,7 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.originSheetId() == null ? "" : p.originSheetId(),
+                 p.pastRetirements().stream().map(r -> new HoldResponse(r.from().toString(), r.to().toString())).toList(),
+                 p.tags() == null ? "" : p.tags(),
+-                p.snapshots() == null ? java.util.List.of() : p.snapshots());
++                p.snapshots() == null ? java.util.List.of() : p.snapshots(),
++                p.statementLines() == null ? java.util.List.of() : p.statementLines());
+     }
+ }
+diff --git a/src/main/resources/db/migration/V86__statement_lines.sql b/src/main/resources/db/migration/V86__statement_lines.sql
+new file mode 100644
+index 000000000..baff731b2
+--- /dev/null
++++ b/src/main/resources/db/migration/V86__statement_lines.sql
+@@ -0,0 +1,3 @@
++-- A statement brought over by a merge into a person who already had statements of their own: it shows among
++-- their statement lines (by date) but is never their last one, so cancelling takes their own last one.
++ALTER TABLE person_statement ADD COLUMN brought BOOLEAN NOT NULL DEFAULT FALSE;
