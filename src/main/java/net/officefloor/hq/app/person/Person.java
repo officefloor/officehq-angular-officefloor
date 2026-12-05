@@ -64,11 +64,24 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return holds.stream().anyMatch(h -> h.covers(date));
     }
 
+    /** Whether the person's retirement date is reached on {@code today} (today on or after it). */
+    public boolean retiredOn(LocalDate today) {
+        return retiredFrom != null && !today.isBefore(retiredFrom);
+    }
+
     /**
-     * Whether this claim of theirs counts in the live totals: it counts, unless it is OPEN or PENDING, dated within
-     * one of their holds and not bound by a statement, or it is deferred past the sheet's {@code today}.
+     * Whether a claim of theirs is left out of the live totals as held or retired: it is OPEN or PENDING, not bound
+     * by a statement, and dated within one of their holds or their retirement date is reached on {@code today}.
+     */
+    public boolean leftOut(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
+        return c.status().isOpen() && !c.stated() && (heldOn(c.date()) || retiredOn(today));
+    }
+
+    /**
+     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
+     * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
      */
     public boolean countsLive(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
-        return c.counts() && !c.deferredOn(today) && !(c.status().isOpen() && !c.stated() && heldOn(c.date()));
+        return c.counts() && !c.deferredOn(today) && !leftOut(c, today);
     }
 }

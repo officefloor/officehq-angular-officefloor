@@ -1,4 +1,4 @@
-# Retire a person from a date (blank = the sheet's today). Validate first so a bad date is a 400 before anything is written.
+# Retire a person from a date (blank = the sheet's today). Audits what the retirement moved. Validate first so a bad date is a 400 before anything is written.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: validate
@@ -12,6 +12,10 @@ sheet:
 load:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
   next: apply
 apply:
   class: net.officefloor.hq.app.person.RetirePerson
@@ -19,6 +23,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.person.RecordPersonRetired
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordPersonRollup
   govern: [ transaction ]
   next: respond
 respond:

@@ -205,29 +205,37 @@ export class Claims {
   }
 
   /**
-   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not an open claim dated within one
-   * of its person's holds and not bound by a statement, nor one deferred past the sheet's today.
+   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as held or retired
+   * (see leftOut), nor one deferred past the sheet's today.
    */
   private readonly counted = computed(() => {
     const today = this.today();
-    const holds = new Map(this.people.list().map((p) => [p.id, p.holds]));
-    const heldOn = (personId: string, date: string) =>
-      (holds.get(personId) ?? []).some((h) => h.from <= date && (!h.to || date <= h.to));
-    return this.list().filter((c) => counts(c) && !deferred(c, today) && !(isOpen(c) && !c.stated && heldOn(c.personId, c.date)));
+    return this.list().filter((c) => counts(c) && !deferred(c, today) && !this.leftOut(c, today));
   });
+
+  /**
+   * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
+   * dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
+   */
+  private leftOut(c: Claim, today: string): boolean {
+    if (!isOpen(c) || c.stated) return false;
+    const person = this.people.list().find((p) => p.id === c.personId);
+    if (!person) return false;
+    if (person.retiredFrom && today && today >= person.retiredFrom) return true;
+    return person.holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
+  }
 
   /**
    * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
    * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
-   * sheet's today, or unstated, open now and dated within one of its person's holds.
+   * sheet's today, or left out as held or retired (see leftOut).
    */
   countsAtEnd(c: Claim, end: string): boolean {
     const status = statusAt(c, end);
     if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
-    if (deferred(c, this.today())) return false;
-    const holds = this.people.list().find((p) => p.id === c.personId)?.holds ?? [];
-    const held = holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
-    return !(isOpen(c) && !c.stated && held);
+    const today = this.today();
+    if (deferred(c, today)) return false;
+    return !this.leftOut(c, today);
   }
 
   /** Each person's claimed (counted claims only), in cents, by person id. */
