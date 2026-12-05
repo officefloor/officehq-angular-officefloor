@@ -114,7 +114,7 @@ export class PoolsPanel {
   protected readonly busy = signal(false);
 
   /**
-   * Each pool with its total share (a retired member's share counts as 0.00), whether it totals 100.00, and each
+   * Each pool with its total share (a retired member's share counts as given), whether it totals 100.00, and each
    * member's cut of the pot (none when the pool is unbalanced or there is no pot).
    */
   protected readonly rows = computed(() => {
