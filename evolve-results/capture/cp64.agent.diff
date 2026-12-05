@@ -1,0 +1,231 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 3b7749ea1..dcabd4d7a 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -123,15 +123,22 @@ export function lateCharge(
+   return total;
+ }
+ 
+-/** A claim's due in cents: its figure (null for none) with its late charge on top. */
++/**
++ * A claim's due in cents: its figure (null for none) with its late charge on top, then, last, at least the floor
++ * in force on its date (`floorCents`). A settled claim's fixed due and a correction take no floor.
++ */
+ export function dueWithCharge(
+   c: Claim,
+   fig: number | null,
+   today: string,
+   latePctOn: (date: string) => number,
++  floorCents: number,
+   halfUp: boolean,
+ ): number | null {
+-  return fig === null ? null : fig + lateCharge(c, fig, today, latePctOn, halfUp);
++  if (fig === null) return null;
++  const due = fig + lateCharge(c, fig, today, latePctOn, halfUp);
++  if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) return due;
++  return Math.max(due, floorCents);
+ }
+ 
+ /** A correction is a claim with a negative amount: it has no floor and no late charge. */
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index cf3fbad83..64eca750d 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -50,7 +50,7 @@ export class Figures {
+         count++;
+         const halfUp = this.claims.roundsHalfUp(c, policy);
+         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+-        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
++        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+       }
+       out.set(p.id, { count, total });
+     }
+@@ -114,7 +114,7 @@ export class Figures {
+       // ended), keeps the person's due-total from being n/a
+       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
+       const fig = figure(c, () => live);
+-      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
++      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+     }
+     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
+     return total;
+@@ -145,6 +145,7 @@ export class Figures {
+             figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+             today,
+             (d: string) => this.settings.latePctBp(d),
++            this.settings.floorCents(c.date),
+             halfUp,
+           ) ?? 0);
+       const dues = out.get(person.id)!;
+diff --git a/src/main/frontend/src/app/core/rates.ts b/src/main/frontend/src/app/core/rates.ts
+index 7ae67e85f..4ddabfda2 100644
+--- a/src/main/frontend/src/app/core/rates.ts
++++ b/src/main/frontend/src/app/core/rates.ts
+@@ -2,7 +2,6 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
+ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Grade } from './people';
+-import { Settings } from './settings';
+ 
+ export interface Rate {
+   grade: Grade;
+@@ -45,7 +44,6 @@ export function dueCents(amountCents: number, rateBp: number, halfUp = false): n
+ @Injectable({ providedIn: 'root' })
+ export class Rates {
+   private readonly http = inject(HttpClient);
+-  private readonly settings = inject(Settings);
+ 
+   readonly list = signal<Rate[]>([]);
+ 
+@@ -68,14 +66,13 @@ export class Rates {
+   }
+ 
+   /**
+-   * A claim's live due on an amount in cents at a grade's rate in force on a date, in cents: what is
+-   * due, but at least the sheet's floor (a correction, a negative amount, has no floor); null when no
+-   * rate applies. It rounds half up when `halfUp`, else half to even.
++   * A claim's rate figure on an amount in cents at a grade's rate in force on a date, in cents (no floor:
++   * the floor is applied last, over the figure plus its late charge); null when no rate applies. It rounds
++   * half up when `halfUp`, else half to even.
+    */
+   due(amountCents: number, grade: Grade, date: string, halfUp: boolean): number | null {
+     const r = this.inForce(grade, date);
+-    if (r !== undefined && amountCents < 0) return dueCents(amountCents, basisPoints(r.pct), halfUp);
+-    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct), halfUp), this.settings.floorCents(date));
++    return r === undefined ? null : dueCents(amountCents, basisPoints(r.pct), halfUp);
+   }
+ 
+   /** Reads a sheet's rates from the store (without showing them). */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0e3fa1456..dadbedc14 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -202,7 +202,7 @@ export class PersonClaims {
+     const today = this.session.sheet()?.today ?? '';
+     const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
+     const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+-    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp);
++    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp);
+     return d === null ? 'n/a' : money(d);
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 247ec695b..2da8a11bf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -118,12 +118,15 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+ 
+     /**
+      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
+-     * on top (a settled claim's due already has it frozen in).
++     * on top (a settled claim's due already has it frozen in); then, last, at least the floor in force on its
++     * date ({@code floorCents}). A settled claim's fixed due and a correction take no floor.
+      */
+     public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
+-            boolean halfUp) {
++            long floorCents, boolean halfUp) {
+         if (figure == null) return null;
+-        return figure + lateChargeCents(figure, today, latePctOn, halfUp);
++        long due = figure + lateChargeCents(figure, today, latePctOn, halfUp);
++        if (isCorrection() || (status == ClaimStatus.SETTLED && settledDueCents != null)) return due;
++        return Math.max(due, floorCents);
+     }
+ 
+     /**
+@@ -153,15 +156,6 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+         return String.format("%s%d.%02d", cents < 0 ? "-" : "", abs / 100, abs % 100);
+     }
+ 
+-    /**
+-     * A claim's live due on an amount in cents at a rate in hundredths of a percent, with the sheet's floor in
+-     * cents: what is due, but at least the floor. A correction (a negative amount) has no floor.
+-     */
+-    public static long liveDueCents(long amountCents, long basisPoints, long floorCents, boolean halfUp) {
+-        if (amountCents < 0) return dueCents(amountCents, basisPoints, halfUp);
+-        return Math.max(dueCents(amountCents, basisPoints, halfUp), floorCents);
+-    }
+-
+     /**
+      * What is due on an amount in cents at a rate in hundredths of a percent, rounded to the cent: half up
+      * (a half goes away from zero) when {@code halfUp}, else half to even.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+index d0d80088c..e8f220922 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+@@ -11,7 +11,8 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ /**
+  * The due a claim would be fixed at if settled now, in cents (null when none): its figure — the one bound at
+  * its person's last statement, except while PENDING; else its live due at its person's grade's rate in force on
+- * its date, at least the sheet's floor — with its late charge on the sheet's today frozen in.
++ * its date (no floor) — with its late charge on the sheet's today, then at least the floor in force on its date
++ * (a correction takes neither), frozen in.
+  */
+ final class SettlingDue {
+     private SettlingDue() {
+@@ -23,9 +24,9 @@ final class SettlingDue {
+         LocalDate today = sheets.today(claim.sheetId());
+         boolean halfUp = claim.roundsHalfUp(repository.list(claim.sheetId()), settings.policyDate(claim.sheetId(), today));
+         Long live = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.gradeOn(claim.date()), claim.date())
+-                .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId(), claim.date()), halfUp))
++                .map(r -> Claim.dueCents(claim.amountCents(), r.basisPoints(), halfUp))
+                 .orElse(null);
+         return claim.dueWithCharge(claim.figure(live), today,
+-                d -> settings.latePct(claim.sheetId(), d), halfUp);
++                d -> settings.latePct(claim.sheetId(), d), settings.floor(claim.sheetId(), claim.date()), halfUp);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index fa17dae0b..9e351c552 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -66,8 +66,8 @@ public class Rollup {
+                 claimed += c.amountCents();
+                 boolean halfUp = c.roundsHalfUp(claimList, policy);
+                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+-                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+-                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
++                        .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
++                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
+                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
+                 due += figure == null ? 0 : figure;
+                 if (c.overdue(today)) overdue += figure == null ? 0 : figure;
+@@ -133,9 +133,9 @@ public class Rollup {
+                     || (c.status().isOpen() && !c.stated() && p.heldOn(c.date()))) continue;
+             boolean halfUp = c.roundsHalfUp(claimList, policy);
+             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
++                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+             Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
+-                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
++                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
+             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
+         }
+         return out;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index ad18b1d90..85f2506e4 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -15,8 +15,8 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Takes the person's statement on the sheet's today: works out their due-total as it is now (the sum of their
+  * counting claims' figures; n/a when their grade has no rate today and no claim keeps a figure), binds every
+- * counting claim to the figure it has now (its late charge is never bound: it follows the sheet's today, though
+- * it counts in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
++ * counting claim to the rate figure it has now (not the floored one; its late charge and the floor are never bound: they follow the sheet's today, though
++ * they count in the due-total) and unbinds the rest (a claim deferred past today among them), and records the statement on the person.
+  */
+ public class TakeStatement {
+     public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
+@@ -37,10 +37,10 @@ public class TakeStatement {
+             }
+             boolean halfUp = c.roundsHalfUp(personClaims, policy);
+             Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
+-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(person.sheetId(), c.date()), halfUp)).orElse(null);
++                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+             Long figure = c.figure(live);
+             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
+-            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), halfUp);
++            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), settings.floor(person.sheetId(), c.date()), halfUp);
+             total += due == null ? 0 : due;
+             counted++;
+             claims.setStated(c.id(), true, figure);
