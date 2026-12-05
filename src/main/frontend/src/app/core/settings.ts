@@ -61,6 +61,8 @@ export interface SheetSettings {
   fiscalStartMonth?: string;
   /** The alert threshold with two decimals (not dated): a due-total crossing above it is alerted; "" when off. */
   alertThreshold?: string;
+  /** The rounding mode in force on the sheet's today (half-up or half-even); "" for none: claims round by the policy date. */
+  rounding?: string;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -95,7 +97,10 @@ export interface DatedValue {
 }
 
 /** The keys of the settings that carry a figure, each recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'rounding'] as const;
+
+/** A rounding mode: half-up or half-even, or blank (none). */
+export const ROUNDING_PATTERN = /^(half-up|half-even)?$/;
 
 /** The roles a user name can have. */
 export const ROLES = ['clerk', 'steward', 'viewer'] as const;
@@ -144,6 +149,7 @@ const EMPTY: SheetSettings = {
   parent: '',
   fiscalStartMonth: '1',
   alertThreshold: '',
+  rounding: '',
 };
 
 /** The fiscal year start month: a whole month from 1 to 12. */
@@ -317,6 +323,24 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/late-pct`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The rounding mode in force on a date (half-up or half-even); "" when none is (claims then round by the policy date). */
+  roundingOn(date: string): string {
+    return this.valueOn('rounding', date) ?? '';
+  }
+
+  /** Sets the rounding mode ("" none) from a date; rejects (and changes nothing) when refused. */
+  async setRounding(sheetId: string, user: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/rounding`,
           { value, from },
           { headers: headers(user) },
         ),

@@ -25,6 +25,19 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         this(id, sheetId, name, grade, version, 0, null, null, null, List.of(), List.of(), List.of(new GradeFrom(grade, null)), null, null, List.of(), null, List.of(), null, List.of());
     }
 
+    /**
+     * This person as seen at the end of a date: leaving out the snapshot lines of days left on or after it (a day's
+     * snapshot is taken as the sheet's today moves off it, so it had not been taken by the end of that day).
+     */
+    public Person withSnapshotsBefore(LocalDate date) {
+        if (snapshots == null || snapshots.isEmpty()) return this;
+        String day = date.toString();
+        List<String> kept = snapshots.stream().filter(s -> s.substring(0, Math.min(10, s.length())).compareTo(day) < 0).toList();
+        if (kept.size() == snapshots.size()) return this;
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotalCents, statementDate, retiredFrom,
+                holds, patronIds, grades, terms, contact, aliases, originSheetId, pastRetirements, tags, kept);
+    }
+
     /** The grade in force on a date: the one with the latest from-date on or before it. */
     public String gradeOn(LocalDate date) {
         String g = GradeFrom.inForce(grades, date);

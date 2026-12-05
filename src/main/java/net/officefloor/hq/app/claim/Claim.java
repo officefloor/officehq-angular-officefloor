@@ -183,6 +183,16 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return roundingDate(sheetClaims).isBefore(policyDate);
     }
 
+    /**
+     * Whether the claim's live figures round half up: by the rounding mode in force on its date ({@code mode}, see
+     * SettingsRepository.ROUNDING_HALF_UP / ROUNDING_HALF_EVEN) when there is one; with none, by the policy date as
+     * {@link #roundsHalfUp(java.util.List, LocalDate)}.
+     */
+    public boolean roundsHalfUp(java.util.List<Claim> sheetClaims, LocalDate policyDate, Long mode) {
+        if (mode != null) return mode == net.officefloor.hq.app.setting.SettingsRepository.ROUNDING_HALF_UP;
+        return roundsHalfUp(sheetClaims, policyDate);
+    }
+
     /** Cents as money with two decimals, e.g. "12.50". */
     public static String money(long cents) {
         long abs = Math.abs(cents);

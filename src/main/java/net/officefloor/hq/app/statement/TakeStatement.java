@@ -49,7 +49,7 @@ public class TakeStatement {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }
-            boolean halfUp = c.roundsHalfUp(personClaims, policy);
+            boolean halfUp = c.roundsHalfUp(personClaims, policy, settings.rounding(person.sheetId(), c.date()));
             Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
@@ -87,7 +87,7 @@ public class TakeStatement {
         Map<Long, Long> bound = new HashMap<>();
         for (Claim c : theirs) {
             if (!was.countsLive(c, date)) continue;
-            boolean halfUp = c.roundsHalfUp(theirs, policy);
+            boolean halfUp = c.roundsHalfUp(theirs, policy, then.rounding(c.date()));
             Long live = Rate.inForce(rates, was.gradeOn(c.date()), c.date())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);

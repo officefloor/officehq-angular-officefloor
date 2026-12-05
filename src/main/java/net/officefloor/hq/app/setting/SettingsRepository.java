@@ -352,6 +352,36 @@ public class SettingsRepository {
         record(sheetId, "late-pct", from, basisPoints);
     }
 
+    /** The rounding mode half up (a half goes away from zero), as recorded for the dated key rounding. */
+    public static final long ROUNDING_HALF_UP = 1;
+
+    /** The rounding mode half to even, as recorded for the dated key rounding. */
+    public static final long ROUNDING_HALF_EVEN = 2;
+
+    /** A rounding mode as shown: half-up, half-even, or "" for none. */
+    public static String roundingText(Long mode) {
+        if (mode == null) return "";
+        return mode == ROUNDING_HALF_UP ? "half-up" : mode == ROUNDING_HALF_EVEN ? "half-even" : "";
+    }
+
+    /** The sheet's rounding mode in force on its today; null when none. */
+    public Long rounding(String sheetId) {
+        return valueOrNone(sheetId, "rounding", today(sheetId));
+    }
+
+    /**
+     * The sheet's rounding mode in force on a date: a claim of that date rounds its live figures by it; null when
+     * none is (the claim then rounds by the policy date).
+     */
+    public Long rounding(String sheetId, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "rounding", date);
+    }
+
+    /** Records the sheet's rounding mode (null: none) from a date. */
+    public void setRounding(String sheetId, java.time.LocalDate from, Long mode) {
+        record(sheetId, "rounding", from, mode);
+    }
+
     /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */
     public java.time.LocalDate policyDateSet(String sheetId) {
         List<java.time.LocalDate> found = jdbc.query("SELECT policy_date FROM sheet WHERE id = ?",

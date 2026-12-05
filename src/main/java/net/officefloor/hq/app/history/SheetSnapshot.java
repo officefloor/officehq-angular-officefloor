@@ -94,6 +94,11 @@ public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> cl
         return valueOn("cap", date);
     }
 
+    /** The rounding mode in force on a date then (SettingsRepository.ROUNDING_*); null when none. */
+    public Long rounding(LocalDate date) {
+        return valueOn("rounding", date);
+    }
+
     /** The policy date in force then, with {@code today} standing in for the sheet's today. */
     public LocalDate policyDate(LocalDate today) {
         return policyDateSet == null ? today : policyDateSet;

@@ -28,7 +28,7 @@ public class RespondWithPeople {
         if (asOf != null) {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Set<Long> watched = then.watchedBy(user);
-            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
+            response.send(then.people().stream().map(p -> p.withSnapshotsBefore(asOf)).map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
             return;
         }
         Set<Long> watched = watches.watchedBy(sheet, user);

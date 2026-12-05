@@ -22,7 +22,8 @@ final class SettlingDue {
             SettingsRepository settings, SheetRepository sheets) {
         Person person = people.find(claim.sheetId(), claim.personId());
         LocalDate today = sheets.today(claim.sheetId());
-        boolean halfUp = claim.roundsHalfUp(repository.list(claim.sheetId()), settings.policyDate(claim.sheetId(), today));
+        boolean halfUp = claim.roundsHalfUp(repository.list(claim.sheetId()), settings.policyDate(claim.sheetId(), today),
+                settings.rounding(claim.sheetId(), claim.date()));
         Long live = person == null ? null : Rate.inForce(rates.effective(claim.sheetId()), person.gradeOn(claim.date()), claim.date())
                 .map(r -> Claim.dueCents(claim.amountCents(), r.basisPoints(), halfUp))
                 .orElse(null);

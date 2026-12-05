@@ -9,6 +9,7 @@ import {
   ALERT_THRESHOLD_PATTERN,
   FISCAL_START_MONTH_PATTERN,
   FLOOR_PATTERN,
+  ROUNDING_PATTERN,
   GRACE_DAYS_PATTERN,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
@@ -118,6 +119,13 @@ import {
         <span data-testid="setting-pot-current">{{ settings.current().pot ?? '' }}</span>
         @if (!settings.current().pot) {
           <span>(none)</span>
+        }
+      </p>
+      <p>
+        Rounding mode:
+        <span data-testid="setting-rounding-current">{{ settings.current().rounding ?? '' }}</span>
+        @if (!settings.current().rounding) {
+          <span>(none: by the policy date)</span>
         }
       </p>
       <p>
@@ -347,6 +355,22 @@ import {
           (input)="pot.set(value($event)); potTouched.set(true); settingsError.set('')"
           (focus)="potTouched.set(true)"
         />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; blank: none, by the policy date)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="rounding()"
+          (input)="rounding.set(value($event)); roundingTouched.set(true); settingsError.set('')"
+          (focus)="roundingTouched.set(true)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          type="date"
+          data-testid="setting-rounding-from"
+          [value]="roundingFrom()"
+          (input)="roundingFrom.set(value($event)); roundingTouched.set(true); settingsError.set('')"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most it; blank: none)</label>
         <input
           id="setting-cap"
@@ -564,6 +588,10 @@ export class SettingsPanel {
   protected readonly pot = signal('');
   /** The pot was typed into, or focused (clearing an already blank pot still saves it). */
   protected readonly potTouched = signal(false);
+  protected readonly rounding = signal('');
+  /** The rounding mode was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly roundingTouched = signal(false);
+  protected readonly roundingFrom = signal('');
   protected readonly cap = signal('');
   /** The cap was typed into, or focused (clearing an already blank cap still saves it). */
   protected readonly capTouched = signal(false);
@@ -690,6 +718,8 @@ export class SettingsPanel {
     const saveAlertThreshold = this.alertThresholdTouched();
     const fiscalStartMonth = this.fiscalStartMonth().trim();
     const saveFiscalStartMonth = this.fiscalStartMonthTouched();
+    const rounding = this.rounding().trim();
+    const saveRounding = this.roundingTouched();
     const cap = this.cap().trim();
     const saveCap = this.capTouched();
     const proofThreshold = this.proofThreshold().trim();
@@ -715,6 +745,7 @@ export class SettingsPanel {
         !saveAlertThreshold &&
         !saveFiscalStartMonth &&
         !saveCap &&
+        !saveRounding &&
         !saveProofThreshold &&
         !saveNoteThreshold));
     const froms = {
@@ -723,6 +754,7 @@ export class SettingsPanel {
       terms: this.termsFrom().trim(),
       latePct: this.latePctFrom().trim(),
       cap: this.capFrom().trim(),
+      rounding: this.roundingFrom().trim(),
       proofThreshold: this.proofThresholdFrom().trim(),
       noteThreshold: this.noteThresholdFrom().trim(),
     };
@@ -735,6 +767,7 @@ export class SettingsPanel {
       saveTerms ? froms.terms : '',
       saveLatePct ? froms.latePct : '',
       saveCap ? froms.cap : '',
+      saveRounding ? froms.rounding : '',
       saveProofThreshold ? froms.proofThreshold : '',
       saveNoteThreshold ? froms.noteThreshold : '',
       ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
@@ -795,6 +828,10 @@ export class SettingsPanel {
     }
     if (saveAlertThreshold && !ALERT_THRESHOLD_PATTERN.test(alertThreshold)) {
       this.settingsError.set('The alert threshold must be an amount of 0.00 or more, with up to two decimals, or blank.');
+      return;
+    }
+    if (saveRounding && !ROUNDING_PATTERN.test(rounding)) {
+      this.settingsError.set('The rounding mode must be half-up or half-even, or blank.');
       return;
     }
     if (saveCap && !CAP_PATTERN.test(cap)) {
@@ -899,6 +936,12 @@ export class SettingsPanel {
         await this.settings.setAlertThreshold(sheet.id, user, alertThreshold);
         this.alertThreshold.set('');
         this.alertThresholdTouched.set(false);
+      }
+      if (saveRounding) {
+        await this.settings.setRounding(sheet.id, user, rounding, froms.rounding);
+        this.rounding.set('');
+        this.roundingFrom.set('');
+        this.roundingTouched.set(false);
       }
       if (saveCap) {
         await this.settings.setCap(sheet.id, user, cap, froms.cap);
