@@ -156,6 +156,34 @@ public class ClaimRepository {
     }
 
     /**
+     * Gives the claim the next number of the fiscal year {@code fy}'s sequence its sheet's tree shares, shown as
+     * {@code FY<fy>-<n>} counting from 1 within that fiscal year: one more than the last number that fiscal year
+     * gave on any sheet of {@code tree}. Every sheet row of the tree is locked (in id order) first, so claims
+     * opened at the same moment anywhere in the tree get distinct numbers with no gaps; the sheet keeps the
+     * number as its last for that fiscal year.
+     */
+    public String assignNextFiscalNumber(String sheetId, List<String> tree, long id, int fy) {
+        String seqKey = "FY" + fy;
+        long last = 0;
+        for (String s : tree) {
+            jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", s);
+        }
+        for (String s : tree) {
+            for (Long n : jdbc.queryForList(
+                    "SELECT last_number FROM claim_number_sequence WHERE sheet_id = ? AND seq_key = ?",
+                    Long.class, s, seqKey)) {
+                last = Math.max(last, n);
+            }
+        }
+        long next = last + 1;
+        jdbc.update("MERGE INTO claim_number_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key)"
+                + " VALUES (?, ?, ?)", sheetId, seqKey, next);
+        String label = seqKey + "-" + next;
+        jdbc.update("UPDATE claim SET claim_label = ? WHERE id = ?", label, id);
+        return label;
+    }
+
+    /**
      * Gives the claim the next number of a sequence of its own within the sheet ({@code seqKey}), shown as
      * {@code <prefix>-<n>} counting from 1. The sheet's row is locked first, so claims opened at the same
      * moment get distinct numbers with no gaps; the sheet-wide sequence is left as it was.

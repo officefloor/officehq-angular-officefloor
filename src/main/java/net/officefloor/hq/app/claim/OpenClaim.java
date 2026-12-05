@@ -38,14 +38,18 @@ public class OpenClaim {
     /**
      * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
      * is on or after that date, the claim takes the next number within the period its due-by falls in
-     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
+     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the next number of the
+     * tree's sequence for the fiscal year (by the sheet's fiscal start month) its due-by falls in, FY{@code <year>-<n>}.
      */
     static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods) {
         String sheetId = claim.sheetId();
         LocalDate from = settings.periodNumberingFrom(sheetId);
         if (from == null || sheets.today(sheetId).isBefore(from)) {
-            return repository.assignNextNumber(sheetId, sheets.wholeTree(sheetId), claim.id());
+            LocalDate placed = claim.dueBy() != null ? claim.dueBy() : claim.date();
+            int startMonth = settings.fiscalStartMonth(sheetId);
+            int fy = placed.getMonthValue() >= startMonth ? placed.getYear() : placed.getYear() - 1;
+            return repository.assignNextFiscalNumber(sheetId, sheets.wholeTree(sheetId), claim.id(), fy);
         }
         Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
                 .orElse(null);
