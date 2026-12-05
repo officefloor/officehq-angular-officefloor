@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { AuditViewer } from '../audit/audit-viewer';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
@@ -13,7 +14,7 @@ import { SummaryPanel } from '../summary/summary-panel';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, VoidReasonsPanel],
+  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -74,6 +75,7 @@ import { SummaryPanel } from '../summary/summary-panel';
         <app-void-reasons-panel />
         <app-summary-panel />
         <app-people-panel />
+        <app-audit-viewer />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

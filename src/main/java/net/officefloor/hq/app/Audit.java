@@ -6,6 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -78,6 +81,46 @@ public class Audit {
         if (repository == null) return entry;
         String delegator = repository.delegator(m.group(2), m.group(3));
         return delegator == null ? entry : entry + " for=" + delegator;
+    }
+
+    /**
+     * The audit lines of a sheet exactly as the file holds them, newest first. With a name, only the lines about
+     * that person: those carrying name=<the name> or person=<the name>, compared as names are compared (case and
+     * surrounding spaces ignored). Reads the file; it keeps no record of its own.
+     */
+    public synchronized List<String> lines(String sheetId, String name) {
+        List<String> all;
+        try {
+            all = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        String who = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            Matcher m = HEAD.matcher(line);
+            if (!m.find() || !m.group(2).equals(sheet)) continue;
+            if (!who.isEmpty() && !about(line, who)) continue;
+            out.add(line);
+        }
+        return out;
+    }
+
+    /** Whether a line carries name=<who> or person=<who> (who already trimmed and lower-cased). */
+    private static boolean about(String line, String who) {
+        String lower = line.toLowerCase(Locale.ROOT);
+        for (String key : new String[] { " name=", " person=" }) {
+            int at = lower.indexOf(key);
+            while (at >= 0) {
+                int start = at + key.length();
+                int end = start + who.length();
+                if (lower.startsWith(who, start) && (end == lower.length() || lower.charAt(end) == ' ')) return true;
+                at = lower.indexOf(key, at + 1);
+            }
+        }
+        return false;
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */

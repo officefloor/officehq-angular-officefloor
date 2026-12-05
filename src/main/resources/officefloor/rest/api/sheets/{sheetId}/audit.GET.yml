@@ -1,0 +1,3 @@
+# The sheet's audit lines as the audit file holds them, newest first; ?name= keeps only the lines about that person.
+respond:
+  class: net.officefloor.hq.app.audit.RespondWithAuditLines
