@@ -1,0 +1,435 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index 125eb44b4..1a838842b 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -165,7 +165,7 @@ export class Figures {
+   }
+ 
+   /**
+-   * Each person's live due-total for each period in cents, by person id then period id: their claims dated in
++   * Each person's live due-total for each period in cents, by person id then period id: their claims due by in
+    * it that count by the status each had at the end of the period's last day (see Claims.countsAtEnd), each
+    * adding its due as shown now — a settled claim's frozen due, else the figure bound at their last statement,
+    * else its live due at their grade's rate in force on its date (a claim with no figure adds nothing) — with
+@@ -179,7 +179,7 @@ export class Figures {
+     for (const person of this.people.list()) out.set(person.id, new Map());
+     for (const c of this.claims.list()) {
+       const person = byPerson.get(c.personId);
+-      const period: Period | undefined = this.periods.containing(c.date);
++      const period: Period | undefined = this.periods.containing(c.dueBy);
+       if (!person || !period || !this.claims.countsAtEnd(c, period.to)) continue;
+       const halfUp = this.claims.roundsHalfUp(c, policy);
+       const due = c.settledDue
+@@ -209,7 +209,7 @@ export class Figures {
+ 
+   /**
+    * Each period's live due-total in cents, by period id: the sum of the people's live due-totals for it
+-   * (see personPeriodDues): the dues as shown now of the claims dated in it that count by the status each
++   * (see personPeriodDues): the dues as shown now of the claims due by in it that count by the status each
+    * had at the end of the period's last day.
+    */
+   readonly periodDues = computed(() => {
+diff --git a/src/main/frontend/src/app/core/periods.ts b/src/main/frontend/src/app/core/periods.ts
+index 56706a614..c105c8699 100644
+--- a/src/main/frontend/src/app/core/periods.ts
++++ b/src/main/frontend/src/app/core/periods.ts
+@@ -16,7 +16,7 @@ export interface Period {
+   closedTotal: string;
+   /** Each person's due-total fixed when it was closed, two decimals, by person id; empty while open. */
+   personTotals: Record<string, string>;
+-  /** Soft-closed (with closed): its figures are fixed, but claims dated inside it can still be added and changed. */
++  /** Soft-closed (with closed): its figures are fixed, but claims due by inside it can still be added and changed. */
+   soft?: boolean;
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index f3c24dfe5..56aaadaa5 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -70,7 +70,7 @@ import { Settings } from '../../core/settings';
+           — due <span data-testid="claim-due">{{ due(c) }}</span>
+           — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
+           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
+-          — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
++          — period <span data-testid="claim-period">{{ periods.containing(c.dueBy)?.name ?? '' }}</span>
+           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
+           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
+           — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+index 4e8b1713d..83acdfc76 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+@@ -12,7 +12,8 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Checks every pasted line (name,amount,date,note; blank lines are skipped) with exactly the claim form's rules:
+  * the name must be on the sheet (matched as names are compared), the fields must pass {@link ClaimFieldsCheck},
+- * and the date (blank = the sheet's entry date, else its today) must be in no closed period nor after the person's retirement.
++ * the due-by (the date — blank = the sheet's entry date, else its today — plus the terms it would get) must be in no
++ * closed period, and the date not after the person's retirement.
+  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
+  */
+ public class CheckClaimPaste {
+@@ -41,7 +42,8 @@ public class CheckClaimPaste {
+                 throw new InvalidClaimException(at + e.getMessage());
+             }
+             try {
+-                ClosedPeriodGuard.check(sheet.id(), claim.dateOr(settings.newClaimDate(sheet)), periods);
++                java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
++                ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
+             } catch (ClaimInClosedPeriodException e) {
+                 throw new ClaimInClosedPeriodException(at + e.getMessage());
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPeriod.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPeriod.java
+index 7b944b5fd..5d623daae 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPeriod.java
+@@ -3,9 +3,9 @@ package net.officefloor.hq.app.claim;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Refuses a change to a claim dated inside a closed period. */
++/** Refuses a change to a claim whose due-by (fixed at creation) is inside a closed period. */
+ public class CheckClaimPeriod {
+     public void check(@Val Claim claim, PeriodRepository periods) throws ClaimInClosedPeriodException {
+-        ClosedPeriodGuard.check(claim.sheetId(), claim.date(), periods);
++        ClosedPeriodGuard.check(claim.sheetId(), claim.dueBy(), periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckEditedClaimPeriod.java b/src/main/java/net/officefloor/hq/app/claim/CheckEditedClaimPeriod.java
+index ac30e9e21..0cdb42ccd 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckEditedClaimPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckEditedClaimPeriod.java
+@@ -1,14 +1,14 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.period.PeriodRepository;
+-import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Refuses an edit of a claim dated inside a closed period, or one that would move it into a closed period. */
++/**
++ * Refuses an edit of a claim whose due-by falls inside a closed period. An edit leaves the due-by (fixed at
++ * creation) as it is, so the claim stays in its period whatever its new date.
++ */
+ public class CheckEditedClaimPeriod {
+-    public void check(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, PeriodRepository periods)
+-            throws ClaimInClosedPeriodException {
+-        ClosedPeriodGuard.check(claim.sheetId(), claim.date(), periods);
+-        ClosedPeriodGuard.check(claim.sheetId(), request.dateOr(sheet.todayDate()), periods);
++    public void check(@Val Claim claim, PeriodRepository periods) throws ClaimInClosedPeriodException {
++        ClosedPeriodGuard.check(claim.sheetId(), claim.dueBy(), periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+index d8c5a402d..1ae588e30 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+@@ -1,14 +1,20 @@
+ package net.officefloor.hq.app.claim;
+ 
++import java.time.LocalDate;
+ import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Refuses a new claim dated (blank = the sheet's entry date, else its today) inside a closed period. */
++/**
++ * Refuses a new claim whose due-by — its date (blank = the sheet's entry date, else its today) plus the terms it
++ * would get — falls inside a closed period.
++ */
+ public class CheckNewClaimPeriod {
+-    public void check(@Val ValidClaim request, @Val Sheet sheet, PeriodRepository periods,
+-            net.officefloor.hq.app.setting.SettingsRepository settings)
+-            throws ClaimInClosedPeriodException {
+-        ClosedPeriodGuard.check(sheet.id(), request.dateOr(settings.newClaimDate(sheet)), periods);
++    public void check(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, PeriodRepository periods,
++            SettingsRepository settings) throws ClaimInClosedPeriodException {
++        LocalDate date = request.dateOr(settings.newClaimDate(sheet));
++        ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 5813aee5a..02c7ba0a3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -54,17 +54,18 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its date
++     * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its due-by
+      * falls inside one of the sheet's soft-closed periods.
+      */
+     public Claim insertEntry(String sheetId, long personId, long amountCents, LocalDate date, String note,
+             String corrects, LocalDate dueBy) {
+         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+-                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(date), Date.valueOf(date));
++                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
+         return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0);
+     }
+ 
+-    private Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
++    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good), a late entry or not as given. */
++    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+             LocalDate dueBy, boolean lateEntry) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriodGuard.java b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriodGuard.java
+index 64ed2525c..61e8b0f8d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriodGuard.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriodGuard.java
+@@ -4,7 +4,7 @@ import java.time.LocalDate;
+ import net.officefloor.hq.app.period.Period;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ 
+-/** Refuses a date that falls inside one of the sheet's closed periods. */
++/** Refuses a due-by that falls inside one of the sheet's closed periods (a claim belongs to the period of its due-by). */
+ final class ClosedPeriodGuard {
+     private ClosedPeriodGuard() {
+     }
+@@ -12,7 +12,7 @@ final class ClosedPeriodGuard {
+     static void check(String sheetId, LocalDate date, PeriodRepository periods) throws ClaimInClosedPeriodException {
+         Period closed = periods.closedContaining(sheetId, date);
+         if (closed != null) {
+-            throw new ClaimInClosedPeriodException("The claim's date " + date + " is in closed period "
++            throw new ClaimInClosedPeriodException("The claim's due-by " + date + " is in closed period "
+                     + closed.name() + ".");
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index d7653200b..9698cb519 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -37,7 +37,7 @@ public class OpenClaim {
+ 
+     /**
+      * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
+-     * is on or after that date, the claim takes the next number within the period its date falls in
++     * is on or after that date, the claim takes the next number within the period its due-by falls in
+      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
+      */
+     private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
+@@ -47,7 +47,7 @@ public class OpenClaim {
+         if (from == null || sheets.today(sheetId).isBefore(from)) {
+             return repository.assignNextNumber(sheetId, claim.id());
+         }
+-        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.date())).findFirst()
++        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
+                 .orElse(null);
+         return period == null
+                 ? repository.assignNextNumberIn(sheetId, claim.id(), "X", "X")
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+index b5c5f3c25..ff49d8c0e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+@@ -50,7 +50,7 @@ public class OpenSelectedClaims {
+                 if (c.personId() != p.id() || !selected.contains(c.id())) continue;
+                 found++;
+                 try {
+-                    ClosedPeriodGuard.check(sheet, c.date(), periods);
++                    ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
+                     Figures before = rollup.figures(sheet);
+                     NoteCheck.check(c, claims, people, rates, settings, sheets);
+                     Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+index ff1cc8a8a..69215889f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+@@ -2,28 +2,22 @@ package net.officefloor.hq.app.claim;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
+ import java.time.LocalDate;
+-import java.util.List;
+-import java.util.Objects;
+ import net.officefloor.hq.app.AuditLine;
+-import net.officefloor.hq.app.period.Period;
+-import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.setting.SettingsRepository;
+-import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * A steward re-dates an OPEN or PENDING claim. Its due-by stays as it was fixed and a figure bound by a statement
+- * stays bound; its period follows the new date. While per-period numbering is on and the period changes, a
+- * numbered claim takes the next number of its new period's sequence (its old number is never used again).
+- * Refused, changing nothing, for a user who is not a steward, a claim in another status, a new date after the
+- * person's retirement or inside a closed period (the claim's current date in a closed period is refused before).
++ * stays bound; as a claim belongs to the period of its due-by, its period and number stay as they are.
++ * Refused, changing nothing, for a user who is not a steward, a claim in another status, or a new date after the
++ * person's retirement (a claim whose due-by is in a closed period is refused before).
+  * The claim as it now is goes on.
+  */
+ public class RedateClaim {
+     public Claim apply(@Val ValidRedate body, @Val Claim claim, ClaimRepository repository, PersonRepository people,
+-            PeriodRepository periods, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
+-            throws InvalidClaimStatusException, ClaimAfterRetirementException, ClaimInClosedPeriodException {
++            SettingsRepository settings, HttpServletRequest request)
++            throws InvalidClaimStatusException, ClaimAfterRetirementException {
+         String sheetId = claim.sheetId();
+         if (!"steward".equals(settings.role(sheetId, AuditLine.user(request)))) {
+             throw new InvalidClaimStatusException("Only a steward can re-date a claim.");
+@@ -34,28 +28,9 @@ public class RedateClaim {
+         }
+         LocalDate next = body.date();
+         RetirementGuard.check(people.find(sheetId, claim.personId()), next);
+-        ClosedPeriodGuard.check(sheetId, next, periods);
+         if (!repository.redate(claim, next)) {
+             throw new InvalidClaimStatusException("The claim changed meanwhile; it was not re-dated.");
+         }
+-        Claim redated = claim.withDate(next);
+-        LocalDate from = settings.periodNumberingFrom(sheetId);
+-        if (claim.number() == null || from == null || sheets.today(sheetId).isBefore(from)) {
+-            return redated;
+-        }
+-        List<Period> all = periods.list(sheetId);
+-        Period was = containing(all, claim.date());
+-        Period now = containing(all, next);
+-        if (Objects.equals(was == null ? null : was.id(), now == null ? null : now.id())) {
+-            return redated;
+-        }
+-        String number = now == null
+-                ? repository.assignNextNumberIn(sheetId, claim.id(), "X", "X")
+-                : repository.assignNextNumberIn(sheetId, claim.id(), "P" + now.id(), now.name());
+-        return redated.withNumber(number);
+-    }
+-
+-    private static Period containing(List<Period> periods, LocalDate date) {
+-        return periods.stream().filter(p -> p.contains(date)).findFirst().orElse(null);
++        return claim.withDate(next);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+index 9c071f2ca..91248b283 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+@@ -57,7 +57,7 @@ public class SettleSelectedClaims {
+                     continue;
+                 }
+                 try {
+-                    ClosedPeriodGuard.check(sheet, c.date(), periods);
++                    ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
+                     Figures before = rollup.figures(sheet);
+                     Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
+                     log.record(now, user);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index d1aa5ec20..6116d0066 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -14,7 +14,8 @@ import net.officefloor.plugin.variable.Val;
+  * Splits an amount (more than 0.00 and less than the claim's amount) off an OPEN claim: the claim keeps the rest
+  * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and note,
+  * the next number, opened by the signed-in user and due by its date plus the terms in force on it, is listed under
+- * the person, split from the original's number. Refused, changing nothing, for a claim that is not OPEN or is
++ * the person, split from the original's number, a late entry when the original is (a split is judged by the original
++ * claim alone). Refused, changing nothing, for a claim that is not OPEN or is
+  * deferred, an amount out of range, or a user whose role may not open a claim. The split goes on.
+  */
+ public class SplitClaim {
+@@ -43,7 +44,8 @@ public class SplitClaim {
+         Person person = people.find(claim.sheetId(), claim.personId());
+         LocalDate date = claim.date();
+         LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
+-        Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy);
++        Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
++                claim.lateEntry());
+         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
+         repository.setSplitFrom(opened.id(), claim.number());
+         return new ClaimSplit(original, new Claim(opened.id(), opened.sheetId(), opened.personId(),
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index f415be57a..3abc2e341 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -7,7 +7,7 @@ import java.util.Map;
+  * A period on a sheet: a name unique on the sheet and a from and to date, both inclusive; once closed, its
+  * due-total (in cents) is fixed as it was when closed, as is each person's due-total for it (by person id; a
+  * person without one shows 0.00). A soft-closed period ({@code closed} and {@code soft}) has its figures fixed
+- * the same way, but claims dated inside it can still be added and changed.
++ * the same way, but claims due by inside it can still be added and changed.
+  */
+ public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
+         Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) implements java.io.Serializable {
+@@ -16,7 +16,7 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
+         this(id, sheetId, name, from, to, false, null, Map.of(), false);
+     }
+ 
+-    /** Whether the period is fully closed: no claim dated inside it can be added or changed. */
++    /** Whether the period is fully closed: no claim due by inside it (a claim belongs to the period of its due-by) can be added or changed. */
+     public boolean hardClosed() {
+         return closed && !soft;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+new file mode 100644
+index 000000000..ab87ccff1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+@@ -0,0 +1,32 @@
++package net.officefloor.hq.app.quickadd;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.claim.ClaimInClosedPeriodException;
++import net.officefloor.hq.app.claim.ValidClaim;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Refuses a quick-add whose claim's due-by — its date plus the terms it would get (those of the named person,
++ * else of a new grade A person) — falls inside a closed period. Runs before the person is added.
++ */
++public class CheckQuickAddPeriod {
++    public void check(@Val QuickAddName name, @Val ValidClaim request, @Val Sheet sheet, PersonRepository people,
++            PeriodRepository periods, SettingsRepository settings) throws ClaimInClosedPeriodException {
++        LocalDate date = request.dateOr(settings.newClaimDate(sheet));
++        Person found = people.findByName(sheet.id(), name.name());
++        int terms = found != null ? found.termsOn(settings, date)
++                : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, date);
++        LocalDate dueBy = date.plusDays(terms);
++        Period closed = periods.closedContaining(sheet.id(), dueBy);
++        if (closed != null) {
++            throw new ClaimInClosedPeriodException("The claim's due-by " + dueBy + " is in closed period "
++                    + closed.name() + ".");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 6ebd8a6d7..011bd9526 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -105,7 +105,7 @@ public class Rollup {
+ 
+     /**
+      * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
+-     * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
++     * added (0 with nothing that counts): their claims due by in it (their period is that of their due-by) counted by the status each had at the end of
+      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
+      * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
+      * dated within one of their holds or their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
+@@ -125,7 +125,7 @@ public class Rollup {
+         Map<Long, ClaimStatus> atEnd = statusesAt(sheetId, to);
+         List<Claim> claimList = claims.list(sheetId);
+         for (Claim c : claimList) {
+-            if (c.date().isBefore(from) || c.date().isAfter(to)) continue;
++            if (c.dueBy().isBefore(from) || c.dueBy().isAfter(to)) continue;
+             ClaimStatus endStatus = atEnd.get(c.id());
+             if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
+             Person p = byId.get(c.personId());
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+index f8d5beede..39fa1015a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -11,7 +11,7 @@ sheet:
+   govern: [ transaction ]
+   next: period
+ period:
+-  class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
++  class: net.officefloor.hq.app.quickadd.CheckQuickAddPeriod
+   govern: [ transaction ]
+   next: person
+ person:
