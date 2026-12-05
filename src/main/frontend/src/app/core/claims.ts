@@ -748,7 +748,11 @@ export class Claims {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/${action}`,
-        action === 'reject' || action === 'void' ? { reason: reason ?? '' } : null,
+        action === 'reject' || action === 'void'
+          ? { reason: reason ?? '' }
+          : action === 'settle' && reason
+            ? { on: reason }
+            : null,
         { headers: headers(user) },
       ),
     );

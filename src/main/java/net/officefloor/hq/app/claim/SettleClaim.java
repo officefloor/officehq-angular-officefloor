@@ -21,12 +21,20 @@ import net.officefloor.plugin.variable.Val;
  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
  * clerk limit in force for it (its person's grade's on the sheet's today when one is set, else the sheet's) (a due of n/a is within any limit; no limit allows any); above it the claim goes to
  * PENDING instead, with no due fixed, to await a steward's approval.
+ * Settled as of a date (on or before the sheet's today; a later one is refused, as is a claim not on the sheet
+ * then), the due fixed is the claim's due as it stood at the end of that date (see SettlingDueOn).
  */
 public class SettleClaim {
-    public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
-            RateRepository rates, SettingsRepository settings, SheetRepository sheets, HttpServletRequest request)
+    public Claim apply(@Val Claim claim, @Val SettleOn on, ClaimRepository repository, PersonRepository people,
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets,
+            net.officefloor.hq.app.history.SheetHistory history, HttpServletRequest request)
             throws InvalidClaimStatusException {
-        return settle(claim, AuditLine.user(request), repository, people, rates, settings, sheets);
+        String user = AuditLine.user(request);
+        if (on.date() == null) {
+            return settle(claim, user, repository, people, rates, settings, sheets);
+        }
+        Long due = check(claim, user, repository, people, rates, settings, sheets, on.date(), history);
+        return fix(claim, user, due, repository, people, settings);
     }
 
     /** Settles the claim as the user (or moves it to PENDING); refused (nothing written) when not allowed. */
@@ -66,6 +74,14 @@ public class SettleClaim {
     static Long check(Claim claim, String user, ClaimRepository repository, PersonRepository people,
             RateRepository rates, SettingsRepository settings, SheetRepository sheets)
             throws InvalidClaimStatusException {
+        return check(claim, user, repository, people, rates, settings, sheets, null, null);
+    }
+
+    /** As {@link #check}, settling as of the date given (null: now) with the due as it stood at its end. */
+    static Long check(Claim claim, String user, ClaimRepository repository, PersonRepository people,
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets, java.time.LocalDate on,
+            net.officefloor.hq.app.history.SheetHistory history)
+            throws InvalidClaimStatusException {
         if (!settings.allowed(claim.sheetId(), user, "settle")) {
             throw new InvalidClaimStatusException("Your role may not settle a claim.");
         }
@@ -80,7 +96,7 @@ public class SettleClaim {
             throw new InvalidClaimStatusException("The claim is deferred until " + claim.deferredUntil()
                     + " and cannot be settled before then.");
         }
-        Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
+        Long due = on != null ? SettlingDueOn.of(claim, on, sheets, history) : SettlingDue.of(claim, repository, people, rates, settings, sheets);
         if (claim.status() == ClaimStatus.OPEN) {
             ProofCheck.check(claim, due, settings, people, repository, "settled");
         }

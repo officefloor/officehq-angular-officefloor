@@ -131,6 +131,14 @@ import { AuditLog } from '../../core/audit-log';
             [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+          <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
+          <input
+            [id]="'claim-settle-date-' + c.id"
+            type="date"
+            data-testid="claim-settle-date"
+            [value]="settleDate()[c.id] ?? ''"
+            (input)="setSettleDate(c.id, value($event))"
+          />
           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
             [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
           @if (voidReasons.list().length) {
@@ -379,6 +387,8 @@ export class PersonClaims {
 
   /** The date typed to defer a claim until, by claim id. */
   protected readonly deferDate = signal<Record<string, string>>({});
+  /** The date typed to settle a claim as of, by claim id ("" or none: now). */
+  protected readonly settleDate = signal<Record<string, string>>({});
   /** The new date typed to re-date a claim to, by claim id. */
   protected readonly newDate = signal<Record<string, string>>({});
   /** The amount typed to part-settle off a claim, by claim id. */
@@ -451,6 +461,11 @@ export class PersonClaims {
   protected isDeferred(c: Claim): boolean {
     const today = this.session.sheet()?.today ?? '';
     return !!c.deferredUntil && !!today && today < c.deferredUntil;
+  }
+
+  protected setSettleDate(id: string, on: string): void {
+    this.settleDate.update((m) => ({ ...m, [id]: on }));
+    this.setRowError(id, '');
   }
 
   protected setDeferDate(id: string, until: string): void {
@@ -613,10 +628,16 @@ export class PersonClaims {
     const sheet = this.session.sheet();
     if (!sheet) return;
     try {
-      const reason = action === 'void' ? this.voidReason()[c.id] : this.rejectReason()[c.id];
+      const reason =
+        action === 'void'
+          ? this.voidReason()[c.id]
+          : action === 'settle'
+            ? (this.settleDate()[c.id] ?? '').trim()
+            : this.rejectReason()[c.id];
       await this.store.act(sheet.id, this.session.user() ?? '', c.id, action, reason);
       if (action === 'reject') this.setReason(c.id, '');
       if (action === 'void') this.setVoidReason(c.id, '');
+      if (action === 'settle') this.setSettleDate(c.id, '');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);

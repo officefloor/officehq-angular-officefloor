@@ -1,6 +1,10 @@
-# Move a claim to SETTLED; refused (409, nothing written) when its status does not allow it.
+# Move a claim to SETTLED, now or as of a date (body {on}: on or before the sheet's today, the due as it stood at
+# the end of it); refused (409, nothing written) when its status does not allow it.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.claim.ValidateSettleOn
   next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
@@ -19,7 +23,7 @@ apply:
   govern: [ transaction ]
   next: audit
 audit:
-  class: net.officefloor.hq.app.claim.RecordClaimSettled
+  class: net.officefloor.hq.app.claim.RecordClaimSettledOn
   govern: [ transaction ]
   next: rollup
 rollup:
