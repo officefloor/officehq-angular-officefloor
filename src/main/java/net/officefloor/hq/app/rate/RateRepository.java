@@ -18,26 +18,27 @@ public class RateRepository {
 
     /** The sheet's rates, by grade then from-date (the one from the beginning of time first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date FROM rate WHERE sheet_id = ?"
+        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date FROM rate WHERE sheet_id = ?"
                 + " ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
                     Date from = rs.getDate("from_date");
+                    Date to = rs.getDate("to_date");
                     return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp"),
-                            from == null ? null : from.toLocalDate());
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate());
                 },
                 sheetId);
     }
 
-    /** Sets (or replaces) a grade's rate from a from-date (null: from the beginning of time) on the sheet. */
-    public Rate set(String sheetId, String grade, long basisPoints, LocalDate from) {
+    /** Sets (or replaces) a grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end) on the sheet. */
+    public Rate set(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
         if (from == null) {
             jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NULL", sheetId, grade);
         } else {
             jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date = ?", sheetId, grade,
                     Date.valueOf(from));
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date) VALUES (?, ?, ?, ?)",
-                sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from));
-        return new Rate(sheetId, grade, basisPoints, from);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from), to == null ? null : Date.valueOf(to));
+        return new Rate(sheetId, grade, basisPoints, from, to);
     }
 }

@@ -6,9 +6,9 @@ import java.util.Optional;
 
 /**
  * A grade's rate on a sheet: a percent with two decimals, kept in hundredths of a percent, in force from
- * its from-date (null: from the beginning of time).
+ * its from-date (null: from the beginning of time) through its to-date (null: with no end).
  */
-public record Rate(String sheetId, String grade, long basisPoints, LocalDate from) {
+public record Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
 
     /** The percent with two decimals, e.g. "12.50". */
     public String pct() {
@@ -20,7 +20,15 @@ public record Rate(String sheetId, String grade, long basisPoints, LocalDate fro
         return from == null || !from.isAfter(date);
     }
 
-    /** The grade's rate in force on a date: the one with the latest from-date on or before it; none when none applies. */
+    /** Whether this rate has ended before the date (the date is after its to-date). */
+    public boolean endedBefore(LocalDate date) {
+        return to != null && to.isBefore(date);
+    }
+
+    /**
+     * The grade's rate in force on a date: the one with the latest from-date on or before it, unless that
+     * one ended before the date; none when none applies.
+     */
     public static Optional<Rate> inForce(Collection<Rate> rates, String grade, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
@@ -30,6 +38,7 @@ public record Rate(String sheetId, String grade, long basisPoints, LocalDate fro
                 best = r;
             }
         }
+        if (best != null && best.endedBefore(date)) best = null;
         return Optional.ofNullable(best);
     }
 }

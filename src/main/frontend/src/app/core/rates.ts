@@ -10,6 +10,8 @@ export interface Rate {
   pct: string;
   /** The date (yyyy-mm-dd) the rate is in force from; "" from the beginning of time. */
   from: string;
+  /** The date (yyyy-mm-dd) the rate applies through; "" with no end. */
+  to: string;
 }
 
 /** A from-date: blank (from the beginning of time) or yyyy-mm-dd. */
@@ -54,7 +56,7 @@ export class Rates {
 
   /**
    * A grade's rate in force on a date (yyyy-mm-dd): the one with the latest from-date on or before
-   * it; undefined when none applies.
+   * it, unless that one's to-date is before the date; undefined when none applies.
    */
   inForce(grade: Grade, date: string): Rate | undefined {
     let best: Rate | undefined;
@@ -62,7 +64,7 @@ export class Rates {
       if (r.grade !== grade || r.from > date) continue;
       if (!best || r.from > best.from) best = r;
     }
-    return best;
+    return best && best.to && best.to < date ? undefined : best;
   }
 
   /**
@@ -85,12 +87,12 @@ export class Rates {
     );
   }
 
-  /** Sets a grade's rate from a from-date ("" from the start), replacing one already there; rejects (and changes nothing) when refused. */
-  async set(sheetId: string, user: string, grade: Grade, pct: string, from: string): Promise<void> {
+  /** Sets a grade's rate from a from-date ("" from the start) through a to-date ("" no end), replacing one already there; rejects (and changes nothing) when refused. */
+  async set(sheetId: string, user: string, grade: Grade, pct: string, from: string, to: string): Promise<void> {
     const rate = await firstValueFrom(
       this.http.put<Rate>(
         `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}`,
-        { pct, from },
+        { pct, from, to },
         { headers: headers(user) },
       ),
     );

@@ -70,7 +70,7 @@ export class Figures {
    * grade's rate in force on the claim's date, with an overdue claim's late charge on top (a claim with
    * no figure adds nothing). 0 with nothing
    * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
-   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date.
+   * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
    */
   personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
@@ -83,8 +83,9 @@ export class Figures {
       const grade = gradeOn(p, c.date);
       const halfUp = this.claims.roundsHalfUp(c, policy);
       const live = this.rates.due(cents(c.amount), grade, c.date, halfUp);
-      // a live figure at a grade other than today's keeps the person's due-total from being n/a
-      if (live !== null && grade !== gradeOn(p, today)) frozen = true;
+      // a live figure at a grade other than today's, or on or before today (at a rate that has since
+      // ended), keeps the person's due-total from being n/a
+      if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
       const fig = figure(c, () => live);
       total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
     }

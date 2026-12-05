@@ -28,11 +28,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
-     * Whether a claim has a live figure at a grade other than the one in force on the sheet's today: such a
-     * claim keeps its figure in the person's due-total even when today's grade has no rate.
+     * Whether a claim has a live figure at a grade other than the one in force on the sheet's today, or one
+     * dated on or before today (a rate that has since ended): such a claim keeps its figure in the person's
+     * due-total even when today's grade has no rate.
      */
     public boolean figuredAtEarlierGrade(net.officefloor.hq.app.claim.Claim c, Long live, LocalDate today) {
-        return live != null && !gradeOn(c.date()).equals(gradeOn(today));
+        return live != null && (!gradeOn(c.date()).equals(gradeOn(today)) || !c.date().isAfter(today));
     }
 
     /** Whether the person is retired: a retirement date is set, whatever it is. */
