@@ -1,13 +1,28 @@
 package net.officefloor.hq.app.sheet;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimLocks;
+import net.officefloor.hq.app.rollup.Figures;
 import net.officefloor.plugin.variable.Val;
 
-/** Stores the sheet's new today (a change releases every claim lock on it); the sheet as it now is goes to the next step. */
+/**
+ * Stores the sheet's new today (a change releases every claim lock on it); the sheet as it now is goes to the next
+ * step. When today actually changes, first audits one SNAPSHOT per person, in list order, with their due-total as it
+ * stood on the day being left.
+ */
 public class ApplyToday {
-    public Sheet apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimLocks locks) {
+    public Sheet apply(@Val LocalDate today, @Val Sheet sheet, @Val Figures before, SheetRepository repository,
+            ClaimLocks locks, HttpServletRequest request, Audit audit) {
         if (!today.toString().equals(sheet.today())) {
+            String user = AuditLine.user(request);
+            for (Figures.PersonFigures p : before.people().values()) {
+                audit.record(AuditLine.of("SNAPSHOT", sheet.id(), user, "name=" + p.name(),
+                        "due-total=" + (p.due() == null ? "n/a" : Claim.money(p.due()))));
+            }
             locks.releaseAll(sheet.id());
         }
         repository.setToday(sheet.id(), today);
