@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
+import { GRADES } from '../../core/people';
 import { Session } from '../../core/session';
 import {
   FLOOR_PATTERN,
@@ -33,6 +34,15 @@ import {
         Terms (days):
         <span data-testid="setting-terms-current">{{ settings.current().terms }}</span>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Terms for grade {{ g }} (days):
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ settings.termsFor(g) }}</span>
+          @if (!settings.current().gradeTerms?.[g]) {
+            <span>(the sheet's terms)</span>
+          }
+        </p>
+      }
       <p>
         Late percent:
         <span data-testid="setting-late-pct-current">{{ settings.current().latePct }}</span>
@@ -76,6 +86,19 @@ import {
           [value]="terms()"
           (input)="terms.set(value($event)); termsTouched.set(true); settingsError.set('')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g"
+            >Terms in days for grade {{ g }} (a new claim of the grade is due by its date plus them; blank: the
+            sheet's terms)</label
+          >
+          <input
+            [id]="'setting-terms-' + g"
+            inputmode="numeric"
+            [attr.data-testid]="'setting-terms-' + g"
+            [value]="gradeTerms()[g] ?? ''"
+            (input)="setGradeTerms(g, value($event))"
+          />
+        }
         <label for="setting-late-pct">Late percent (an overdue claim gains it of its figure every full 30 days; blank: 0.00)</label>
         <input
           id="setting-late-pct"
@@ -160,6 +183,9 @@ export class SettingsPanel {
   protected readonly floorTouched = signal(false);
   protected readonly terms = signal('');
   protected readonly termsTouched = signal(false);
+  protected readonly grades = GRADES;
+  /** The grade terms typed since the last save, by grade: only those are saved. */
+  protected readonly gradeTerms = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly latePctTouched = signal(false);
   protected readonly policyDate = signal('');
@@ -172,6 +198,11 @@ export class SettingsPanel {
   protected readonly roleError = signal('');
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
+
+  protected setGradeTerms(grade: string, v: string): void {
+    this.gradeTerms.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -191,12 +222,14 @@ export class SettingsPanel {
     // With none typed into, the clerk limit is saved as it stands (as before the floor existed).
     const saveFloor = this.floorTouched();
     const saveTerms = this.termsTouched();
+    const gradeTerms = Object.entries(this.gradeTerms()).map(([g, v]) => [g, v.trim()] as const);
     const saveLatePct = this.latePctTouched();
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const savePeriodNumberingFrom = this.periodNumberingFromTouched();
     const saveLimit =
-      this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumberingFrom);
+      this.limitTouched() ||
+      (!saveFloor && !saveTerms && gradeTerms.length === 0 && !saveLatePct && !savePolicyDate && !savePeriodNumberingFrom);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -206,6 +239,10 @@ export class SettingsPanel {
       return;
     }
     if (saveTerms && !TERMS_PATTERN.test(terms)) {
+      this.settingsError.set('The terms must be a whole number of days, 0 or more.');
+      return;
+    }
+    if (gradeTerms.some(([, v]) => !TERMS_PATTERN.test(v))) {
       this.settingsError.set('The terms must be a whole number of days, 0 or more.');
       return;
     }
@@ -235,6 +272,13 @@ export class SettingsPanel {
       if (saveTerms) {
         await this.settings.setTerms(sheet.id, user, terms);
         this.termsTouched.set(false);
+      }
+      for (const [g, v] of gradeTerms) {
+        await this.settings.setGradeTerms(sheet.id, user, g, v);
+        this.gradeTerms.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
       }
       if (saveLatePct) {
         await this.settings.setLatePct(sheet.id, user, latePct);

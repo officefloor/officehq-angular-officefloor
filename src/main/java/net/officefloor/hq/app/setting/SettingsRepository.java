@@ -82,6 +82,33 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The terms each grade of the sheet has of its own, in days, by grade (a grade with none is left out). */
+    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.util.Map<String, Integer> found = new java.util.TreeMap<>();
+        jdbc.query("SELECT grade, terms_days FROM sheet_grade_terms WHERE sheet_id = ?",
+                rs -> {
+                    found.put(rs.getString("grade"), rs.getInt("terms_days"));
+                }, sheetId);
+        return found;
+    }
+
+    /** The terms in force for a grade, in days: its own, else the sheet's. */
+    public int termsFor(String sheetId, String grade) {
+        List<Integer> found = jdbc.queryForList(
+                "SELECT terms_days FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", Integer.class, sheetId, grade);
+        return found.isEmpty() ? terms(sheetId) : found.get(0);
+    }
+
+    /** Sets a grade's own terms in days (null: none, the grade uses the sheet's terms). */
+    public void setGradeTerms(String sheetId, String grade, Integer days) {
+        if (days == null) {
+            jdbc.update("DELETE FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
+        } else {
+            jdbc.update("MERGE INTO sheet_grade_terms (sheet_id, grade, terms_days) KEY (sheet_id, grade) VALUES (?, ?, ?)",
+                    sheetId, grade, days);
+        }
+    }
+
     /** The sheet's late percent in hundredths of a percent (0.00 when the sheet does not exist yet). */
     public long latePct(String sheetId) {
         List<Long> found = jdbc.queryForList("SELECT late_pct_bp FROM sheet WHERE id = ?", Long.class, sheetId);

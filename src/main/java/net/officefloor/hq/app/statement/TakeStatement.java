@@ -26,7 +26,6 @@ public class TakeStatement {
         LocalDate today = sheets.today(person.sheetId());
         List<Rate> rates = rateStore.list(person.sheetId());
         long floor = settings.floor(person.sheetId());
-        int terms = settings.terms(person.sheetId());
         long latePct = settings.latePct(person.sheetId());
         LocalDate policy = settings.policyDate(person.sheetId(), today);
         long total = 0;
@@ -43,7 +42,7 @@ public class TakeStatement {
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, terms, today, latePct, halfUp);
+            Long due = c.dueWithCharge(figure, today, latePct, halfUp);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);

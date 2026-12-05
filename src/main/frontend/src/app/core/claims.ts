@@ -25,6 +25,8 @@ export interface Claim {
   statedDue: string;
   /** For a correction (a negative amount), the number of the SETTLED claim it corrects; "" otherwise. */
   corrects: string;
+  /** yyyy-mm-dd: fixed when the claim was created (its date plus the terms of its person's grade then). */
+  dueBy: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -61,15 +63,9 @@ export function keepsFigure(c: Claim): boolean {
   );
 }
 
-/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
-export function dueBy(c: Claim, termsDays: number): string {
-  const [y, m, d] = c.date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + termsDays)).toISOString().slice(0, 10);
-}
-
-/** Whether a claim is overdue: it is OPEN or PENDING and its due-by is before the sheet's today. */
-export function overdue(c: Claim, termsDays: number, today: string): boolean {
-  return isOpen(c) && !!today && dueBy(c, termsDays) < today;
+/** Whether a claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before the sheet's today. */
+export function overdue(c: Claim, today: string): boolean {
+  return isOpen(c) && !!today && c.dueBy < today;
 }
 
 /**
@@ -77,9 +73,9 @@ export function overdue(c: Claim, termsDays: number, today: string): boolean {
  * hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like due; else 0.
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
-export function lateCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number, halfUp: boolean): number {
-  if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, termsDays, today)) return 0;
-  const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(dueBy(c, termsDays) + 'T00:00:00Z')) / 86_400_000;
+export function lateCharge(c: Claim, fig: number | null, today: string, latePctBp: number, halfUp: boolean): number {
+  if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, today)) return 0;
+  const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(c.dueBy + 'T00:00:00Z')) / 86_400_000;
   const periods = Math.floor(days / 30);
   return periods === 0 ? 0 : dueCents(fig * periods, latePctBp, halfUp);
 }
@@ -88,12 +84,11 @@ export function lateCharge(c: Claim, fig: number | null, termsDays: number, toda
 export function dueWithCharge(
   c: Claim,
   fig: number | null,
-  termsDays: number,
   today: string,
   latePctBp: number,
   halfUp: boolean,
 ): number | null {
-  return fig === null ? null : fig + lateCharge(c, fig, termsDays, today, latePctBp, halfUp);
+  return fig === null ? null : fig + lateCharge(c, fig, today, latePctBp, halfUp);
 }
 
 /** A correction is a claim with a negative amount: it has no floor and no late charge. */

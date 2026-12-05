@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by";
 
     private final JdbcTemplate jdbc;
 
@@ -29,7 +29,7 @@ public class ClaimRepository {
                 ClaimStatus.valueOf(rs.getString("status")), rs.getString("claim_label"),
                 rs.getObject("settled_due_cents", Long.class),
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
-                rs.getString("corrects_label"));
+                rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate());
     }
 
     /** The sheet's claims, newest first. */
@@ -45,12 +45,14 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Adds a claim to a person on the sheet. */
-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects) {
+    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good). */
+    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+            LocalDate dueBy) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label, due_by)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -58,10 +60,11 @@ public class ClaimRepository {
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
             ps.setString(6, corrects);
+            ps.setDate(7, Date.valueOf(dueBy));
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */

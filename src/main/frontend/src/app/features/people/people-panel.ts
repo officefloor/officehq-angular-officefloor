@@ -257,7 +257,6 @@ export class PeoplePanel {
    */
   protected readonly overdueByPerson = computed(() => {
     const today = this.session.sheet()?.today ?? '';
-    const terms = this.settings.termsDays();
     const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
@@ -266,11 +265,11 @@ export class PeoplePanel {
       let count = 0;
       let total = 0;
       for (const c of counted.get(p.id) ?? []) {
-        if (!overdue(c, terms, today)) continue;
+        if (!overdue(c, today)) continue;
         count++;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
-        total += dueWithCharge(c, fig, terms, today, latePct, halfUp) ?? 0;
+        total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
       }
       out.set(p.id, { count, total });
     }

@@ -1,5 +1,5 @@
 # Set the sheet's terms in days (blank: the default 14). Validate first so a bad value is a 400 before anything is written.
-# Terms move which claims are overdue, and so their late charges: the figures they move are audited.
+# A claim's due-by is fixed when it is created, so the terms move no figure of an existing claim; any figure moved is still audited.
 validate:
   class: net.officefloor.hq.app.setting.ValidateTerms
   next: sheet

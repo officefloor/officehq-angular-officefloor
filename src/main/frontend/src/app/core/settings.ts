@@ -14,8 +14,10 @@ export interface SheetSettings {
   roles: RoleAssignment[];
   /** The floor with two decimals: a claim's live due is at least it. */
   floor: string;
-  /** The terms in days: a claim's due-by is its date plus them. */
+  /** The sheet's terms in days: a new claim of a grade without terms of its own is due by its date plus them. */
   terms: string;
+  /** The terms each grade has of its own, in days, by grade; a grade left out uses the sheet's terms. */
+  gradeTerms: Record<string, string>;
   /** The late percent with two decimals: an overdue claim gains it of its figure for every full 30 days. */
   latePct: string;
   /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
@@ -53,6 +55,7 @@ const EMPTY: SheetSettings = {
   roles: [],
   floor: DEFAULT_FLOOR,
   terms: DEFAULT_TERMS,
+  gradeTerms: {},
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
   periodNumberingFrom: '',
@@ -113,8 +116,23 @@ export class Settings {
     );
   }
 
-  /** The terms in days: a claim's due-by is its date plus them. */
-  readonly termsDays = computed(() => Number(this.current().terms || DEFAULT_TERMS));
+  /** The terms in force for a grade, in days: its own, else the sheet's. */
+  termsFor(grade: string): string {
+    return this.current().gradeTerms?.[grade] || this.current().terms || DEFAULT_TERMS;
+  }
+
+  /** Sets a grade's own terms in days ("" none: the grade uses the sheet's terms); rejects (and changes nothing) when refused. */
+  async setGradeTerms(sheetId: string, user: string, grade: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms/${encodeURIComponent(grade)}`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
 
   /** Sets the terms in days ("" the default); rejects (and changes nothing) when refused. */
   async setTerms(sheetId: string, user: string, value: string): Promise<void> {

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, dueWithCharge, figure, money, overdue } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueWithCharge, figure, money, overdue } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -68,7 +68,7 @@ import { Settings } from '../../core/settings';
           <span data-testid="claim-note">{{ c.note }}</span>
           @if (c.corrects) {<span> corrects #</span>}<span data-testid="claim-corrects">{{ c.corrects }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
-          — due by <span data-testid="claim-due-by">{{ dueBy(c, settings.termsDays()) }}</span>
+          — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
@@ -134,7 +134,6 @@ export class PersonClaims {
   private readonly rates = inject(Rates);
   protected readonly periods = inject(Periods);
   protected readonly settings = inject(Settings);
-  protected readonly dueBy = dueBy;
   private readonly people = inject(People);
   /** The other people on the sheet a claim can be moved to. */
   protected readonly others = computed(() => this.people.list().filter((p) => p.id !== this.personId()));
@@ -166,13 +165,13 @@ export class PersonClaims {
     const today = this.session.sheet()?.today ?? '';
     const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
     const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-    const d = dueWithCharge(c, fig, this.settings.termsDays(), today, this.settings.latePctBp(), halfUp);
+    const d = dueWithCharge(c, fig, today, this.settings.latePctBp(), halfUp);
     return d === null ? 'n/a' : money(d);
   }
 
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   protected isOverdue(c: Claim): boolean {
-    return overdue(c, this.settings.termsDays(), this.session.sheet()?.today ?? '');
+    return overdue(c, this.session.sheet()?.today ?? '');
   }
 
   /**

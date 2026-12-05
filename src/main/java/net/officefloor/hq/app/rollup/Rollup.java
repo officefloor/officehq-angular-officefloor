@@ -49,7 +49,6 @@ public class Rollup {
         LocalDate today = todays.get(0);
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
-        int terms = settings.terms(sheetId);
         long latePct = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         List<Claim> claimList = claims.list(sheetId);
@@ -66,7 +65,7 @@ public class Rollup {
                 boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                         .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
-                Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct, halfUp);
+                Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
             }
@@ -86,7 +85,6 @@ public class Rollup {
     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
-        int terms = settings.terms(sheetId);
         long latePct = settings.latePct(sheetId);
         List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
@@ -103,7 +101,7 @@ public class Rollup {
             boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = p == null ? null : Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
-            Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct, halfUp);
+            Long figure = c.dueWithCharge(c.figure(live), today, latePct, halfUp);
             total += figure == null ? 0 : figure;
         }
         return total;

@@ -25,7 +25,7 @@ final class SettlingDue {
         Long live = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.gradeOn(claim.date()), claim.date())
                 .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId()), halfUp))
                 .orElse(null);
-        return claim.dueWithCharge(claim.figure(live), settings.terms(claim.sheetId()), today,
+        return claim.dueWithCharge(claim.figure(live), today,
                 settings.latePct(claim.sheetId()), halfUp);
     }
 }

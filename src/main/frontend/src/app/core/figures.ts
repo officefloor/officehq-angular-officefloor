@@ -26,7 +26,6 @@ export class Figures {
    */
   personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
-    const terms = this.settings.termsDays();
     const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     let total = 0;
@@ -39,7 +38,7 @@ export class Figures {
       // a live figure at a grade other than today's keeps the person's due-total from being n/a
       if (live !== null && grade !== gradeOn(p, today)) frozen = true;
       const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, terms, today, latePct, halfUp) ?? 0;
+      total += dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
@@ -54,7 +53,6 @@ export class Figures {
   readonly periodDues = computed(() => {
     const byId = new Map(this.people.list().map((p) => [p.id, p]));
     const today = this.session.sheet()?.today ?? '';
-    const terms = this.settings.termsDays();
     const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);
     const out = new Map<string, number>();
@@ -66,7 +64,7 @@ export class Figures {
         const grade = person ? gradeOn(person, c.date) : undefined;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-        const due = dueWithCharge(c, fig, terms, today, latePct, halfUp) ?? 0;
+        const due = dueWithCharge(c, fig, today, latePct, halfUp) ?? 0;
         out.set(period.id, (out.get(period.id) ?? 0) + due);
       }
     }

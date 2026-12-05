@@ -7,35 +7,36 @@ import java.time.LocalDate;
  * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed) and
  * the user who opened it (null when it was never opened), and whether it is bound to the figure it had at its
  * person's last statement (stated) with that figure in cents (null when it had none), and, for a correction (a
- * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim).
+ * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim), and
+ * its due-by, fixed when it was created (its date plus the terms of its person's grade in force on its date).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
-        String corrects) {
+        String corrects, LocalDate dueBy) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy);
     }
 
     /** The same claim opened by another user (null for none). */
     public Claim withOpenedBy(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy);
     }
 
     /** The same claim moved to another person, no longer bound to any statement figure. */
     public Claim withPerson(long next) {
-        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects);
+        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy);
     }
 
     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
@@ -65,9 +66,9 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
                 || (stated && statedDueCents != null && status != ClaimStatus.PENDING);
     }
 
-    /** Whether the claim is overdue: it is OPEN or PENDING and its due-by (its date plus the terms in days) is before today. */
-    public boolean overdue(int termsDays, LocalDate today) {
-        return status.isOpen() && date.plusDays(termsDays).isBefore(today);
+    /** Whether the claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before today. */
+    public boolean overdue(LocalDate today) {
+        return status.isOpen() && dueBy.isBefore(today);
     }
 
     /**
@@ -75,9 +76,9 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * late percent (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like
      * due; else 0. It is never bound by a statement: it follows the sheet's today.
      */
-    public long lateChargeCents(Long figure, int termsDays, LocalDate today, long latePctBasisPoints, boolean halfUp) {
-        if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(termsDays, today)) return 0;
-        long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(termsDays), today) / 30;
+    public long lateChargeCents(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
+        if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(today)) return 0;
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
         return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints, halfUp);
     }
 
@@ -85,9 +86,9 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
      * on top (a settled claim's due already has it frozen in).
      */
-    public Long dueWithCharge(Long figure, int termsDays, LocalDate today, long latePctBasisPoints, boolean halfUp) {
+    public Long dueWithCharge(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
         if (figure == null) return null;
-        return figure + lateChargeCents(figure, termsDays, today, latePctBasisPoints, halfUp);
+        return figure + lateChargeCents(figure, today, latePctBasisPoints, halfUp);
     }
 
     /**
