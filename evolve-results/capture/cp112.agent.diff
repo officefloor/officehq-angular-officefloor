@@ -1,0 +1,350 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index 3be7c65bd..66aec7389 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -44,6 +44,8 @@ export interface Person {
+   contact: string;
+   /** The person's aliases, sorted as names are compared. */
+   aliases: string[];
++  /** Whether the person's name or an alias is already used on another sheet of the sheet's tree. */
++  clashing: boolean;
+ }
+ 
+ /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index a519a9b1d..bfa1fd318 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -346,6 +346,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+             >
+               {{ p.watched ? 'Unwatch' : 'Watch' }}
+             </button>
++            — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+             <label [for]="'alias-input-' + p.id">Add alias</label>
+             <input
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+index a4e0ae6e8..36dc2bc34 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddAlias.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -3,12 +3,15 @@ package net.officefloor.hq.app.person;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Gives the person the alias: refused when it equals, as names are compared, any name or alias on the sheet.
++ * Gives the person the alias: refused when it equals, as names are compared, any name or alias on the sheet
++ * or on any sheet of its tree.
+  */
+ public class AddAlias {
+-    public AliasAdded apply(@Val ValidAlias request, @Val Person person, PersonRepository repository)
++    public AliasAdded apply(@Val ValidAlias request, @Val Person person, PersonRepository repository,
++            net.officefloor.hq.app.sheet.SheetRepository sheets)
+             throws InvalidPersonException {
+         repository.lock(person.id());
++        DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), request.alias(), null);
+         if (!repository.addAlias(person.sheetId(), person.id(), request.alias())) {
+             throw new InvalidPersonException("The name \"" + request.alias() + "\" is already in use on this sheet.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 9994cb3f6..c6b653d9b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
+  * Stores the person's new name, and records the form's grade from its from-date (blank: the sheet's
+  * today), keeping the grades already recorded — except that a grade left as the row showed it (the one
+  * in force on the sheet's today) with a blank from-date records nothing. Refuses a name another person
+- * on the sheet already uses, and refuses the edit when the person has been saved since the version the
++ * on the sheet, or anyone on a sheet of its tree, already uses (and any edit while one of their aliases clashes there), and refuses the edit when the person has been saved since the version the
+  * form loaded; the person as it now is goes to the next step.
+  */
+ public class ApplyPerson {
+@@ -19,6 +19,12 @@ public class ApplyPerson {
+             throw conflict();
+         }
+         DuplicatePersonNameCheck.check(repository, person.sheetId(), request.name(), person.id());
++        DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), request.name(), person.id());
++        for (String alias : person.aliases()) {
++            if (repository.nameInSheets(sheets.tree(person.sheetId()), alias, person.id())) {
++                throw new InvalidPersonException("The alias \"" + alias + "\" is already in use in this sheet's tree.");
++            }
++        }
+         boolean contactGiven = request.contact() != null;
+         if (contactGiven) {
+             DuplicatePersonNameCheck.checkContact(repository, person.sheetId(), request.contactValue(), person.id());
+diff --git a/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java b/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java
+index 1997117e2..4017bf582 100644
+--- a/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java
++++ b/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java
+@@ -12,6 +12,17 @@ final class DuplicatePersonNameCheck {
+         }
+     }
+ 
++    /**
++     * Refuses a name another sheet of the sheet's tree (its ancestors and descendants) already uses as a name or
++     * alias, ignoring case and surrounding spaces; {@code exceptId} (when given) is a person who does not count.
++     */
++    static void checkTree(PersonRepository repository, net.officefloor.hq.app.sheet.SheetRepository sheets,
++            String sheetId, String name, Long exceptId) throws InvalidPersonException {
++        if (repository.nameInSheets(sheets.tree(sheetId), name, exceptId)) {
++            throw new InvalidPersonException("The name \"" + name.trim() + "\" is already in use in this sheet's tree.");
++        }
++    }
++
+     /** Refuses a contact (when given) already used by another person on the sheet. */
+     static void checkContact(PersonRepository repository, String sheetId, String contact, Long exceptId)
+             throws InvalidPersonException {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index e2034e1d3..c2dc95ab6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -124,6 +124,33 @@ public class PersonRepository {
+         return (count != null && count > 0) || aliasInUse(sheetId, name);
+     }
+ 
++    /**
++     * Whether any of these sheets has a person with this name or alias, ignoring case and surrounding spaces;
++     * {@code exceptId} (when given) is a person who does not count.
++     */
++    public boolean nameInSheets(java.util.Collection<String> sheetIds, String name, Long exceptId) {
++        long except = exceptId == null ? -1L : exceptId;
++        for (String sheetId : sheetIds) {
++            Integer count = jdbc.queryForObject(
++                    "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id <> ? AND (name_key = LOWER(TRIM(?))"
++                            + " OR id IN (SELECT pa.person_id FROM person_alias pa WHERE pa.sheet_id = ?"
++                            + " AND pa.alias_key = LOWER(TRIM(?))))",
++                    Integer.class, sheetId, except, name, sheetId, name);
++            if (count != null && count > 0) return true;
++        }
++        return false;
++    }
++
++    /** Every name and alias used on these sheets, case-folded and trimmed. */
++    public java.util.Set<String> namesInSheets(java.util.Collection<String> sheetIds) {
++        java.util.Set<String> out = new java.util.HashSet<>();
++        for (String sheetId : sheetIds) {
++            out.addAll(jdbc.queryForList("SELECT LOWER(TRIM(name)) FROM person WHERE sheet_id = ?", String.class, sheetId));
++            out.addAll(jdbc.queryForList("SELECT LOWER(TRIM(alias)) FROM person_alias WHERE sheet_id = ?", String.class, sheetId));
++        }
++        return out;
++    }
++
+     /** Whether any person on the sheet has this alias, ignoring case and surrounding spaces. */
+     public boolean aliasInUse(String sheetId, String alias) {
+         Integer count = jdbc.queryForObject(
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 640a65bdd..5f0882007 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -9,13 +9,14 @@ import net.officefloor.hq.app.claim.Claim;
+  * (from, to; "" to when open-ended), and the ids of
+  * their patrons; {@code grade} is the grade in force on the sheet's today and {@code grades} every grade
+  * recorded for them, oldest first, each with its from-date ("" from the beginning of time); {@code watched} whether
+- * the signed-in user watches them.
++ * the signed-in user watches them; {@code clashing} whether their name or an alias is already used on another sheet
++ * of the sheet's tree.
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+         java.util.List<HoldResponse> holds,
+         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
+-        java.util.List<String> aliases) {
++        java.util.List<String> aliases, boolean clashing) {
+ 
+     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
+     public record GradeResponse(String grade, String from) {
+@@ -31,6 +32,20 @@ public record PersonResponse(String id, String name, String grade, long version,
+ 
+     /** The person as the screen shows it, with whether the signed-in user watches them. */
+     public static PersonResponse from(Person p, boolean watched) {
++        return from(p, watched, false);
++    }
++
++    /** Whether the person's name or any alias is among these case-folded names (those used elsewhere in the tree). */
++    public static boolean clashes(Person p, java.util.Set<String> treeNames) {
++        if (treeNames.contains(p.name().trim().toLowerCase(java.util.Locale.ROOT))) return true;
++        for (String alias : p.aliases()) {
++            if (treeNames.contains(alias.trim().toLowerCase(java.util.Locale.ROOT))) return true;
++        }
++        return false;
++    }
++
++    /** The person as the screen shows it, with whether the signed-in user watches them and whether they clash. */
++    public static PersonResponse from(Person p, boolean watched, boolean clashing) {
+         return new PersonResponse(String.valueOf(p.id()), p.name(), p.grade(), p.version(), p.statementCount(),
+                 p.statementCount() == 0 ? "" : p.statedTotalCents() == null ? "n/a" : Claim.money(p.statedTotalCents()),
+                 p.statementDate() == null ? "" : p.statementDate().toString(),
+@@ -41,6 +56,6 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.grades().stream().map(g -> new GradeResponse(g.grade(), g.from() == null ? "" : g.from().toString()))
+                         .toList(),
+                 watched, p.terms() == null ? "" : String.valueOf(p.terms()),
+-                p.contact() == null ? "" : p.contact(), p.aliases());
++                p.contact() == null ? "" : p.contact(), p.aliases(), clashing);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index 73a2db03c..f6c6a1bf0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -13,22 +13,25 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Responds with the sheet's people in the order they were added, each watched or not by the signed-in user; at
+- * the screen's as-of date, as they stood at the end of it.
++ * the screen's as-of date, as they stood at the end of it; each with whether their name or an alias is used on
++ * another sheet of the sheet's tree.
+  */
+ public class RespondWithPeople {
+     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+             PersonRepository repository, WatchRepository watches, SheetHistory history,
++            net.officefloor.hq.app.sheet.SheetRepository sheets,
+             ObjectResponse<List<PersonResponse>> response) {
+         String sheet = sheetId.trim();
+         String user = AuditLine.user(request);
++        Set<String> treeNames = repository.namesInSheets(sheets.tree(sheet));
+         LocalDate asOf = AsOfView.of(request);
+         if (asOf != null) {
+             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
+             Set<Long> watched = then.watchedBy(user);
+-            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
++            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
+             return;
+         }
+         Set<Long> watched = watches.watchedBy(sheet, user);
+-        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
++        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+index bdc4816a9..df2394e26 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+@@ -8,7 +8,9 @@ import net.officefloor.web.ObjectResponse;
+ /** Responds with the person as it is after a change, watched or not by the signed-in user. */
+ public class RespondWithPerson {
+     public void respond(@Parameter Person person, HttpServletRequest request, WatchRepository watches,
++            PersonRepository people, net.officefloor.hq.app.sheet.SheetRepository sheets,
+             ObjectResponse<PersonResponse> response) {
+-        response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request))));
++        boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
++        response.send(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 59fbb4463..8b330896c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -16,7 +16,8 @@ import net.officefloor.plugin.variable.Val;
+  * claim takes the other sheet's next number, in the order they were opened; statement figures and references
+  * dropped, the statement count back to 0), and leave this sheet entirely (patron links, pool memberships,
+  * holds and watches dropped). Refused, changing nothing, for a user who is not a steward, a retired person,
+- * this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet.
++ * this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet
++ * (a name or alias also when already used on another sheet of its tree).
+  */
+ public class TransferPerson {
+     public PersonTransferred apply(@Val ValidTransfer request, @Val Person person, HttpServletRequest http,
+@@ -46,6 +47,15 @@ public class TransferPerson {
+                 throw new InvalidPersonException("The alias " + alias + " is already on sheet " + to + ".");
+             }
+         }
++        java.util.List<String> toTree = sheets.tree(to);
++        if (repository.nameInSheets(toTree, person.name(), person.id())) {
++            throw new InvalidPersonException(person.name() + " is already in use in the tree of sheet " + to + ".");
++        }
++        for (String alias : person.aliases()) {
++            if (repository.nameInSheets(toTree, alias, person.id())) {
++                throw new InvalidPersonException("The alias " + alias + " is already in use in the tree of sheet " + to + ".");
++            }
++        }
+         if (person.contact() != null && repository.contactInUse(to, person.contact(), null)) {
+             throw new InvalidPersonException("The contact " + person.contact() + " is already on sheet " + to + ".");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java b/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java
+index 895e38225..65a916ab7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java
+@@ -3,11 +3,13 @@ package net.officefloor.hq.app.person;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Refuses adding a person whose name is already in use on the sheet (ignoring case and surrounding spaces). */
++/** Refuses adding a person whose name is already in use on the sheet, or on any sheet of its tree, (ignoring case and surrounding spaces). */
+ public class ValidatePersonNameFree {
+-    public void validate(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
++    public void validate(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository,
++            net.officefloor.hq.app.sheet.SheetRepository sheets)
+             throws InvalidPersonException {
+         DuplicatePersonNameCheck.check(repository, sheet.id(), request.name(), null);
++        DuplicatePersonNameCheck.checkTree(repository, sheets, sheet.id(), request.name(), null);
+         DuplicatePersonNameCheck.checkContact(repository, sheet.id(), request.contactValue(), null);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+index 2b1145a8b..8ab7efc46 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -13,16 +13,22 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * The person the quick-add is for: the one on the sheet with the name (ignoring case and surrounding
+- * spaces), else a new person of grade A, added and audited (PERSON_ADDED, then the figures it moved) as the
++ * spaces), else a new person of grade A (refused when the name is
++ * already used on another sheet of the sheet's tree), added and audited (PERSON_ADDED, then the figures it moved) as the
+  * person form would. Runs only once every check has passed, so a refused quick-add adds no one.
+  */
+ public class FindOrAddPerson {
+     static final String GRADE = "A";
+ 
+     public void find(@Val QuickAddName name, @Val Sheet sheet, PersonRepository people, Rollup rollup,
+-            Audit audit, HttpServletRequest request, Out<Person> person) {
++            Audit audit, HttpServletRequest request, Out<Person> person,
++            net.officefloor.hq.app.sheet.SheetRepository sheets) throws net.officefloor.hq.app.person.InvalidPersonException {
+         Person found = people.findByName(sheet.id(), name.name());
+         if (found == null) {
++            if (people.nameInSheets(sheets.tree(sheet.id()), name.name(), null)) {
++                throw new net.officefloor.hq.app.person.InvalidPersonException(
++                        "The name \"" + name.name() + "\" is already in use in this sheet's tree.");
++            }
+             String user = AuditLine.user(request);
+             Figures before = rollup.figures(sheet.id());
+             found = people.insert(sheet.id(), name.name(), GRADE, null);
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java b/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
+index 6749dd604..3a85259c5 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/RespondWithQuickAddCreated.java
+@@ -18,8 +18,10 @@ import org.springframework.http.ResponseEntity;
+ public class RespondWithQuickAddCreated {
+     public void respond(@Parameter Claim claim, @Val Person person, ClaimLog log,
+             HttpServletRequest request, WatchRepository watches,
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.sheet.SheetRepository sheets,
+             ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
++        boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
+         response.send(new ResponseEntity<>(
+-                new QuickAddResponse(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request))), ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()))), HttpStatus.CREATED));
++                new QuickAddResponse(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing), ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()))), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 2ede67daa..2160f59b1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -85,4 +85,19 @@ public class SheetRepository {
+         }
+         return out;
+     }
++
++    /**
++     * The sheet's tree, without the sheet itself: its ancestors (its parent, the parent's parent and so on, among the
++     * sheets that exist) and its descendants and theirs, each once.
++     */
++    public java.util.List<String> tree(String id) {
++        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
++        String at = parent(id);
++        while (at != null && !at.equals(id) && exists(at) && out.add(at)) {
++            at = parent(at);
++        }
++        out.addAll(descendants(id));
++        out.remove(id);
++        return new java.util.ArrayList<>(out);
++    }
+ }
