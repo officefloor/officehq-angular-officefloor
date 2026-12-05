@@ -19,7 +19,7 @@ import net.officefloor.plugin.section.clazz.Parameter;
  */
 public class AutoClosePeriods {
     public Sheet close(@Parameter Sheet sheet, PeriodRepository repository, SettingsRepository settings, Rollup rollup,
-            HttpServletRequest request, Audit audit) {
+            HttpServletRequest request, net.officefloor.hq.app.pool.PoolFreeze freeze, Audit audit) {
         Integer grace = settings.graceDays(sheet.id());
         if (grace == null) return sheet;
         LocalDate today = sheet.todayDate();
@@ -31,8 +31,9 @@ public class AutoClosePeriods {
             Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
         java.util.Map<Long, Long> personCarried =
                 rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
-            repository.close(period.id(), personTotals, personCarried);
-            Period closed = period.closedWith(personTotals, personCarried);
+            net.officefloor.hq.app.pool.FrozenPools pools = freeze.now(period.sheetId());
+            repository.close(period.id(), personTotals, personCarried, pools);
+            Period closed = period.closedWith(personTotals, personCarried, pools);
             audit.record(AuditLine.of("PERIOD_CLOSED", closed.sheetId(), AuditLine.user(request),
                     "period=" + closed.name(), "total=" + Claim.money(closed.closedTotalCents()), "auto=yes"));
         }

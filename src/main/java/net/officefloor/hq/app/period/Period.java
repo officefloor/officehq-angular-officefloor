@@ -10,15 +10,17 @@ import java.util.Map;
  * the same way, but claims due by inside it can still be added and changed. Its cap (null: none) is the most
  * OPEN or PENDING claims a person may have in it: opening one beyond that is refused. Closing or soft-closing it
  * also fixes each person's carried figure for it (by person id; a person without one shows 0.00); reopening
- * makes them live again. A steward may lock it ({@code locked}): a locked period cannot be reopened.
+ * makes them live again. A steward may lock it ({@code locked}): a locked period cannot be reopened. Closing or
+ * soft-closing it fixes every pool member's cut for it as it stood at that moment ({@code frozenPools}; null while
+ * open, or for an older snapshot); reopening makes them live again.
  */
 public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
         Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft, Integer cap, Map<Long, Long> personCarriedCents,
-        boolean locked)
+        boolean locked, net.officefloor.hq.app.pool.FrozenPools frozenPools)
         implements java.io.Serializable {
 
     public Period(long id, String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
-        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), false);
+        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), false, null);
     }
 
     /** Whether the period is fully closed: no claim due by inside it (a claim belongs to the period of its due-by) can be added or changed. */
@@ -40,20 +42,22 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
      * This period closed with each person's due-total and carried figure (by person id) fixed, and its own
      * due-total as their sum.
      */
-    public Period closedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+    public Period closedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried,
+            net.officefloor.hq.app.pool.FrozenPools pools) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
         return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), false, cap,
-                Map.copyOf(personCarried), locked);
+                Map.copyOf(personCarried), locked, pools);
     }
 
     /**
      * This period soft-closed with each person's due-total and carried figure (by person id) fixed, and its own
      * due-total as their sum.
      */
-    public Period softClosedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+    public Period softClosedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried,
+            net.officefloor.hq.app.pool.FrozenPools pools) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
         return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), true, cap,
-                Map.copyOf(personCarried), locked);
+                Map.copyOf(personCarried), locked, pools);
     }
 
     /** Each person's carried figure fixed at closing (by person id); empty while open (or for an older snapshot). */
@@ -63,12 +67,12 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
 
     /** This period reopened: its due-total live again. */
     public Period reopened() {
-        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), locked);
+        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of(), locked, null);
     }
 
     /** This period locked or unlocked. */
     public Period withLocked(boolean lock) {
         return new Period(id, sheetId, name, from, to, closed, closedTotalCents, personTotalCents, soft, cap,
-                personCarriedCents, lock);
+                personCarriedCents, lock, frozenPools);
     }
 }

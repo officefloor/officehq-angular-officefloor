@@ -30,14 +30,15 @@ public class PeriodRepository {
                     personCarried.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(4));
                 },
                 sheetId);
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period"
+        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked, frozen_pools FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
                         Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft"),
                         (Integer) rs.getObject("claim_cap", Integer.class),
-                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("locked")),
+                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("locked"),
+                        net.officefloor.hq.app.pool.FrozenPools.fromBytes(rs.getBytes("frozen_pools"))),
                 sheetId);
     }
 
@@ -52,24 +53,28 @@ public class PeriodRepository {
     }
 
     /**
-     * Closes the period, fixing each person's due-total and carried figure for it (in cents, by person id) and its
-     * own due-total as their sum.
+     * Closes the period, fixing each person's due-total and carried figure for it (in cents, by person id), its
+     * own due-total as their sum, and the pools as they stand now (each member's cut).
      */
-    public void close(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
-        fix(id, personTotals, personCarried, false);
+    public void close(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried,
+            net.officefloor.hq.app.pool.FrozenPools pools) {
+        fix(id, personTotals, personCarried, false, pools);
     }
 
     /**
      * Soft-closes the period, fixing each person's due-total and carried figure for it and its own due-total as
      * their sum; claims stay changeable.
      */
-    public void softClose(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
-        fix(id, personTotals, personCarried, true);
+    public void softClose(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried,
+            net.officefloor.hq.app.pool.FrozenPools pools) {
+        fix(id, personTotals, personCarried, true, pools);
     }
 
-    private void fix(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried, boolean soft) {
+    private void fix(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried, boolean soft,
+            net.officefloor.hq.app.pool.FrozenPools pools) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
-        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ?", soft, total, id);
+        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, frozen_pools = ? WHERE id = ?", soft,
+                total, pools == null ? null : pools.toBytes(), id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(personTotals.keySet());
         ids.addAll(personCarried.keySet());
@@ -80,9 +85,9 @@ public class PeriodRepository {
         }
     }
 
-    /** Reopens the period: no longer closed, its due-total and everyone's carried figure live again. */
+    /** Reopens the period: no longer closed, its due-total, everyone's carried figure and pool cuts live again. */
     public void reopen(long id) {
-        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ?", id);
+        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, frozen_pools = NULL WHERE id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
     }
 

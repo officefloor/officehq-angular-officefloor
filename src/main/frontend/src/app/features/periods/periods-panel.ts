@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
 import { Openings } from '../../core/openings';
+import { PoolHistory } from '../../core/pool-history';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
@@ -176,6 +177,7 @@ export class PeriodsPanel {
   protected readonly fyYear = signal('');
   protected readonly quarterYear = signal('');
   private readonly openings = inject(Openings);
+  private readonly poolHistory = inject(PoolHistory);
   protected readonly rollYear = signal('');
   protected readonly rollError = signal('');
   /** How many periods the last rollover made; null while one runs or before any. */
@@ -192,6 +194,7 @@ export class PeriodsPanel {
     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
     try {
       await this.periods.close(sheet.id, this.session.user() ?? '', p.id);
+      await this.refreshPoolCuts(sheet.id);
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be closed.' }));
@@ -205,6 +208,7 @@ export class PeriodsPanel {
     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
     try {
       await this.periods.softClose(sheet.id, this.session.user() ?? '', p.id);
+      await this.refreshPoolCuts(sheet.id);
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be soft-closed.' }));
@@ -218,9 +222,19 @@ export class PeriodsPanel {
     this.rowError.update((m) => ({ ...m, [p.id]: '' }));
     try {
       await this.periods.reopen(sheet.id, this.session.user() ?? '', p.id);
+      await this.refreshPoolCuts(sheet.id);
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be reopened.' }));
+    }
+  }
+
+  /** Re-reads the pools' per-period cuts, fixed or made live again by a close, soft-close or reopen (best effort). */
+  private async refreshPoolCuts(sheetId: string): Promise<void> {
+    try {
+      this.poolHistory.list.set(await this.poolHistory.fetch(sheetId, this.session.user() ?? ''));
+    } catch {
+      // the cuts are shown again on the next load of the sheet
     }
   }
 
