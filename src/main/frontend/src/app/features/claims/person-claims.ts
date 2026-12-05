@@ -91,6 +91,9 @@ import { Settings } from '../../core/settings';
             [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
           <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+          — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
+          <button type="button" data-testid="claim-remind" (click)="remind(c)"
+            [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
           <label [for]="'claim-defer-date-' + c.id">Defer until</label>
           <input
             [id]="'claim-defer-date-' + c.id"
@@ -248,6 +251,19 @@ export class PersonClaims {
   protected setDeferDate(id: string, until: string): void {
     this.deferDate.update((m) => ({ ...m, [id]: until }));
     this.setRowError(id, '');
+  }
+
+  /** Reminds a claim on the sheet's today; a refusal shows the error on its row. */
+  protected async remind(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.store.remind(sheet.id, this.session.user() ?? '', c.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be reminded.');
+    }
   }
 
   /** Defers a claim until the date typed for it; a refusal shows the error on its row. */

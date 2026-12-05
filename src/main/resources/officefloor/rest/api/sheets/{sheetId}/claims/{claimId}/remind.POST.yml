@@ -1,0 +1,20 @@
+# Remind an OPEN or PENDING claim: it shows the sheet's today as its reminded date and REMIND is written.
+# Refused (409, nothing written) for a viewer, a claim in any other status, or one already reminded on the sheet's today.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.RemindClaim
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimReminded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

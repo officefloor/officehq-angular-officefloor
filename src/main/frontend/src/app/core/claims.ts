@@ -37,6 +37,8 @@ export interface Claim {
   splitFrom: string;
   /** Added while its period was soft-closed. */
   lateEntry?: boolean;
+  /** yyyy-mm-dd: the last sheet-today a reminder was written for the claim; "" when never reminded. */
+  reminded?: string;
   /** The user whose open editor locks the claim for everyone else; "" when it is not locked. */
   lockedBy?: string;
 }
@@ -444,6 +446,21 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/defer`,
         { until },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Reminds an OPEN or PENDING claim on the sheet's today; rejects (and changes nothing) when refused — a claim in
+   * any other status, or one already reminded today.
+   */
+  async remind(sheetId: string, user: string, id: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/remind`,
+        {},
         { headers: headers(user) },
       ),
     );

@@ -51,6 +51,6 @@ public class SplitClaim {
         return new ClaimSplit(original, new Claim(opened.id(), opened.sheetId(), opened.personId(),
                 opened.amountCents(), opened.date(), opened.note(), opened.status(), opened.number(),
                 opened.settledDueCents(), opened.openedBy(), opened.stated(), opened.statedDueCents(),
-                opened.corrects(), opened.dueBy(), opened.deferredUntil(), opened.proofs(), claim.number(), opened.lateEntry()));
+                opened.corrects(), opened.dueBy(), opened.deferredUntil(), opened.proofs(), claim.number(), opened.lateEntry(), opened.remindedOn()));
     }
 }

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs, split_from, late_entry, reminded_on";
 
     private final JdbcTemplate jdbc;
 
@@ -31,7 +31,8 @@ public class ClaimRepository {
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
                 rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"),
-                rs.getString("split_from"), rs.getBoolean("late_entry"));
+                rs.getString("split_from"), rs.getBoolean("late_entry"),
+                rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate());
     }
 
     /** The sheet's claims, newest first. */
@@ -84,7 +85,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null, lateEntry);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0, null, lateEntry, null);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */
@@ -146,6 +147,11 @@ public class ClaimRepository {
     /** Defers a claim until a date. */
     public void setDeferredUntil(long id, LocalDate until) {
         jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ?", Date.valueOf(until), id);
+    }
+
+    /** Records the sheet-today a claim was reminded on. */
+    public void setRemindedOn(long id, LocalDate on) {
+        jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ?", Date.valueOf(on), id);
     }
 
     /** Raises a claim's proofs count by one; gives back the count it now has. */
