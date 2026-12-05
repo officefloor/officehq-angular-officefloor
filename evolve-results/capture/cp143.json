@@ -1,0 +1,64 @@
+{
+  "checkpoint": 143,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp143_fiscal-year",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d1482f40c714da4329f275eab9efb3b7508139b7",
+  "reset_sha": "",
+  "preagent_sha": "f051f43dd288ce781f3b4d5beb04e92c874cc537",
+  "prev_sha": "f051f43dd288ce781f3b4d5beb04e92c874cc537",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2030487999999997,
+    "input_tokens": 52,
+    "output_tokens": 13919,
+    "cache_read_tokens": 1493024,
+    "cache_creation_tokens": 78232,
+    "num_turns": 26,
+    "duration_ms": 484565,
+    "duration_api_ms": 128550,
+    "model": "claude-opus-5-5",
+    "session_id": "38ecfa6e-492e-4473-9591-8f7f4e42ae71",
+    "stop_reason": "success",
+    "result_text": "I've added the fiscal year start month, the fiscal year on each period, and the fiscal-year generate button. All 4 Playwright tests pass, but only when I ran the steps by hand: `bin/e2e` itself failed.\n\n**Why `bin/e2e` failed:** the build worked, but the app took 94 seconds to start and `bin/e2e` only waits 60. Every test hit a server that wasn't up yet and failed with \"connection refused\". So I ran the same steps it runs (`bin/start`, wait for the health check, `npx playwright test`, `bin/stop`) and waited up to 240 seconds. The app was up at 74 seconds and all 4 tests passed. I didn't change `bin/e2e`, since that's not allowed. The slowness looks like this machine, not the change, but on a slow machine `bin/e2e` will fail the same way.\n\n**What the change does:**\n- **Setting:** the fiscal year start month is stored on the sheet (new column, migration `V77__fiscal_start_month.sql`). It defaults to 1 and isn't dated. Saving it writes `SETTING_CHANGED key=fiscal-start-month value=<m>` to the audit file. Anything other than 1\u201312 is refused in both the browser and the server, shows `settings-error`, and writes nothing. Copying a sheet copies the setting too.\n- **Fiscal year on each period:** each period row shows `FY<yyyy>`, based on the month and year of its from-date. A date in or after the start month is in that calendar year's fiscal year; an earlier month belongs to the previous year's.\n- **Generate a fiscal year:** a year entry and a button call a new endpoint, `periods/generate-fy`. It works out the year's dates, from the first day of the start month to the day before the same date a year later, and then runs the existing period generator unchanged. It shows the count in the same `period-generated` cell, and a year that isn't four digits shows `period-generate-error`.\n\n**One limit:** when you view the sheet as of a past date, the saved history doesn't include this setting, so periods there are labelled as if the year starts in January.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2030487999999997,
+        "num_turns": 26,
+        "duration_ms": 484565,
+        "duration_api_ms": 128550,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp143.agent.jsonl",
+  "agent_diff_file": "cp143.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
