@@ -1,0 +1,31 @@
+# Set a grade's grace days (blank: none) from a date. Validate first so a bad value is a 400 before anything is
+# written. A claim's overdue and late charge count from its due-by plus them, so the figures they move are audited.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.setting.ValidateGradeGrace
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SaveGradeGrace
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordGradeGraceChanged
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordSheetRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings
+  govern: [ transaction ]

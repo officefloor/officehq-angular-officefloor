@@ -12,13 +12,16 @@ import java.util.List;
  * and the proof threshold in force on the sheet's today (two decimals; "" for none), and the permission matrix as
  * set: by action, its roles comma separated (an action left blank, keeping the standing rule, is left out),
  * and the grace days ("" when off), and the delegations of the steward role, oldest first, and the note threshold
- * in force on the sheet's today (two decimals; "" for none), and the entry date (yyyy-mm-dd; "" when off).
+ * in force on the sheet's today (two decimals; "" for none), and the entry date (yyyy-mm-dd; "" when off), and the
+ * grace days each grade has in force on the sheet's today, by grade (a grade with none is left out; grace-<grade> is
+ * dated too).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<DatedValue>> dated, String proofThreshold,
         java.util.Map<String, String> permissions, String graceDays,
-        List<DelegationResponse> delegations, String noteThreshold, String entryDate) {
+        List<DelegationResponse> delegations, String noteThreshold, String entryDate,
+        java.util.Map<String, String> gradeGrace) {
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
     public record DatedValue(String from, String value) {
@@ -34,7 +37,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 SettingsRepository.money(repository.proofThreshold(sheetId)), repository.permissions(sheetId),
                 repository.graceDays(sheetId) == null ? "" : String.valueOf(repository.graceDays(sheetId)),
                 repository.delegations(sheetId), SettingsRepository.money(repository.noteThreshold(sheetId)),
-                policyDateText(repository.entryDate(sheetId)));
+                policyDateText(repository.entryDate(sheetId)), gradeGrace(sheetId, repository));
     }
 
     /**
@@ -47,6 +50,11 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
             Long days = then.valueOn("terms-" + g, date);
             if (days != null) gradeTerms.put(g, String.valueOf(days));
         }
+        java.util.Map<String, String> gradeGrace = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Long days = then.valueOn("grace-" + g, date);
+            if (days != null) gradeGrace.put(g, String.valueOf(days));
+        }
         return new SettingsResponse(SettingsRepository.money(then.valueOn("clerk-limit", date)), then.roles(),
                 SettingsRepository.money(then.floor(date)),
                 String.valueOf(then.valueOrStart("terms", date, SettingsRepository.DEFAULT_TERMS)),
@@ -55,12 +63,18 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
-                policyDateText(then.entryDate()));
+                policyDateText(then.entryDate()), gradeGrace);
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
         java.util.Map<String, String> out = new java.util.TreeMap<>();
         repository.gradeTerms(sheetId).forEach((g, d) -> out.put(g, String.valueOf(d)));
+        return out;
+    }
+
+    private static java.util.Map<String, String> gradeGrace(String sheetId, SettingsRepository repository) {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        repository.gradeGrace(sheetId).forEach((g, d) -> out.put(g, String.valueOf(d)));
         return out;
     }
 
@@ -73,7 +87,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         java.util.Map<String, List<DatedValue>> out = new java.util.TreeMap<>();
         history.forEach((key, values) -> out.put(key, values.stream()
                 .map(d -> new DatedValue(d.from(), d.value() == null ? ""
-                        : key.startsWith("terms") ? String.valueOf(d.value()) : SettingsRepository.money(d.value())))
+                        : key.startsWith("terms") || key.startsWith("grace-") ? String.valueOf(d.value()) : SettingsRepository.money(d.value())))
                 .toList()));
         return out;
     }

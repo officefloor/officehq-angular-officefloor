@@ -27,7 +27,7 @@ export interface SheetSettings {
   /** The cap with two decimals: a person's due-total is at most it; "" for none. */
   cap: string;
   /**
-   * Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold, note-threshold), oldest
+   * Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold, note-threshold), oldest
    * from-date first. The figures above are the ones in force on the sheet's today.
    */
   dated?: Record<string, DatedValue[]>;
@@ -46,6 +46,8 @@ export interface SheetSettings {
   graceDays?: string;
   /** The delegations of the steward role, oldest first. */
   delegations?: Delegation[];
+  /** The grace days each grade has in force on the sheet's today, by grade; a grade left out has none (grace-<grade> is dated). */
+  gradeGrace?: Record<string, string>;
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -121,6 +123,7 @@ const EMPTY: SheetSettings = {
   noteThreshold: '',
   permissions: {},
   graceDays: '',
+  gradeGrace: {},
   delegations: [],
   entryDate: '',
 };
@@ -214,6 +217,30 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/terms/${encodeURIComponent(grade)}`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** A grade's grace days in force on the sheet's today; "" for none. */
+  graceFor(grade: string): string {
+    return this.current().gradeGrace?.[grade] ?? '';
+  }
+
+  /** The grace days a grade has in force on a date (a claim's overdue counts from its due-by plus them); 0 for none. */
+  graceOn(grade: string, date: string): number {
+    const v = this.valueOn('grace-' + grade, date);
+    return v ? Number.parseInt(v, 10) : 0;
+  }
+
+  /** Sets a grade's grace days ("" none) from a date; rejects (and changes nothing) when refused. */
+  async setGradeGrace(sheetId: string, user: string, grade: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/grace/${encodeURIComponent(grade)}`,
           { value, from },
           { headers: headers(user) },
         ),

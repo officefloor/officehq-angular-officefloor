@@ -1,5 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue } from './claims';
+import { Claim, Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue } from './claims';
 import { People, Person, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates } from './rates';
@@ -25,6 +25,11 @@ export class Figures {
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
 
+  /** A claim's grace days: those of its person's grade in force on its date, in force on it (0 for none). */
+  private grace(p: Person, c: Claim): number {
+    return this.settings.graceOn(gradeOn(p, c.date), c.date);
+  }
+
   /**
    * The sheet's due-total in cents: everyone's due-total (retired people included) added up, skipping the ones
    * that are n/a, and leaving out the single highest and lowest when three or more people have one (see trimmedSum).
@@ -46,11 +51,11 @@ export class Figures {
       let count = 0;
       let total = 0;
       for (const c of counted.get(p.id) ?? []) {
-        if (!overdue(c, today)) continue;
+        if (!overdue(c, today, this.grace(p, c))) continue;
         count++;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
-        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
       }
       out.set(p.id, { count, total });
     }
@@ -75,7 +80,7 @@ export class Figures {
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
         const due =
-          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         const age = today ? Math.round((todayMs - Date.parse(c.date + 'T00:00:00Z')) / 86_400_000) : 0;
         if (age <= 30) aged.upTo30 += due;
         else if (age <= 60) aged.upTo60 += due;
@@ -158,7 +163,7 @@ export class Figures {
       // ended), keeps the person's due-total from being n/a
       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
       const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
@@ -180,7 +185,7 @@ export class Figures {
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
         const due =
-          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp) ?? 0;
+          dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c)) ?? 0;
         if (c.status === 'SETTLED') split.settled += due;
         else split.open += due;
       }
@@ -227,6 +232,7 @@ export class Figures {
             (d: string) => this.settings.latePctBp(d),
             this.settings.floorCents(c.date),
             halfUp,
+            this.grace(person, c),
           ) ?? 0);
       const dues = out.get(person.id)!;
       dues.set(period.id, (dues.get(period.id) ?? 0) + due);

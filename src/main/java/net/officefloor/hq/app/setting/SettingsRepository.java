@@ -285,6 +285,28 @@ public class SettingsRepository {
         record(sheetId, "terms-" + grade, from, days == null ? null : days.longValue());
     }
 
+    /** The grace days a grade has in force on a date (0 when none). */
+    public int graceFor(String sheetId, String grade, java.time.LocalDate date) {
+        Long own = valueOrNone(sheetId, "grace-" + grade, date);
+        return own == null ? 0 : own.intValue();
+    }
+
+    /** The grace days each grade has in force on the sheet's today, by grade (a grade with none is left out). */
+    public java.util.Map<String, Integer> gradeGrace(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
+        java.util.Map<String, Integer> found = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Long days = valueOrNone(sheetId, "grace-" + g, today);
+            if (days != null) found.put(g, days.intValue());
+        }
+        return found;
+    }
+
+    /** Records a grade's grace days (null: none) from a date. */
+    public void setGradeGrace(String sheetId, String grade, java.time.LocalDate from, Integer days) {
+        record(sheetId, "grace-" + grade, from, days == null ? null : days.longValue());
+    }
+
     /** The sheet's late percent in hundredths of a percent in force on its today. */
     public long latePct(String sheetId) {
         return latePct(sheetId, today(sheetId));

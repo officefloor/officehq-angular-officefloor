@@ -98,15 +98,23 @@ export function deferred(c: Claim, today: string): boolean {
   return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
 }
 
-/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before the sheet's today. */
-export function overdue(c: Claim, today: string): boolean {
-  return isOpen(c) && !!today && !deferred(c, today) && c.dueBy < today;
+/** A date (yyyy-mm-dd) plus a number of days. */
+function plusDays(date: string, days: number): string {
+  return new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) plus
+ * its grace days (those of its person's grade in force on its date; 0 for none) is before the sheet's today.
+ */
+export function overdue(c: Claim, today: string, grace: number): boolean {
+  return isOpen(c) && !!today && !deferred(c, today) && plusDays(c.dueBy, grace) < today;
 }
 
 /**
  * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
- * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus 30, 60,
- * 90 ... days) of the figure, rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
+ * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus its grace
+ * days, then plus 30, 60, 90 ... days) of the figure, rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
 export function lateCharge(
@@ -115,9 +123,10 @@ export function lateCharge(
   today: string,
   latePctOn: (date: string) => number,
   halfUp: boolean,
+  grace: number,
 ): number {
-  if (fig === null || isCorrection(c) || !overdue(c, today)) return 0;
-  const dueBy = Date.parse(c.dueBy + 'T00:00:00Z');
+  if (fig === null || isCorrection(c) || !overdue(c, today, grace)) return 0;
+  const dueBy = Date.parse(plusDays(c.dueBy, grace) + 'T00:00:00Z');
   const days = (Date.parse(today + 'T00:00:00Z') - dueBy) / 86_400_000;
   const periods = Math.floor(days / 30);
   let total = 0;
@@ -140,9 +149,10 @@ export function dueWithCharge(
   latePctOn: (date: string) => number,
   floorCents: number,
   halfUp: boolean,
+  grace: number,
 ): number | null {
   if (fig === null) return null;
-  const due = fig + lateCharge(c, fig, today, latePctOn, halfUp);
+  const due = fig + lateCharge(c, fig, today, latePctOn, halfUp, grace);
   if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) return due;
   return Math.max(due, floorCents);
 }

@@ -67,10 +67,11 @@ public class Rollup {
                 boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
-                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
+                int grace = p.graceOn(settings, c.date());
+                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp, grace);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
-                if (c.overdue(today)) overdue += figure == null ? 0 : figure;
+                if (c.overdue(today, grace)) overdue += figure == null ? 0 : figure;
             }
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
@@ -135,7 +136,8 @@ public class Rollup {
             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
-                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp);
+                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp,
+                            p.graceOn(settings, c.date()));
             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
         }
         return out;

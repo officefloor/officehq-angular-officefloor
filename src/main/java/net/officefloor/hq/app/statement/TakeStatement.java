@@ -54,7 +54,8 @@ public class TakeStatement {
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), settings.floor(person.sheetId(), c.date()), halfUp);
+            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), settings.floor(person.sheetId(), c.date()), halfUp,
+                    person.graceOn(settings, c.date()));
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);
@@ -91,7 +92,8 @@ public class TakeStatement {
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || was.figuredAtEarlierGrade(c, live, date)) kept = true;
-            Long due = c.dueWithCharge(figure, date, then::latePct, then.floor(c.date()), halfUp);
+            Long due = c.dueWithCharge(figure, date, then::latePct, then.floor(c.date()), halfUp,
+                    then.graceOn(was, c.date()));
             total += due == null ? 0 : due;
             bound.put(c.id(), figure);
         }

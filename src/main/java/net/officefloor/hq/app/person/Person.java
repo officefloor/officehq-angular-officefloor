@@ -44,6 +44,11 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return terms != null ? terms : settings.termsFor(sheetId, gradeOn(date), date);
     }
 
+    /** The grace days for a claim of theirs dated {@code date}: those of their grade in force then, in force then (0 for none). */
+    public int graceOn(net.officefloor.hq.app.setting.SettingsRepository settings, LocalDate date) {
+        return settings.graceFor(sheetId, gradeOn(date), date);
+    }
+
     /** Whether the person is retired: a retirement date is set, whatever it is. */
     public boolean retired() {
         return retiredFrom != null;

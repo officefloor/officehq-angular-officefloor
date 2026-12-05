@@ -234,13 +234,19 @@ export class PersonClaims {
     const today = this.session.sheet()?.today ?? '';
     const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
     const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
-    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp);
+    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(c));
     return d === null ? 'n/a' : money(d);
   }
 
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   protected isOverdue(c: Claim): boolean {
-    return overdue(c, this.session.sheet()?.today ?? '');
+    return overdue(c, this.session.sheet()?.today ?? '', this.grace(c));
+  }
+
+  /** The claim's grace days: those of its person's grade in force on its date, in force on it (0 for none). */
+  private grace(c: Claim): number {
+    const grade = gradeIn(this.grades(), c.date);
+    return grade ? this.settings.graceOn(grade, c.date) : 0;
   }
 
   /** Whether the claim is OPEN and deferred past the sheet's today. */

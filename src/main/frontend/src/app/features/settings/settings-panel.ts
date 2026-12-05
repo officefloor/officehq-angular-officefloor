@@ -50,6 +50,15 @@ import {
           }
         </p>
       }
+      @for (g of grades; track g) {
+        <p>
+          Grace for grade {{ g }} (days):
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ settings.graceFor(g) }}</span>
+          @if (!settings.graceFor(g)) {
+            <span>(none)</span>
+          }
+        </p>
+      }
       <p>
         Late percent:
         <span data-testid="setting-late-pct-current">{{ settings.current().latePct }}</span>
@@ -183,6 +192,28 @@ import {
             [attr.data-testid]="'setting-terms-' + g + '-from'"
             [value]="gradeTermsFrom()[g] ?? ''"
             (input)="setGradeTermsFrom(g, value($event))"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g"
+            >Grace days for grade {{ g }} (a claim of the grade is overdue, and its late charge counts, from its
+            due-by plus them; blank: none)</label
+          >
+          <input
+            [id]="'setting-grace-' + g"
+            inputmode="numeric"
+            [attr.data-testid]="'setting-grace-' + g"
+            [value]="gradeGrace()[g] ?? ''"
+            (input)="setGradeGrace(g, value($event))"
+            (focus)="touchGradeGrace(g)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            type="date"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="gradeGraceFrom()[g] ?? ''"
+            (input)="setGradeGraceFrom(g, value($event))"
           />
         }
         <label for="setting-late-pct">Late percent (an overdue claim gains the one in force on each 30-day boundary of its figure; blank: 0.00)</label>
@@ -404,6 +435,10 @@ export class SettingsPanel {
   protected readonly grades = GRADES;
   /** The grade terms typed since the last save, by grade: only those are saved. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
+  /** The grace days typed (or focused) for each grade since the last save, by grade: only those are saved. */
+  protected readonly gradeGrace = signal<Record<string, string>>({});
+  /** The from-date typed for each grade's grace days, by grade. */
+  protected readonly gradeGraceFrom = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly latePctTouched = signal(false);
   protected readonly policyDate = signal('');
@@ -454,6 +489,21 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected setGradeGrace(grade: string, v: string): void {
+    this.gradeGrace.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
+  /** Focusing a grade's grace marks it to be saved (clearing already blank ones still saves them). */
+  protected touchGradeGrace(grade: string): void {
+    this.gradeGrace.update((t) => (grade in t ? t : { ...t, [grade]: '' }));
+  }
+
+  protected setGradeGraceFrom(grade: string, v: string): void {
+    this.gradeGraceFrom.update((t) => ({ ...t, [grade]: v }));
+    this.settingsError.set('');
+  }
+
   protected setGradeTermsFrom(grade: string, v: string): void {
     this.gradeTermsFrom.update((t) => ({ ...t, [grade]: v }));
     this.settingsError.set('');
@@ -493,6 +543,7 @@ export class SettingsPanel {
     const saveFloor = this.floorTouched();
     const saveTerms = this.termsTouched();
     const gradeTerms = Object.entries(this.gradeTerms()).map(([g, v]) => [g, v.trim()] as const);
+    const gradeGrace = Object.entries(this.gradeGrace()).map(([g, v]) => [g, v.trim()] as const);
     const saveLatePct = this.latePctTouched();
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
@@ -514,6 +565,7 @@ export class SettingsPanel {
       (!saveFloor &&
         !saveTerms &&
         gradeTerms.length === 0 &&
+        gradeGrace.length === 0 &&
         !saveLatePct &&
         !savePolicyDate &&
         !savePeriodNumberingFrom &&
@@ -532,6 +584,7 @@ export class SettingsPanel {
       noteThreshold: this.noteThresholdFrom().trim(),
     };
     const gradeFroms = this.gradeTermsFrom();
+    const graceFroms = this.gradeGraceFrom();
     const fromsSaved = [
       saveLimit ? froms.limit : '',
       saveFloor ? froms.floor : '',
@@ -541,6 +594,7 @@ export class SettingsPanel {
       saveProofThreshold ? froms.proofThreshold : '',
       saveNoteThreshold ? froms.noteThreshold : '',
       ...gradeTerms.map(([g]) => (gradeFroms[g] ?? '').trim()),
+      ...gradeGrace.map(([g]) => (graceFroms[g] ?? '').trim()),
     ];
     if (fromsSaved.some((f) => !POLICY_DATE_PATTERN.test(f) || (f !== '' && Number.isNaN(Date.parse(f))))) {
       this.settingsError.set('The from-date must be a date (yyyy-mm-dd), or blank.');
@@ -560,6 +614,10 @@ export class SettingsPanel {
     }
     if (gradeTerms.some(([, v]) => !TERMS_PATTERN.test(v))) {
       this.settingsError.set('The terms must be a whole number of days, 0 or more.');
+      return;
+    }
+    if (gradeGrace.some(([, v]) => !GRACE_DAYS_PATTERN.test(v))) {
+      this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank.');
       return;
     }
     if (saveLatePct && !LATE_PCT_PATTERN.test(latePct)) {
@@ -623,6 +681,17 @@ export class SettingsPanel {
           return rest;
         });
         this.gradeTerms.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
+      }
+      for (const [g, v] of gradeGrace) {
+        await this.settings.setGradeGrace(sheet.id, user, g, v, (graceFroms[g] ?? '').trim());
+        this.gradeGraceFrom.update((t) => {
+          const { [g]: _, ...rest } = t;
+          return rest;
+        });
+        this.gradeGrace.update((t) => {
           const { [g]: _, ...rest } = t;
           return rest;
         });

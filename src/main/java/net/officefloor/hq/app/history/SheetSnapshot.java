@@ -77,6 +77,12 @@ public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> cl
         return v == null ? SettingsRepository.DEFAULT_LATE_PCT : v;
     }
 
+    /** The grace days then for a claim of {@code person}'s dated {@code date}: those of their grade in force on it (0 for none). */
+    public int graceOn(Person person, LocalDate date) {
+        Long v = valueOn("grace-" + person.gradeOn(date), date);
+        return v == null ? 0 : v.intValue();
+    }
+
     /** The cap in cents in force on a date then; null when none. */
     public Long cap(LocalDate date) {
         return valueOn("cap", date);

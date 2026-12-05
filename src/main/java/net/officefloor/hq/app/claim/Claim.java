@@ -108,25 +108,29 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom, lateEntry, remindedOn);
     }
 
-    /** Whether the claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before today. */
-    public boolean overdue(LocalDate today) {
-        return status.isOpen() && !deferredOn(today) && dueBy.isBefore(today);
+    /**
+     * Whether the claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created)
+     * plus {@code grace} days (those of its person's grade in force on its date, 0 for none) is before today.
+     */
+    public boolean overdue(LocalDate today, int grace) {
+        return status.isOpen() && !deferredOn(today) && dueBy.plusDays(grace).isBefore(today);
     }
 
     /**
      * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, for
      * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
-     * (its due-by plus 30, 60, 90 ... days, from {@code latePctOn}) of the figure, rounded like due, added up; a
+     * (its due-by plus the grace days {@code grace}, then plus 30, 60, 90 ... days, from {@code latePctOn}) of the figure, rounded like due, added up; a
      * boundary whose percent is 0.00 adds nothing; else 0. It is never bound by a statement: it follows the
      * sheet's today.
      */
     public long lateChargeCents(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
-            boolean halfUp) {
-        if (figure == null || isCorrection() || !overdue(today)) return 0;
-        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
+            boolean halfUp, int grace) {
+        if (figure == null || isCorrection() || !overdue(today, grace)) return 0;
+        LocalDate start = dueBy.plusDays(grace);
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(start, today) / 30;
         long total = 0;
         for (long k = 1; k <= periods; k++) {
-            long bp = latePctOn.applyAsLong(dueBy.plusDays(30 * k));
+            long bp = latePctOn.applyAsLong(start.plusDays(30 * k));
             if (bp != 0) total += dueCents(figure, bp, halfUp);
         }
         return total;
@@ -138,9 +142,9 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * date ({@code floorCents}). A settled claim's fixed due and a correction take no floor.
      */
     public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
-            long floorCents, boolean halfUp) {
+            long floorCents, boolean halfUp, int grace) {
         if (figure == null) return null;
-        long due = figure + lateChargeCents(figure, today, latePctOn, halfUp);
+        long due = figure + lateChargeCents(figure, today, latePctOn, halfUp, grace);
         if (isCorrection() || frozen()) return due;
         return Math.max(due, floorCents);
     }
