@@ -24,6 +24,10 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
         Overdue <strong data-testid="rollup-overdue-count">{{ sheetOverdue().count }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ money(sheetOverdue().total) }}</strong>
       </p>
+      <p>
+        Settled total <strong data-testid="rollup-settled-total">{{ money(figures.sheetSplit().settled) }}</strong>
+        — open total <strong data-testid="rollup-open-total">{{ money(figures.sheetSplit().open) }}</strong>
+      </p>
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input
@@ -180,6 +184,9 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
             — due
             <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            @let split = figures.splitByPerson().get(p.id);
+            — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
+            — open <span data-testid="person-open-total">{{ money(split?.open ?? 0) }}</span>
             @let aged = figures.agedByPerson().get(p.id);
             — aged 0–30 <span data-testid="person-aged-0-30">{{ money(aged?.upTo30 ?? 0) }}</span>
             — 31–60 <span data-testid="person-aged-31-60">{{ money(aged?.upTo60 ?? 0) }}</span>
