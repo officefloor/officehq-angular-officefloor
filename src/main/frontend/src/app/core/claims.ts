@@ -47,6 +47,8 @@ export interface Claim {
   tags?: string;
   /** The reason it was voided with, from the sheet's list of void reasons; "" when none. */
   voidReason?: string;
+  /** Its comments, in the order written: `<user> on <date>: <text>`. */
+  comments?: string[];
 }
 
 /** A claim's tags as a list, sorted. */
@@ -511,6 +513,18 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/remind`,
         {},
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /** Comments a claim; rejects (and changes nothing) when refused — an empty comment, a viewer, an archived sheet. */
+  async comment(sheetId: string, user: string, id: string, text: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/comment`,
+        { text },
         { headers: headers(user) },
       ),
     );

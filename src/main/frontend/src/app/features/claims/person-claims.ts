@@ -202,6 +202,20 @@ import { VoidReasons } from '../../core/void-reasons';
               <li data-testid="claim-log-line">{{ line }}</li>
             }
           </ol>
+          <ol data-testid="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.comments ?? []; track $index) {
+              <li data-testid="claim-comments-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-comment-text-' + c.id">Comment</label>
+          <input
+            [id]="'claim-comment-text-' + c.id"
+            data-testid="claim-comment-text"
+            [value]="commentText()[c.id] ?? ''"
+            (input)="setCommentText(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-comment-add" (click)="comment(c)"
+            [attr.aria-label]="'Comment claim of ' + c.amount + ' on ' + c.date">Add comment</button>
           @if (rowError()[c.id]; as message) {
             <p role="alert" data-testid="claim-error">{{ message }}</p>
           }
@@ -248,6 +262,8 @@ export class PersonClaims {
   protected readonly splitAmount = signal<Record<string, string>>({});
   /** The amount typed to change a DRAFT claim's amount in its row, by claim id. */
   protected readonly inlineAmount = signal<Record<string, string>>({});
+  /** The comment typed for a claim, by claim id. */
+  protected readonly commentText = signal<Record<string, string>>({});
   /** The reason typed for rejecting a claim, by claim id. */
   protected readonly rejectReason = signal<Record<string, string>>({});
   /** The void reason chosen for voiding a claim, by claim id. */
@@ -304,6 +320,30 @@ export class PersonClaims {
   protected setDeferDate(id: string, until: string): void {
     this.deferDate.update((m) => ({ ...m, [id]: until }));
     this.setRowError(id, '');
+  }
+
+  protected setCommentText(id: string, text: string): void {
+    this.commentText.update((m) => ({ ...m, [id]: text }));
+    this.setRowError(id, '');
+  }
+
+  /** Comments a claim with the text typed for it; a refusal (an empty comment) shows the error on its row. */
+  protected async comment(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const text = (this.commentText()[c.id] ?? '').trim();
+    if (!text) {
+      this.setRowError(c.id, 'A comment cannot be empty.');
+      return;
+    }
+    try {
+      await this.store.comment(sheet.id, this.session.user() ?? '', c.id, text);
+      this.commentText.update((m) => ({ ...m, [c.id]: '' }));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The comment could not be added.');
+    }
   }
 
   /** Reminds a claim on the sheet's today; a refusal shows the error on its row. */
