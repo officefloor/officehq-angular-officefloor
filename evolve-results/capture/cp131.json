@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fcaa02e139ae20c4c68a373f4ccb0132618b33f5",
+  "reset_sha": "",
+  "preagent_sha": "d56dd9f2e3522af741611f1e9e9b118cbd2fd27f",
+  "prev_sha": "d56dd9f2e3522af741611f1e9e9b118cbd2fd27f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.1292818000000002,
+    "input_tokens": 78,
+    "output_tokens": 28607,
+    "cache_read_tokens": 3021309,
+    "cache_creation_tokens": 119071,
+    "num_turns": 42,
+    "duration_ms": 766285,
+    "duration_api_ms": 253874,
+    "model": "claude-opus-5-5",
+    "session_id": "888e6b19-38e2-4914-9565-fe3bbeba9bf0",
+    "stop_reason": "success",
+    "result_text": "People can now have plans, and a generate button turns them into draft claims. `bin/e2e` passes all 4 tests: \"plans\" and \"plans scenario 1\u20133\".\n\n**What it does**\n- **Adding a plan:** each person's row has a plan form with amount, start, every N days and end. A good plan writes `PLAN_ADDED name= amount= start= every= end=` to the audit file. These are refused with an error on the row (`plan-error`): an amount with more than two decimals, an interval that isn't a whole number of at least 1, and an end before the start. A blank start means the sheet's today.\n- **Generating:** the button (`plan-generate`) goes through the plans in the order they were added. For each one it tries every plan date, starting at the start and stepping every N days, up to whichever comes first of the end and the sheet's today. Each date that has no claim yet gets a draft claim with an empty note.\n- **Claim form rules:** a date is skipped and tried again next time if the claim's due date would fall in a closed period, or if the date is after the person retired. Each claim made is audited exactly as the claim form audits one, and so are any changes to the totals.\n- **Counts:** the screen shows how many were made (`plan-generated-count`), and each plan shows how many claims it has made so far (`plan-generated`).\n\n**How it's built**\n- A migration (`V73__plan.sql`) adds a `plan` table and a `plan_claim` table that records which dates each plan has already made a claim for. That is how a date is made only once, and the per-plan count is simply the number of those records.\n- The server code is in a new `plan` package with three routes: add a plan, list the sheet's plans, and generate. The claim rules are applied through a new `claim/PlannedClaim.java`, which reuses the existing closed-period and retirement checks.\n- On screen, the generate button sits next to the paste box, and the plan form and plan list sit on each person's row.\n\n**Beyond what the request asked for**\n- **Merge, transfer and clone:** the request didn't cover what happens to plans when people are merged or moved, or when a sheet is cloned. Plans are linked to their person in the database, so I had to handle these cases:\n  - a merged person's plans move to the person they're merged into;\n  - a transferred person's plans go with them to the new sheet;\n  - when someone arriving on another sheet is merged into a person already there, their plans are dropped;\n  - cloning a sheet copies its plans and which dates they've already made.\n\n  None of this is covered by the tests.\n- **Refusals:** adding a plan or generating is refused on an archived sheet or for a viewer, the same as every other change.\n- **Zero amounts:** a plan amount of 0.00 is accepted, because the claim form accepts it. Negative amounts are refused.\n\n**Known gaps**\n- **Deleted claims:** if a claim a plan made is later deleted, generating won't make it again, because that date is already recorded as done.\n- **As-of view:** the plan list always shows the plans as they are now, even when the sheet is shown as of an earlier date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.1292818000000002,
+        "num_turns": 42,
+        "duration_ms": 766285,
+        "duration_api_ms": 253874,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
