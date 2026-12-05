@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "85f37178b10f6bdd5e4580564b0e83ce09d2abd8",
+  "reset_sha": "",
+  "preagent_sha": "e7da61db0213650cdecc0690b655af182e889565",
+  "prev_sha": "e7da61db0213650cdecc0690b655af182e889565",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5795116,
+    "input_tokens": 30,
+    "output_tokens": 4065,
+    "cache_read_tokens": 546018,
+    "cache_creation_tokens": 48611,
+    "num_turns": 15,
+    "duration_ms": 765223,
+    "duration_api_ms": 42073,
+    "model": "claude-opus-5-5",
+    "session_id": "eae7f6b8-d4e6-49c0-a5b5-fa29c72f7d67",
+    "stop_reason": "success",
+    "result_text": "Each person now shows whether they're active, and the summary shows how many active people each grade has. `bin/e2e` passes all 4 tests.\n\n**What counts as active:** a person is \"yes\" when they have an OPEN or PENDING claim dated in the 30 days up to and including the sheet's today. On today 2026-03-10, that's claims dated 2026-02-09 through 2026-03-10.\n\n\"A claim that counts\" uses the rule the app already applies to its totals. So a claim dated during one of the person's holds doesn't make them active, and neither does one deferred past today. The test relies on this: Cam has an open claim dated today but has a hold from 2026-03-01, and shows \"no\".\n\n**Where it is:**\n- `core/figures.ts` works out the set of active people.\n- `features/people/people-panel.ts` adds `person-active` (yes/no) to each person's row.\n- `features/summary/summary-panel.ts` adds an \"Active\" column (`summary-grade-<G>-active`) to the by-grade table, counting only the non-retired people it already lists.\n\nOnly the front end changed. The app already does all these figures in the browser, and activity isn't stored or written to the audit file, so the data and server are untouched.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5795116,
+        "num_turns": 15,
+        "duration_ms": 765223,
+        "duration_api_ms": 42073,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

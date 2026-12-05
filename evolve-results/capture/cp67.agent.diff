@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index 64eca750d..bd9f51836 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -1,5 +1,5 @@
+ import { Injectable, computed, inject } from '@angular/core';
+-import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from './claims';
++import { Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue } from './claims';
+ import { People, Person, gradeOn } from './people';
+ import { Period, Periods } from './periods';
+ import { Rates } from './rates';
+@@ -71,6 +71,21 @@ export class Figures {
+     return { count, total: trimmedSum(totals) };
+   });
+ 
++  /**
++   * The ids of the people who are active: they have a counted claim (see Claims.countedByPerson) that is OPEN or
++   * PENDING and dated within the 30 days up to and including the sheet's today.
++   */
++  readonly activePeople = computed(() => {
++    const today = this.session.sheet()?.today ?? '';
++    const out = new Set<string>();
++    if (!today) return out;
++    const since = new Date(Date.parse(today + 'T00:00:00Z') - 29 * 86_400_000).toISOString().slice(0, 10);
++    for (const [personId, list] of this.claims.countedByPerson()) {
++      if (list.some((c) => isOpen(c) && since <= c.date && c.date <= today)) out.add(personId);
++    }
++    return out;
++  });
++
+   /** Per status, in the summary's order: how many claims on the sheet have it. */
+   readonly statusCounts = computed(() => {
+     const list = this.claims.list();
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 6eedb4e9e..c7de97c75 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -187,6 +187,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+             >
+               Retire
+             </button>
++            — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
+             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+             @for (h of p.holds; track $index) {
+               <span data-testid="person-hold-line">{{ h.from }} to {{ h.to || 'open' }}</span>
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+index 211724a96..20d44c596 100644
+--- a/src/main/frontend/src/app/features/summary/summary-panel.ts
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -6,7 +6,7 @@ import { Periods } from '../../core/periods';
+ import { Session } from '../../core/session';
+ 
+ // The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
+-// added up, per period its due-total, and per status how many claims have it — all as the list shows them.
++// added up and how many of them are active, per period its due-total, and per status how many claims have it — all as the list shows them.
+ @Component({
+   selector: 'app-summary-panel',
+   template: `
+@@ -15,7 +15,7 @@ import { Session } from '../../core/session';
+       <table>
+         <caption>By grade</caption>
+         <thead>
+-          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr>
++          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th><th scope="col">Active</th></tr>
+         </thead>
+         <tbody>
+           @for (g of byGrade(); track g.grade) {
+@@ -23,6 +23,7 @@ import { Session } from '../../core/session';
+               <th scope="row">{{ g.grade }}</th>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.due) }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -66,13 +67,17 @@ export class SummaryPanel {
+   private readonly session = inject(Session);
+   protected readonly money = money;
+ 
+-  /** Per grade: the people not retired whose grade in force today is it, and their due-totals (n/a skipped). */
++  /**
++   * Per grade: the people not retired whose grade in force today is it, their due-totals (n/a skipped), and how
++   * many of them are active.
++   */
+   protected readonly byGrade = computed(() => {
+     const today = this.session.sheet()?.today ?? '';
+     return GRADES.map((grade) => {
+       const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
+       const due = on.reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0);
+-      return { grade, count: on.length, due };
++      const active = on.filter((p) => this.figures.activePeople().has(p.id)).length;
++      return { grade, count: on.length, due, active };
+     });
+   });
+ 
