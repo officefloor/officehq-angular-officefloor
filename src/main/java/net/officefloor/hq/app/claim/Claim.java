@@ -33,6 +33,11 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects);
     }
 
+    /** The same claim moved to another person, no longer bound to any statement figure. */
+    public Claim withPerson(long next) {
+        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects);
+    }
+
     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
     public boolean isCorrection() {
         return amountCents < 0;

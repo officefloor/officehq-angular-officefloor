@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, dueBy, dueWithCharge, figure, money, overdue } from '../../core/claims';
-import { GradeFrom, gradeIn } from '../../core/people';
+import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -99,6 +99,19 @@ import { Settings } from '../../core/settings';
           >
             Edit
           </button>
+          <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+          <select
+            [id]="'claim-reassign-to-' + c.id"
+            data-testid="claim-reassign-to"
+            (change)="setReassignTo(c.id, value($event))"
+          >
+            <option value="" [selected]="!reassignTo()[c.id]">Choose a person</option>
+            @for (o of others(); track o.id) {
+              <option [value]="o.id" [selected]="reassignTo()[c.id] === o.id">{{ o.name }}</option>
+            }
+          </select>
+          <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
+            [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
           @if (editing() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
           }
@@ -122,6 +135,11 @@ export class PersonClaims {
   protected readonly periods = inject(Periods);
   protected readonly settings = inject(Settings);
   protected readonly dueBy = dueBy;
+  private readonly people = inject(People);
+  /** The other people on the sheet a claim can be moved to. */
+  protected readonly others = computed(() => this.people.list().filter((p) => p.id !== this.personId()));
+  /** The person chosen to move a claim to, by claim id. */
+  protected readonly reassignTo = signal<Record<string, string>>({});
 
   protected readonly claims = computed(() => this.store.list().filter((c) => c.personId === this.personId()));
   protected readonly amount = signal('');
@@ -171,6 +189,34 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
+    }
+  }
+
+  protected setReassignTo(id: string, personId: string): void {
+    this.reassignTo.update((m) => ({ ...m, [id]: personId }));
+    this.setRowError(id, '');
+  }
+
+  /** Moves a claim to the person chosen for it; a refusal shows the error on its row. */
+  protected async reassign(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const to = this.reassignTo()[c.id] ?? '';
+    if (!to) {
+      this.setRowError(c.id, 'Choose the person to move the claim to.');
+      return;
+    }
+    try {
+      await this.store.reassign(sheet.id, this.session.user() ?? '', c.id, to);
+      this.reassignTo.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be moved.');
     }
   }
 

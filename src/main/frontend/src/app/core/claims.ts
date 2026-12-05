@@ -263,6 +263,21 @@ export class Claims {
   }
 
   /**
+   * Moves a claim to another person on the sheet; rejects (and changes nothing) when refused. Re-reads the
+   * claims so the moved claim lists as its new person's newest.
+   */
+  async reassign(sheetId: string, user: string, id: string, personId: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/reassign`,
+        { personId },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
    * Changes a claim's status (a rejection with its reason); rejects (and changes nothing) when its status
    * does not allow it.
    */

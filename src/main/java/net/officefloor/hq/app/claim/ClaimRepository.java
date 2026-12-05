@@ -34,7 +34,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<Claim> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ClaimRepository::map, sheetId);
     }
 
@@ -60,6 +60,7 @@ public class ClaimRepository {
             ps.setString(6, corrects);
             return ps;
         }, keys);
+        bumpListOrder(sheetId, keys.getKey().longValue());
         return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
     }
 
@@ -124,12 +125,32 @@ public class ClaimRepository {
 
     /** The person's claims on the sheet, newest first. */
     public List<Claim> listForPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC",
                 ClaimRepository::map, sheetId, personId);
     }
 
     /** Binds a claim to the figure it has at a statement (null: none), or unbinds it (stated false). */
     public void setStated(long id, boolean stated, Long dueCents) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due_cents = ? WHERE id = ?", stated, stated ? dueCents : null, id);
+    }
+
+    /** Gives the claim the sheet's next list order, so it is listed first (newest). */
+    private void bumpListOrder(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET list_order = (SELECT COALESCE(MAX(c.list_order), 0) + 1 FROM claim c"
+                + " WHERE c.sheet_id = ?) WHERE id = ?", sheetId, id);
+    }
+
+    /**
+     * Moves a claim to another person, unbinding it from any statement figure and listing it as that
+     * person's newest claim; false (and nothing changed) when it is no longer in the status it was.
+     */
+    public boolean reassign(Claim claim, long personId) {
+        if (jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due_cents = NULL"
+                + " WHERE id = ? AND status = ? AND person_id = ?",
+                personId, claim.id(), claim.status().name(), claim.personId()) != 1) {
+            return false;
+        }
+        bumpListOrder(claim.sheetId(), claim.id());
+        return true;
     }
 }
