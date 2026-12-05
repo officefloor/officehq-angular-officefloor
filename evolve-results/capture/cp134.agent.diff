@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 56b2ff29f..0302ed3e5 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -16,6 +16,15 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
+ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
+ import { ImportPeopleBox } from '../import-people/import-people-box';
+ 
++const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
++type SortKey = (typeof SORT_KEYS)[number];
++
++/** Compares two sort keys ascending; null (n/a) sorts last. */
++function compareKeys(a: string | number | null, b: string | number | null): number {
++  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
++  return a < b ? -1 : a > b ? 1 : 0;
++}
++
+ // The people on the sheet: a form that adds a person or edits the one opened, and the list.
+ @Component({
+   selector: 'app-people-panel',
+@@ -135,6 +144,20 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
+         />
+         <label for="show-retired">Show retired</label>
+       </p>
++      <p>
++        <label for="sort-by">Sort people by</label>
++        <select
++          id="sort-by"
++          data-testid="sort-by"
++          [value]="sortKey()"
++          (change)="sortKey.set(sortKeyOf($event))"
++        >
++          <option value="added">added</option>
++          <option value="name">name</option>
++          <option value="grade">grade</option>
++          <option value="due-total">due-total</option>
++        </select>
++      </p>
+       <p>
+         <button
+           type="button"
+@@ -253,7 +276,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
+         <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
+       }
+       <ul data-testid="person-list">
+-        @for (p of listed(); track p.id) {
++        @for (p of sortedListed(); track p.id) {
+           <li [attr.data-testid]="'person-row-' + p.id">
+             <input
+               type="checkbox"
+@@ -638,6 +661,40 @@ export class PeoplePanel {
+     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
+   );
+ 
++  /** How this user's screen orders the people list; display only — list order is unchanged. */
++  protected readonly sortKey = signal<SortKey>('added');
++
++  protected sortKeyOf(e: Event): SortKey {
++    const v = (e.target as HTMLSelectElement).value;
++    return (SORT_KEYS as readonly string[]).includes(v) ? (v as SortKey) : 'added';
++  }
++
++  /**
++   * The people listed, in the order the screen shows them: list order for "added"; otherwise by name (ignoring
++   * case, as names are compared), by grade in force today, or by due-total (n/a last). Equal keys keep list order.
++   */
++  protected readonly sortedListed = computed(() => {
++    const list = this.listed();
++    const key = this.sortKey();
++    if (key === 'added') return list;
++    const keyed = list.map((p, i) => ({ p, i, k: this.sortValue(p, key) }));
++    keyed.sort((a, b) => compareKeys(a.k, b.k) || a.i - b.i);
++    return keyed.map((x) => x.p);
++  });
++
++  private sortValue(p: Person, key: SortKey): string | number | null {
++    switch (key) {
++      case 'name':
++        return p.name.toLowerCase();
++      case 'grade':
++        return this.gradeToday(p);
++      case 'due-total':
++        return this.personDue(p);
++      default:
++        return null;
++    }
++  }
++
+   /** The sheet's due-total (see Figures.dueTotal). */
+   protected readonly dueTotal = this.figures.dueTotal;
+   /** Each person's overdue count and overdue-total (see Figures.overdueByPerson). */
