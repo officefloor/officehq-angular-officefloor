@@ -1,0 +1,64 @@
+{
+  "checkpoint": 83,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp83_holidays",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a list of holidays (a date entry and an add button; HOLIDAY_ADDED date=<date>; a\ndate already on the list is refused with an error beside the entry). A claim's due-by, when it is\nfixed at creation, is moved past any holiday: when the date plus the terms falls on a holiday, the\ndue-by is the next day that is not a holiday. The holidays on the sheet when the claim is created\ndecide; a holiday added later leaves existing due-by dates as they are.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a list of holidays (a date entry and an add button; HOLIDAY_ADDED date=<date>; a\ndate already on the list is refused with an error beside the entry). A claim's due-by, when it is\nfixed at creation, is moved past any holiday: when the date plus the terms falls on a holiday, the\ndue-by is the next day that is not a holiday. The holidays on the sheet when the claim is created\ndecide; a holiday added later leaves existing due-by dates as they are.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ea42471a560bc08fa0a78fbfb20d2423488b24c5",
+  "reset_sha": "",
+  "preagent_sha": "a75aa11eea6103ad16436f1b362cebd91e91271e",
+  "prev_sha": "a75aa11eea6103ad16436f1b362cebd91e91271e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0227694,
+    "input_tokens": 48,
+    "output_tokens": 13001,
+    "cache_read_tokens": 1132427,
+    "cache_creation_tokens": 67009,
+    "num_turns": 24,
+    "duration_ms": 402131,
+    "duration_api_ms": 111146,
+    "model": "claude-opus-5-5",
+    "session_id": "785912a8-d440-43a8-99e1-f4f0f9a6cda7",
+    "stop_reason": "success",
+    "result_text": "Sheets now have a holidays list, and a claim's due-by is moved past any holiday when the claim is created. `bin/e2e` passes all four tests in the spec.\n\n**Adding holidays**\n- A new \"Holidays\" panel on the main screen has a date entry and an add button, and lists the sheet's holidays by date.\n- Adding a date that is already on the list is refused: the error shows beside the entry, and nothing is stored or audited.\n- Each holiday added writes `HOLIDAY_ADDED sheet=<id> by=<user> date=<date>` to the audit file.\n- Viewers and archived sheets can't add holidays, the same as for other changes.\n- Holidays are stored in a new `holiday` table (`V51__holiday.sql`) and reload with the rest of the sheet.\n\n**How due-by changes**\n- When date plus terms lands on a holiday, the due-by moves forward day by day until it reaches a day that isn't one.\n- This applies everywhere a new claim gets its due-by: the claim form, paste, quick-add and split.\n- The closed-period checks that run before a claim is added use the same moved due-by. So a claim is checked against the period it will actually fall in, not the one its unmoved due-by would have landed in.\n- Due-by is still fixed when the claim is created, so a holiday added later leaves existing claims alone. The first test checks this: a claim created before 2026-03-15 was made a holiday keeps 2026-03-15 as its due-by.\n\nThe new server code is in `java/net/officefloor/hq/app/holiday/`, with the endpoints in `holidays.GET.yml` and `holidays.POST.yml`. The front end is `core/holidays.ts` and `features/holidays/holidays-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0227694,
+        "num_turns": 24,
+        "duration_ms": 402131,
+        "duration_api_ms": 111146,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp83.agent.jsonl",
+  "agent_diff_file": "cp83.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,620 @@
+diff --git a/src/main/frontend/src/app/core/holidays.ts b/src/main/frontend/src/app/core/holidays.ts
+new file mode 100644
+index 000000000..d55a4c75c
+--- /dev/null
++++ b/src/main/frontend/src/app/core/holidays.ts
+@@ -0,0 +1,38 @@
++import { HttpClient, HttpHeaders } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** The sheet's holidays (yyyy-mm-dd each): a claim's due-by is moved past them when it is created. */
++@Injectable({ providedIn: 'root' })
++export class Holidays {
++  private readonly http = inject(HttpClient);
++
++  /** The holidays, by date. */
++  readonly list = signal<string[]>([]);
++
++  /** Reads a sheet's holidays from the store (without showing them). */
++  async fetch(sheetId: string, user: string): Promise<string[]> {
++    const list = await firstValueFrom(
++      this.http.get<{ date: string }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/holidays`, {
++        headers: headers(user),
++      }),
++    );
++    return list.map((h) => h.date);
++  }
++
++  /** Adds a holiday; rejects (and changes nothing) when refused. */
++  async add(sheetId: string, user: string, date: string): Promise<void> {
++    const holiday = await firstValueFrom(
++      this.http.post<{ date: string }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/holidays`,
++        { date },
++        { headers: headers(user) },
++      ),
++    );
++    this.list.update((l) => [...l.filter((d) => d !== holiday.date), holiday.date].sort());
++  }
++}
++
++function headers(user: string): HttpHeaders {
++  return new HttpHeaders({ 'X-User': user });
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e3457375e..3d948ef1f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
+ import { AsOf } from './as-of';
+ import { Claims } from './claims';
+ import { People } from './people';
++import { Holidays } from './holidays';
+ import { Periods } from './periods';
+ import { Rates } from './rates';
+ import { Settings } from './settings';
+@@ -24,6 +25,7 @@ export class Session {
+   private readonly claims = inject(Claims);
+   private readonly rates = inject(Rates);
+   private readonly periods = inject(Periods);
++  private readonly holidays = inject(Holidays);
+   private readonly settings = inject(Settings);
+   private readonly asOf = inject(AsOf);
+ 
+@@ -56,6 +58,7 @@ export class Session {
+     this.claims.selected.set(new Set());
+     this.rates.list.set([]);
+     this.periods.list.set([]);
++    this.holidays.list.set([]);
+     this.settings.reset();
+   }
+ 
+@@ -65,12 +68,13 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
+     );
+-    const [people, claims, rates, periods, settings] = await Promise.all([
++    const [people, claims, rates, periods, settings, holidays] = await Promise.all([
+       this.people.fetch(sheet.id, this.user() ?? ''),
+       this.claims.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetch(sheet.id, this.user() ?? ''),
+       this.periods.fetch(sheet.id, this.user() ?? ''),
+       this.settings.fetch(sheet.id, this.user() ?? ''),
++      this.holidays.fetch(sheet.id, this.user() ?? ''),
+     ]);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+@@ -81,6 +85,7 @@ export class Session {
+     this.claims.selected.set(new Set());
+     this.rates.list.set(rates);
+     this.periods.list.set(periods);
++    this.holidays.list.set(holidays);
+     this.settings.current.set(settings);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/holidays/holidays-panel.ts b/src/main/frontend/src/app/features/holidays/holidays-panel.ts
+new file mode 100644
+index 000000000..52f95bf32
+--- /dev/null
++++ b/src/main/frontend/src/app/features/holidays/holidays-panel.ts
+@@ -0,0 +1,73 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, inject, signal } from '@angular/core';
++import { Holidays } from '../../core/holidays';
++import { DATE_PATTERN } from '../../core/periods';
++import { Session } from '../../core/session';
++
++// The sheet's holidays: a date entry that adds one, and the list of them by date.
++@Component({
++  selector: 'app-holidays-panel',
++  template: `
++    <section aria-labelledby="holidays-heading">
++      <h2 id="holidays-heading">Holidays</h2>
++      <form (submit)="submit($event)">
++        <label for="holiday-date">Holiday</label>
++        <input
++          id="holiday-date"
++          type="date"
++          data-testid="holiday-date"
++          [value]="date()"
++          (input)="date.set(value($event)); error.set('')"
++        />
++        <button type="submit" data-testid="holiday-add">Add holiday</button>
++        @if (error()) {
++          <p role="alert" data-testid="holiday-error">{{ error() }}</p>
++        }
++      </form>
++      <ul data-testid="holiday-list">
++        @for (d of holidays.list(); track d) {
++          <li [attr.data-testid]="'holiday-row-' + d">{{ d }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class HolidaysPanel {
++  protected readonly holidays = inject(Holidays);
++  private readonly session = inject(Session);
++  protected readonly date = signal('');
++  protected readonly error = signal('');
++  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
++  protected readonly busy = signal(false);
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const date = this.date().trim();
++    if (!DATE_PATTERN.test(date)) {
++      this.error.set('The holiday must be a date (yyyy-mm-dd).');
++      return;
++    }
++    if (this.holidays.list().includes(date)) {
++      this.error.set(`${date} is already a holiday on the sheet.`);
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.holidays.add(sheet.id, this.session.user() ?? '', date);
++      this.date.set('');
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.error.set(reason || 'The holiday could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 39dc7f0fb..ba5d63aa8 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
++import { HolidaysPanel } from '../holidays/holidays-panel';
+ import { PeriodsPanel } from '../periods/periods-panel';
+ import { RatesPanel } from '../rates/rates-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
+@@ -11,7 +12,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderBar, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel],
++  imports: [HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, RatesPanel, SettingsPanel, SummaryPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -68,6 +69,7 @@ import { SummaryPanel } from '../summary/summary-panel';
+         <app-settings-panel />
+         <app-rates-panel />
+         <app-periods-panel />
++        <app-holidays-panel />
+         <app-summary-panel />
+         <app-people-panel />
+       } @else {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index 2e32d6bf3..dccba6282 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -17,13 +17,13 @@ import net.officefloor.plugin.variable.Val;
+ public class AddPastedClaims {
+     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
+             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
+-            Audit audit) {
++            Audit audit, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
+         String user = AuditLine.user(request);
+         for (PastedClaim line : pasted.lines()) {
+             ValidClaim valid = line.claim();
+             Person person = line.person();
+             LocalDate date = valid.dateOr(settings.newClaimDate(sheet));
+-            LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
++            LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
+             Claim claim = repository.insertEntry(sheet.id(), person.id(), valid.amountCents(), date, valid.note(),
+                     valid.corrects(), dueBy);
+             log.record(claim, user);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 7b1859c73..d2307e184 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -13,9 +13,9 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class BuildClaim {
+     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
+-            SettingsRepository settings) {
++            SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+-        LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
++        LocalDate dueBy = holidays.dueBy(sheet.id(), date, person.termsOn(settings, date));
+         return repository.insertEntry(sheet.id(), person.id(), request.amountCents(), date, request.note(),
+                 request.corrects(), dueBy);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+index 83acdfc76..ac488f4f8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimPaste.java
+@@ -18,7 +18,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class CheckClaimPaste {
+     public void check(@Val ClaimPasteRequest request, @Val Sheet sheet, PersonRepository people,
+-            PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings, Out<PastedClaims> checked)
++            PeriodRepository periods, net.officefloor.hq.app.setting.SettingsRepository settings,
++            net.officefloor.hq.app.holiday.HolidayRepository holidays, Out<PastedClaims> checked)
+             throws InvalidClaimException, ClaimInClosedPeriodException, ClaimAfterRetirementException {
+         List<PastedClaim> lines = new ArrayList<>();
+         String[] raw = request.text().split("\\r?\\n", -1);
+@@ -43,7 +44,7 @@ public class CheckClaimPaste {
+             }
+             try {
+                 java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
+-                ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
++                ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+             } catch (ClaimInClosedPeriodException e) {
+                 throw new ClaimInClosedPeriodException(at + e.getMessage());
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+index 1ae588e30..f3cd67de9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckNewClaimPeriod.java
+@@ -13,8 +13,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class CheckNewClaimPeriod {
+     public void check(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, PeriodRepository periods,
+-            SettingsRepository settings) throws ClaimInClosedPeriodException {
++            SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+-        ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
++        ClosedPeriodGuard.check(sheet.id(), holidays.dueBy(sheet.id(), date, person.termsOn(settings, date)), periods);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 6ee9b6852..71a2afe00 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -21,7 +21,7 @@ import net.officefloor.plugin.variable.Val;
+ public class SplitClaim {
+     public ClaimSplit apply(@Val Claim claim, @Val ValidSplit body, ClaimRepository repository,
+             PersonRepository people, SheetRepository sheets, SettingsRepository settings, PeriodRepository periods,
+-            HttpServletRequest request) throws InvalidClaimStatusException, InvalidClaimException {
++            HttpServletRequest request, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws InvalidClaimStatusException, InvalidClaimException {
+         String user = AuditLine.user(request);
+         if (!settings.allowed(claim.sheetId(), user, "open")) {
+             throw new InvalidClaimStatusException("Your role may not open a claim, so it may not split one.");
+@@ -43,7 +43,7 @@ public class SplitClaim {
+         Claim original = claim.withAmountUnbound(claim.amountCents() - part);
+         Person person = people.find(claim.sheetId(), claim.personId());
+         LocalDate date = claim.date();
+-        LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
++        LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, person.termsOn(settings, date));
+         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
+                 claim.lateEntry());
+         Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HandleInvalidHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/HandleInvalidHoliday.java
+new file mode 100644
+index 000000000..32c19c9b6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/HandleInvalidHoliday.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.holiday;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** An invalid holiday is refused with 400. */
++public class HandleInvalidHoliday {
++    public void handle(@Parameter InvalidHolidayException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/Holiday.java b/src/main/java/net/officefloor/hq/app/holiday/Holiday.java
+new file mode 100644
+index 000000000..d10acf0b1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/Holiday.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.holiday;
++
++import java.time.LocalDate;
++
++/** A holiday on a sheet. */
++public record Holiday(String sheetId, LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+new file mode 100644
+index 000000000..874598d31
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.holiday;
++
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each sheet's holidays, and moves a due-by past them. */
++@Repository
++public class HolidayRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public HolidayRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's holidays, by date. */
++    public List<LocalDate> list(String sheetId) {
++        return jdbc.query("SELECT holiday_date FROM holiday WHERE sheet_id = ? ORDER BY holiday_date",
++                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
++    }
++
++    /** Adds the holiday; false (writing nothing) when the date is already on the sheet's list. */
++    public boolean add(String sheetId, LocalDate date) {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM holiday WHERE sheet_id = ? AND holiday_date = ?",
++                Integer.class, sheetId, Date.valueOf(date));
++        if (found != null && found > 0) return false;
++        jdbc.update("INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, Date.valueOf(date));
++        return true;
++    }
++
++    /** The due-by for a claim dated {@code date} with {@code terms} days: date plus terms, moved past any holiday. */
++    public LocalDate dueBy(String sheetId, LocalDate date, int terms) {
++        Set<LocalDate> holidays = new HashSet<>(list(sheetId));
++        LocalDate due = date.plusDays(terms);
++        while (holidays.contains(due)) {
++            due = due.plusDays(1);
++        }
++        return due;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HolidayRequest.java b/src/main/java/net/officefloor/hq/app/holiday/HolidayRequest.java
+new file mode 100644
+index 000000000..315aeae44
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/HolidayRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.holiday;
++
++/** A holiday to add: its date (yyyy-mm-dd). */
++public record HolidayRequest(String date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HolidayResponse.java b/src/main/java/net/officefloor/hq/app/holiday/HolidayResponse.java
+new file mode 100644
+index 000000000..01f314e5f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/HolidayResponse.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.holiday;
++
++import java.time.LocalDate;
++
++/** A holiday on the sheet: its date (yyyy-mm-dd). */
++public record HolidayResponse(String date) {
++    public static HolidayResponse from(LocalDate date) {
++        return new HolidayResponse(date.toString());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/InvalidHolidayException.java b/src/main/java/net/officefloor/hq/app/holiday/InvalidHolidayException.java
+new file mode 100644
+index 000000000..f47738d59
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/InvalidHolidayException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.holiday;
++
++/** A holiday whose date is not a date, or is already on the sheet's list. */
++public class InvalidHolidayException extends Exception {
++    public InvalidHolidayException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java b/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java
+new file mode 100644
+index 000000000..41fcdfee5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.holiday;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/** Audits the holiday just added (HOLIDAY_ADDED); the holiday goes on to the next step. */
++public class RecordHolidayAdded {
++    public Holiday record(@Parameter Holiday holiday, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("HOLIDAY_ADDED", holiday.sheetId(), AuditLine.user(request),
++                "date=" + holiday.date()));
++        return holiday;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidayCreated.java b/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidayCreated.java
+new file mode 100644
+index 000000000..aa1e72684
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidayCreated.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.holiday;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Responds 201 with the holiday just added. */
++public class RespondWithHolidayCreated {
++    public void respond(@Parameter Holiday holiday, ObjectResponse<ResponseEntity<HolidayResponse>> response) {
++        response.send(new ResponseEntity<>(HolidayResponse.from(holiday.date()), HttpStatus.CREATED));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidays.java b/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidays.java
+new file mode 100644
+index 000000000..35c3ed741
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/RespondWithHolidays.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.holiday;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the sheet's holidays, by date (none for a sheet never used). */
++public class RespondWithHolidays {
++    public void respond(@PathVariable("sheetId") String sheetId, HolidayRepository repository,
++            ObjectResponse<List<HolidayResponse>> response) {
++        response.send(repository.list(sheetId.trim()).stream().map(HolidayResponse::from).toList());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java
+new file mode 100644
+index 000000000..3a706bb76
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.holiday;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Adds the holiday to the sheet; refuses (writing nothing) a date already on its list. The holiday goes on. */
++public class SaveHoliday {
++    public Holiday save(@Val ValidHoliday request, @Val Sheet sheet, HolidayRepository repository)
++            throws InvalidHolidayException {
++        if (!repository.add(sheet.id(), request.date())) {
++            throw new InvalidHolidayException(request.date() + " is already a holiday on the sheet.");
++        }
++        return new Holiday(sheet.id(), request.date());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/ValidHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/ValidHoliday.java
+new file mode 100644
+index 000000000..d178f04e8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/ValidHoliday.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.holiday;
++
++import java.time.LocalDate;
++
++/** A holiday request that has been read and checked. */
++public record ValidHoliday(LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/ValidateHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/ValidateHoliday.java
+new file mode 100644
+index 000000000..caa15eb36
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/holiday/ValidateHoliday.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.holiday;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the holiday; refuses a date that is not a date (yyyy-mm-dd). */
++public class ValidateHoliday {
++    public void validate(@RequestBody HolidayRequest request, Out<ValidHoliday> body) throws InvalidHolidayException {
++        String t = request == null || request.date() == null ? "" : request.date().trim();
++        try {
++            if (!t.matches("\\d{4}-\\d{2}-\\d{2}")) throw new DateTimeParseException("", t, 0);
++            body.set(new ValidHoliday(LocalDate.parse(t)));
++        } catch (DateTimeParseException e) {
++            throw new InvalidHolidayException("The holiday must be a date (yyyy-mm-dd).");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+index ab87ccff1..72ad5af53 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/CheckQuickAddPeriod.java
+@@ -17,12 +17,12 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class CheckQuickAddPeriod {
+     public void check(@Val QuickAddName name, @Val ValidClaim request, @Val Sheet sheet, PersonRepository people,
+-            PeriodRepository periods, SettingsRepository settings) throws ClaimInClosedPeriodException {
++            PeriodRepository periods, SettingsRepository settings, net.officefloor.hq.app.holiday.HolidayRepository holidays) throws ClaimInClosedPeriodException {
+         LocalDate date = request.dateOr(settings.newClaimDate(sheet));
+         Person found = people.findByName(sheet.id(), name.name());
+         int terms = found != null ? found.termsOn(settings, date)
+                 : settings.termsFor(sheet.id(), FindOrAddPerson.GRADE, date);
+-        LocalDate dueBy = date.plusDays(terms);
++        LocalDate dueBy = holidays.dueBy(sheet.id(), date, terms);
+         Period closed = periods.closedContaining(sheet.id(), dueBy);
+         if (closed != null) {
+             throw new ClaimInClosedPeriodException("The claim's due-by " + dueBy + " is in closed period "
+diff --git a/src/main/resources/db/migration/V51__holiday.sql b/src/main/resources/db/migration/V51__holiday.sql
+new file mode 100644
+index 000000000..e91c7b688
+--- /dev/null
++++ b/src/main/resources/db/migration/V51__holiday.sql
+@@ -0,0 +1,7 @@
++-- The sheet's holidays: each date at most once per sheet. A claim's due-by, fixed when it is created, is moved
++-- past the holidays on the sheet at that moment.
++CREATE TABLE holiday (
++    sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    holiday_date DATE         NOT NULL,
++    PRIMARY KEY (sheet_id, holiday_date)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.holiday.InvalidHolidayException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.holiday.InvalidHolidayException.yml
+new file mode 100644
+index 000000000..d67871f7a
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.holiday.InvalidHolidayException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.holiday.HandleInvalidHoliday
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml
+new file mode 100644
+index 000000000..1c16f33d4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml
+@@ -0,0 +1,4 @@
++# The sheet's holidays, by date (none for a sheet never used).
++respond:
++  class: net.officefloor.hq.app.holiday.RespondWithHolidays
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+new file mode 100644
+index 000000000..67621dffd
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+@@ -0,0 +1,22 @@
++# Add a holiday. Validate first so a bad date is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.holiday.ValidateHoliday
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.holiday.SaveHoliday
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.holiday.RecordHolidayAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.holiday.RespondWithHolidayCreated
++  govern: [ transaction ]
