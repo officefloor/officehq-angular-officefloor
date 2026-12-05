@@ -15,7 +15,7 @@ public class BuildClaim {
     public Claim build(@Val ValidClaim request, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
             SettingsRepository settings) {
         LocalDate date = request.dateOr(sheet.todayDate());
-        LocalDate dueBy = date.plusDays(settings.termsFor(sheet.id(), person.gradeOn(date), date));
+        LocalDate dueBy = date.plusDays(person.termsOn(settings, date));
         return repository.insert(sheet.id(), person.id(), request.amountCents(), date, request.note(),
                 request.corrects(), dueBy);
     }

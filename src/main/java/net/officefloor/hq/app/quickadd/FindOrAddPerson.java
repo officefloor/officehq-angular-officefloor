@@ -25,7 +25,7 @@ public class FindOrAddPerson {
         if (found == null) {
             String user = AuditLine.user(request);
             Figures before = rollup.figures(sheet.id());
-            found = people.insert(sheet.id(), name.name(), GRADE);
+            found = people.insert(sheet.id(), name.name(), GRADE, null);
             audit.record(AuditLine.of("PERSON_ADDED", sheet.id(), user,
                     "name=" + found.name(), "grade=" + found.grade()));
             rollup.record(sheet.id(), user, before);

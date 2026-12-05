@@ -18,6 +18,7 @@ public final class AuditLine {
                 .append(" sheet=").append(sheetId)
                 .append(" by=").append(user == null ? "" : user.trim());
         for (String field : fields) {
+            if (field == null) continue;
             line.append(' ').append(field);
         }
         return line.toString();

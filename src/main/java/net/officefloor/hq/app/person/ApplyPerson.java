@@ -27,6 +27,9 @@ public class ApplyPerson {
         if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
             repository.setGrade(person.id(), request.grade(), blankFrom ? today : LocalDate.parse(request.gradeFrom()));
         }
+        if (!java.util.Objects.equals(request.termsDays(), person.terms())) {
+            repository.setTerms(person.id(), request.termsDays());
+        }
         return repository.find(person.sheetId(), person.id());
     }
 

@@ -38,6 +38,8 @@ export interface Person {
   patrons: string[];
   /** Whether the signed-in user watches the person. */
   watched: boolean;
+  /** The person's own terms in days; "" when they have none. */
+  terms: string;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */
@@ -51,6 +53,8 @@ export interface PersonFields {
   grade: Grade;
   /** On an edit: the date the grade is in force from (yyyy-mm-dd; "" = the sheet's today). */
   gradeFrom?: string;
+  /** The person's own terms in days ("" = none of their own). */
+  terms?: string;
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it. */

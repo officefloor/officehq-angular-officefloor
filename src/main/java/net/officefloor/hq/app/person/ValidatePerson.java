@@ -29,6 +29,13 @@ public class ValidatePerson {
                 throw new InvalidPersonException("The grade's from-date must be a date (yyyy-mm-dd).");
             }
         }
-        body.set(new PersonRequest(name, grade, request.version(), from));
+        String terms = request.terms() == null ? "" : request.terms().trim();
+        if (!terms.isEmpty()) {
+            if (!terms.matches("\\d{1,6}")) {
+                throw new InvalidPersonException("The terms must be a whole number of days, 0 or more.");
+            }
+            terms = String.valueOf(Integer.parseInt(terms));
+        }
+        body.set(new PersonRequest(name, grade, request.version(), from, terms));
     }
 }

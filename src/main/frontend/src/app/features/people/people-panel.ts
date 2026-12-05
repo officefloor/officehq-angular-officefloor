@@ -55,6 +55,16 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
           />
           <span id="person-grade-from-hint">Blank: the sheet's today ({{ today() }})</span>
         }
+        <label for="person-terms">Terms (days)</label>
+        <input
+          id="person-terms"
+          inputmode="numeric"
+          data-testid="person-form-terms"
+          aria-describedby="person-terms-hint"
+          [value]="terms()"
+          (input)="terms.set(value($event)); error.set('')"
+        />
+        <span id="person-terms-hint">Blank: none of their own</span>
         <button type="submit" data-testid="person-form-submit" [attr.aria-busy]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -123,6 +133,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+            — terms <span data-testid="person-terms">{{ p.terms }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -268,6 +279,8 @@ export class PeoplePanel {
   protected readonly grade = signal<Grade>('A');
   /** The date an edited grade is in force from; blank means the sheet's today. */
   protected readonly gradeFrom = signal('');
+  /** The person's own terms in days; blank means none of their own. */
+  protected readonly terms = signal('');
   protected readonly today = computed(() => this.session.sheet()?.today ?? '');
   protected readonly editing = signal<string | null>(null);
   /** The version of the person the editor loaded; a save over a newer one is refused. */
@@ -589,6 +602,7 @@ export class PeoplePanel {
     this.name.set(p.name);
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
+    this.terms.set(p.terms ?? '');
     this.error.set('');
   }
 
@@ -597,6 +611,7 @@ export class PeoplePanel {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set('');
   }
 
@@ -611,8 +626,8 @@ export class PeoplePanel {
       return;
     }
     const fields = this.editing()
-      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim() }
-      : { name: this.name(), grade: this.grade() };
+      ? { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() }
+      : { name: this.name(), grade: this.grade(), terms: this.terms().trim() };
     const user = this.session.user() ?? '';
     const id = this.editing();
     this.busy.set(true);
@@ -623,6 +638,8 @@ export class PeoplePanel {
     } catch (err) {
       if (id && err instanceof HttpErrorResponse && err.status === 409) await this.showCurrent(sheet.id, user, id);
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      // a refused edit (other than a conflict) closes the editor; the form is ready to add again
+      if (id && !(err instanceof HttpErrorResponse && err.status === 409)) this.reset();
       this.error.set(
         reason ||
           (id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.'),
@@ -640,6 +657,7 @@ export class PeoplePanel {
         this.version.set(current.version);
         this.name.set(current.name);
         this.grade.set(this.gradeToday(current));
+        this.terms.set(current.terms ?? '');
       }
     } catch {
       // the error below still tells the user the save was refused
