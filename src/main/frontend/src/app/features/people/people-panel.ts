@@ -7,6 +7,7 @@ import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
+import { Pools } from '../../core/pools';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
@@ -387,6 +388,26 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               Add patron
             </button>
+            <label [for]="'merge-select-' + p.id">Merge into</label>
+            <select
+              [id]="'merge-select-' + p.id"
+              data-testid="person-merge-into"
+              (change)="setMergeChoice(p.id, value($event))"
+            >
+              <option value="" [selected]="!mergeChoice()[p.id]">Choose a person</option>
+              @for (o of people.list(); track o.id) {
+                <option [value]="o.id" [selected]="mergeChoice()[p.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-merge"
+              [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'"
+              [attr.aria-busy]="merging()[p.id] ?? false"
+              (click)="merge(p)"
+            >
+              Merge
+            </button>
             @if (patronError()[p.id]; as message) {
               <p role="alert" data-testid="person-patron-error">{{ message }}</p>
             }
@@ -403,6 +424,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
 export class PeoplePanel {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
+  private readonly pools = inject(Pools);
   protected readonly money = money;
   private readonly rates = inject(Rates);
   protected readonly figures = inject(Figures);
@@ -448,6 +470,10 @@ export class PeoplePanel {
   /** A watch toggle is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly watching = signal<Record<string, boolean>>({});
 
+  /** The person chosen to merge a person's row into, by person id. */
+  protected readonly mergeChoice = signal<Record<string, string>>({});
+  /** A merge is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly merging = signal<Record<string, boolean>>({});
   /** The patron chosen in a person's row, by person id. */
   protected readonly patronChoice = signal<Record<string, string>>({});
   /** A patron is waiting to be added, by person id; another press meanwhile is ignored. */
@@ -717,6 +743,48 @@ export class PeoplePanel {
       this.setPatronError(p.id, reason || 'The patron could not be added.');
     } finally {
       this.patroning.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  protected setMergeChoice(id: string, intoId: string): void {
+    this.mergeChoice.update((m) => ({ ...m, [id]: intoId }));
+    this.setRowError(id, '');
+  }
+
+  /**
+   * Merges the person into the chosen one; the person's row then goes, and the people, claims and pools show
+   * as the store now has them. A refusal shows the error on the row.
+   */
+  protected async merge(p: Person): Promise<void> {
+    if (this.merging()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const intoId = this.mergeChoice()[p.id] ?? '';
+    if (!intoId) {
+      this.setRowError(p.id, 'Choose a person to merge into.');
+      return;
+    }
+    const user = this.session.user() ?? '';
+    this.merging.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.merge(sheet.id, user, p.id, intoId);
+      this.mergeChoice.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+      try {
+        await this.claims.reload(sheet.id, user);
+        this.pools.list.set(await this.pools.fetch(sheet.id, user));
+      } catch {
+        // the merge was made; the claims and pools show it on the next load
+      }
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The person could not be merged.');
+    } finally {
+      this.merging.update((m) => ({ ...m, [p.id]: false }));
     }
   }
 

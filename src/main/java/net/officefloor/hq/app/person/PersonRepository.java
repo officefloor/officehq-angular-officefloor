@@ -251,4 +251,55 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", personId, patronId);
         return true;
     }
+
+    /**
+     * Merges a person into another (their claims already moved): the merged name and aliases become the other's
+     * aliases; the merged person's patrons are added to the other's (not the other themselves, no repeats), and
+     * anyone naming the merged person as patron names the other instead (no repeats); their pool memberships move
+     * to the other (shares added when the other is already a member), as do their closed-period figures; their
+     * statements, holds, watchers, grades and contact are dropped, and they leave the sheet.
+     */
+    public void merge(Person from, Person into) {
+        long f = from.id();
+        long t = into.id();
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ?", t, f);
+        List<Long> namers = jdbc.queryForList(
+                "SELECT person_id FROM person_patron WHERE patron_id = ? ORDER BY person_id", Long.class, f);
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", f, f);
+        for (Long patron : from.patronIds()) {
+            if (patron != t && patron != f) addPatron(t, patron);
+        }
+        for (Long namer : namers) {
+            if (namer != t && namer != f) addPatron(namer, t);
+        }
+        for (java.util.Map<String, Object> m : jdbc.queryForList(
+                "SELECT id, pool_id, share_cents FROM pool_member WHERE person_id = ? ORDER BY id", f)) {
+            long pool = ((Number) m.get("pool_id")).longValue();
+            int share = ((Number) m.get("share_cents")).intValue();
+            if (jdbc.update("UPDATE pool_member SET share_cents = share_cents + ? WHERE pool_id = ? AND person_id = ?",
+                    share, pool, t) == 1) {
+                jdbc.update("DELETE FROM pool_member WHERE id = ?", m.get("id"));
+            } else {
+                jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", t, m.get("id"));
+            }
+        }
+        for (java.util.Map<String, Object> m : jdbc.queryForList(
+                "SELECT period_id, total_cents FROM period_person_total WHERE person_id = ?", f)) {
+            Object period = m.get("period_id");
+            Object total = m.get("total_cents");
+            if (jdbc.update("UPDATE period_person_total SET total_cents = total_cents + ? WHERE period_id = ? AND person_id = ?",
+                    total, period, t) != 1) {
+                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents) VALUES (?, ?, ?)",
+                        period, t, total);
+            }
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_hold WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person WHERE id = ?", f);
+        jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", t, from.sheetId(), from.name());
+        jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
+    }
 }

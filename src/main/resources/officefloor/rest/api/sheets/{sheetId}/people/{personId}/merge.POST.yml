@@ -1,0 +1,32 @@
+# A steward merges the person into another on the sheet (PERSON_MERGED from= into=): their claims, name, aliases,
+# patrons and pool memberships move to the other, and the person leaves the sheet. Refused (400, nothing written)
+# for anyone else, the person themselves, or either of them retired. Validate first so a bad body is a 400.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.person.ValidateMerge
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.MergePerson
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonMerged
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordPersonRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

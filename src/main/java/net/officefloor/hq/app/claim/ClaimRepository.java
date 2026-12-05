@@ -287,6 +287,19 @@ public class ClaimRepository {
         return true;
     }
 
+    /**
+     * Moves all of a person's claims to another person, in the order they were added, keeping their numbers and
+     * dates, unbinding each from any statement figure and listing each as that person's newest claim.
+     */
+    public void moveAll(String sheetId, long fromId, long toId) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                Long.class, sheetId, fromId);
+        for (Long id : ids) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due_cents = NULL WHERE id = ?", toId, id);
+            bumpListOrder(sheetId, id);
+        }
+    }
+
     /** Keeps the reason a claim was voided with. */
     public void setVoidReason(long id, String reason) {
         jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ?", reason, id);
