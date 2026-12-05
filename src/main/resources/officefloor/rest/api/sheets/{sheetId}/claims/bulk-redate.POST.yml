@@ -1,0 +1,11 @@
+# Re-date the selected claims together, in list order; each that cannot be re-dated is left as it is (refused).
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkRedate
+  next: redate
+redate:
+  class: net.officefloor.hq.app.claim.RedateSelectedClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkRedate
+  govern: [ transaction ]

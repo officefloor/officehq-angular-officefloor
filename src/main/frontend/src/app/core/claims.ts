@@ -403,6 +403,25 @@ export class Claims {
     return result;
   }
 
+  /**
+   * Re-dates the ticked claims together to the date (blank: the sheet's today), in list order, by the rules of
+   * re-dating one; each that cannot be re-dated is left as it is. Shows the claims as they now are, unticks them
+   * all and gives back how many were re-dated and refused.
+   */
+  async bulkRedate(sheetId: string, user: string, date: string): Promise<{ redated: number; refused: number }> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ redated: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-redate`,
+        { ids, date },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    await this.reload(sheetId, user);
+    return result;
+  }
+
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
   async add(sheetId: string, user: string, personId: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(

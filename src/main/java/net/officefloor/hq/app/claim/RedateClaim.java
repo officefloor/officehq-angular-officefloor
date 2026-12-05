@@ -18,15 +18,21 @@ public class RedateClaim {
     public Claim apply(@Val ValidRedate body, @Val Claim claim, ClaimRepository repository, PersonRepository people,
             SettingsRepository settings, HttpServletRequest request)
             throws InvalidClaimStatusException, ClaimAfterRetirementException {
+        return redate(claim, body.date(), AuditLine.user(request), repository, people, settings);
+    }
+
+    /** Re-dates the claim to {@code next} as the user, exactly as the row's re-date does; gives back the claim as it now is. */
+    static Claim redate(Claim claim, LocalDate next, String user, ClaimRepository repository,
+            PersonRepository people, SettingsRepository settings)
+            throws InvalidClaimStatusException, ClaimAfterRetirementException {
         String sheetId = claim.sheetId();
-        if (!"steward".equals(settings.role(sheetId, AuditLine.user(request)))) {
+        if (!"steward".equals(settings.role(sheetId, user))) {
             throw new InvalidClaimStatusException("Only a steward can re-date a claim.");
         }
         if (!claim.status().isOpen()) {
             throw new InvalidClaimStatusException("Only an OPEN or PENDING claim can be re-dated; this one is "
                     + claim.status() + ".");
         }
-        LocalDate next = body.date();
         RetirementGuard.check(people.find(sheetId, claim.personId()), next);
         if (!repository.redate(claim, next)) {
             throw new InvalidClaimStatusException("The claim changed meanwhile; it was not re-dated.");

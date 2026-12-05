@@ -228,6 +228,33 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
         <p role="alert" data-testid="bulk-reassign-error">{{ bulkReassignError() }}</p>
       }
       <p>
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input
+          id="bulk-redate-date"
+          type="date"
+          data-testid="bulk-redate-date"
+          [value]="bulkRedateDate()"
+          (input)="bulkRedateDate.set(inputValue($event)); bulkRedateError.set('')"
+        />
+        <button
+          type="button"
+          data-testid="bulk-redate"
+          [attr.aria-busy]="bulkRedating()"
+          (click)="bulkRedate()"
+        >
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">
+            re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
+            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
+      @if (bulkRedateError()) {
+        <p role="alert" data-testid="bulk-redate-error">{{ bulkRedateError() }}</p>
+      }
+      <p>
         <label for="bulk-grade">Grade selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" (change)="bulkGradeChoice.set(gradeOf($event)); clearBulkGradeError()">
           @for (g of grades; track g) {
@@ -648,6 +675,13 @@ export class PeoplePanel {
   protected readonly bulkSettling = signal(false);
   protected readonly bulkSettleError = signal('');
 
+  /** The date a bulk re-date moves the ticked claims to; "" for the sheet's today. */
+  protected readonly bulkRedateDate = signal('');
+  /** How many the last bulk re-date re-dated and refused; null while one runs or before the first. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  /** A bulk re-date is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkRedating = signal(false);
+  protected readonly bulkRedateError = signal('');
   /** The person (by id) a bulk reassign moves the ticked claims to; "" before one is chosen. */
   protected readonly bulkReassignTo = signal('');
   /** How many the last bulk reassign moved and refused; null while one runs or before the first. */
@@ -820,6 +854,31 @@ export class PeoplePanel {
   /** The value chosen in a select. */
   protected choice(e: Event): string {
     return (e.target as HTMLSelectElement).value;
+  }
+
+  /** The value typed in an input. */
+  protected inputValue(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  /** Re-dates the ticked claims together and shows how many were re-dated and refused. */
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedating()) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.bulkRedating.set(true);
+    try {
+      this.bulkRedateResult.set(
+        await this.claims.bulkRedate(sheet.id, this.session.user() ?? '', this.bulkRedateDate().trim()),
+      );
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.bulkRedateError.set(reason || 'The selected claims could not be re-dated.');
+    } finally {
+      this.bulkRedating.set(false);
+    }
   }
 
   /** Moves the ticked claims to the chosen person together and shows how many were moved and refused. */
