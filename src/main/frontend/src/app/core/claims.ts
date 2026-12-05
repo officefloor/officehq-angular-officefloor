@@ -55,6 +55,8 @@ export interface Claim {
   lines?: string[];
   /** Where it stands among rate saves: a forward-only rate applies to it only when this is above the rate's forwardAfter. */
   mark?: number;
+  /** A steward waived its late charge: from then on it bears none, whatever its overdue state. */
+  waived?: boolean;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -158,7 +160,7 @@ export function overdue(c: Claim, today: string, grace: number): boolean {
  * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
  * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus its grace
  * days, then plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries before it (compounding),
- * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
+ * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0 (always 0 once waived).
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
 export function lateCharge(
@@ -169,7 +171,7 @@ export function lateCharge(
   halfUp: boolean,
   grace: number,
 ): number {
-  if (fig === null || isCorrection(c) || !overdue(c, today, grace)) return 0;
+  if (fig === null || isCorrection(c) || c.waived || !overdue(c, today, grace)) return 0;
   const dueBy = Date.parse(plusDays(c.dueBy, grace) + 'T00:00:00Z');
   const days = (Date.parse(today + 'T00:00:00Z') - dueBy) / 86_400_000;
   const periods = Math.floor(days / 30);
@@ -582,6 +584,21 @@ export class Claims {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/remind`,
+        {},
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * A steward waives an OPEN or PENDING claim's late charge; rejects (and changes nothing) when refused — anyone
+   * but a steward, a claim in any other status, or one already waived.
+   */
+  async waive(sheetId: string, user: string, id: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/waive`,
         {},
         { headers: headers(user) },
       ),

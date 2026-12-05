@@ -176,11 +176,11 @@ public class SheetCloneRepository {
             long newId = insertCopy("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, status,"
                     + " claim_number, settled_due_cents, opened_by, stated, stated_due_cents, claim_label, corrects_label,"
                     + " list_order, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags,"
-                    + " void_reason, edited_by, settle_batch, terms, added_mark, escalated)"
+                    + " void_reason, edited_by, settle_batch, terms, added_mark, escalated, waived)"
                     + " SELECT ?, ?, amount_cents, claim_date, note, status, NULL, settled_due_cents, opened_by, FALSE,"
                     + " NULL, NULL, corrects_label, " + (++listOrder) + ", due_by, deferred_until, proofs, split_from,"
                     + " late_entry, reminded_on, ref, tags, void_reason, edited_by, settle_batch, terms,"
-                    + " COALESCE(added_mark, id), escalated FROM claim WHERE id = ?", to, person, o.id());
+                    + " COALESCE(added_mark, id), escalated, waived FROM claim WHERE id = ?", to, person, o.id());
             for (Long log : ids("SELECT id FROM claim_log WHERE sheet_id = ? AND claim_id = " + o.id() + " ORDER BY id",
                     from)) {
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due_cents)"

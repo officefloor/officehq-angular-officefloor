@@ -145,6 +145,9 @@ import { AuditLog } from '../../core/audit-log';
             [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
           <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
             [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
+          — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
+          <button type="button" data-testid="claim-waive" (click)="waive(c)"
+            [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           <button type="button" data-testid="claim-remind" (click)="remind(c)"
             [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
@@ -482,6 +485,19 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The comment could not be added.');
+    }
+  }
+
+  /** Waives a claim's late charge; a refusal shows the error on its row. */
+  protected async waive(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.store.waive(sheet.id, this.session.user() ?? '', c.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || "The claim's late charge could not be waived.");
     }
   }
 
