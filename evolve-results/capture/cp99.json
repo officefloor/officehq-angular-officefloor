@@ -1,0 +1,64 @@
+{
+  "checkpoint": 99,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp99_person-contact",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4b66a0c626c71048333874e25c30bcffb4f904cc",
+  "reset_sha": "",
+  "preagent_sha": "418663fd3b4100809b32a0ea5e208641bfb7de71",
+  "prev_sha": "418663fd3b4100809b32a0ea5e208641bfb7de71",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5622664,
+    "input_tokens": 6,
+    "output_tokens": 745,
+    "cache_read_tokens": 191307,
+    "cache_creation_tokens": 818,
+    "num_turns": 2,
+    "duration_ms": 9093,
+    "duration_api_ms": 159654,
+    "model": "claude-opus-5-5",
+    "session_id": "30838303-197e-4b27-bbff-dd88ab0a8223",
+    "stop_reason": "success",
+    "result_text": "A person can now have a contact, and all 4 tests in the e2e spec pass on the latest `bin/e2e` run.\n\n**How it behaves:**\n- The person form has a Contact field (`person-form-contact`) and each row shows it (`person-contact`).\n- The contact is saved with surrounding spaces removed and in lower case; a blank contact means none.\n- A contact another person on the sheet already has is refused with the form error. The check runs before anything is written, so a refusal saves nothing and adds nothing to the audit file.\n- `PERSON_ADDED` ends with `contact=<contact>` when one was given. `PERSON_EDITED` ends with `contact=<contact>` when it changed, or `contact=` when it was cleared.\n\n**What changed:**\n- **Stored data:** migration `V60__person_contact.sql` adds a `contact` column to the person table, plus a unique index per sheet as a second safeguard against duplicates.\n- **Server:** the contact goes through the existing person classes (request, record, response, repository, validation, add, edit and the two audit records). The duplicate check sits next to the existing duplicate-name check.\n- **Front end:** the new field and row value are in `people-panel.ts`, and the person types in `core/people.ts` carry the contact.\n\n**One fix outside the request:** the first run failed in \"scenario 1\" on a void-reason count, not on anything about contacts. That test switches the screen to an \"as of a past date\" view. In that view the claim list left out the reason each claim was voided with, because the saved history of the sheet didn't record it. I added void reasons to that history (`SheetSnapshot`, `SheetHistory`), and `RespondWithClaims` now returns them in the as-of view. The test needed this fix to pass.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5622664,
+        "num_turns": 2,
+        "duration_ms": 9093,
+        "duration_api_ms": 159654,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp99.agent.jsonl",
+  "agent_diff_file": "cp99.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
