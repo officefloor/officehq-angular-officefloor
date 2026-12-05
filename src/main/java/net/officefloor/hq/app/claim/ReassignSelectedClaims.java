@@ -55,7 +55,8 @@ public class ReassignSelectedClaims {
                 try {
                     ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
                     Figures before = rollup.figures(sheet);
-                    Claim moved = ReassignClaim.move(c, body.personId(), user, claims, people, settings, true);
+                    Claim moved = ReassignClaim.move(c, body.personId(), user, claims, people, settings, sheets,
+                            periods, true);
                     Person from = people.find(sheet, c.personId());
                     Person to = people.find(sheet, moved.personId());
                     ClaimAudit.record(audit, "CLAIM_REASSIGNED", moved, user, people,

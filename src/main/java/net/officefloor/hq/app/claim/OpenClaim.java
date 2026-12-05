@@ -40,7 +40,7 @@ public class OpenClaim {
      * is on or after that date, the claim takes the next number within the period its due-by falls in
      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
      */
-    private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
+    static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods) {
         String sheetId = claim.sheetId();
         LocalDate from = settings.periodNumberingFrom(sheetId);
