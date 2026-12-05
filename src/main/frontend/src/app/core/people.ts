@@ -23,6 +23,8 @@ export interface Person {
   retiredFrom: string;
   /** On hold: their OPEN claims count in no live total (SETTLED ones still do). */
   held: boolean;
+  /** The ids of the people on the sheet the person has named as their patrons. */
+  patrons: string[];
 }
 
 export interface PersonFields {
@@ -103,6 +105,18 @@ export class People {
       this.http.post<Person>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/hold`,
         null,
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
+  }
+
+  /** Names another person on the sheet as the person's patron; rejects (and changes nothing) when refused. */
+  async addPatron(sheetId: string, user: string, id: string, patronId: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/patrons`,
+        { patronId },
         { headers: headers(user) },
       ),
     );

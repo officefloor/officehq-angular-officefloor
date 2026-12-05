@@ -14,7 +14,9 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held";
+            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from, held,"
+                    + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') FROM person_patron pp"
+                    + " WHERE pp.person_id = person.id) AS patron_ids";
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +30,12 @@ public class PersonRepository {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                 rs.getString("grade"), rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
-                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"));
+                retired == null ? null : retired.toLocalDate(), rs.getBoolean("held"), ids(rs.getString("patron_ids")));
+    }
+
+    private static List<Long> ids(String joined) {
+        if (joined == null || joined.isBlank()) return List.of();
+        return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).sorted().toList();
     }
 
     /** The sheet's people in the order they were added. */
@@ -108,5 +115,15 @@ public class PersonRepository {
     /** Puts the person on hold, or takes them off it. */
     public void setHeld(long id, boolean held) {
         jdbc.update("UPDATE person SET held = ? WHERE id = ?", held, id);
+    }
+
+    /** Names the patron for the person; false (nothing changed) when already one of their patrons. */
+    public boolean addPatron(long personId, long patronId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?",
+                Integer.class, personId, patronId);
+        if (count != null && count > 0) return false;
+        jdbc.update("INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", personId, patronId);
+        return true;
     }
 }

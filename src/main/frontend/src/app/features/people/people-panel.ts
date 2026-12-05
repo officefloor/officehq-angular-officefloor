@@ -123,6 +123,33 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             >
               {{ p.held ? 'Release' : 'Hold' }}
             </button>
+            — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
+            — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
+            <label [for]="'patron-select-' + p.id">Add patron</label>
+            <select
+              [id]="'patron-select-' + p.id"
+              data-testid="person-patron-select"
+              (change)="setPatronChoice(p.id, value($event))"
+            >
+              <option value="" [selected]="!patronChoice()[p.id]">Choose a person</option>
+              @for (o of people.list(); track o.id) {
+                @if (o.id !== p.id) {
+                  <option [value]="o.id" [selected]="patronChoice()[p.id] === o.id">{{ o.name }}</option>
+                }
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-patron-add"
+              [attr.aria-label]="'Add patron for ' + p.name"
+              [attr.aria-busy]="patroning()[p.id] ?? false"
+              (click)="addPatron(p)"
+            >
+              Add patron
+            </button>
+            @if (patronError()[p.id]; as message) {
+              <p role="alert" data-testid="person-patron-error">{{ message }}</p>
+            }
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="person-error">{{ message }}</p>
             }
@@ -161,6 +188,13 @@ export class PeoplePanel {
 
   /** A hold or release is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly holding = signal<Record<string, boolean>>({});
+
+  /** The patron chosen in a person's row, by person id. */
+  protected readonly patronChoice = signal<Record<string, string>>({});
+  /** A patron is waiting to be added, by person id; another press meanwhile is ignored. */
+  protected readonly patroning = signal<Record<string, boolean>>({});
+  /** The refusal of a patron shown on a person's row, by person id. */
+  protected readonly patronError = signal<Record<string, string>>({});
 
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
@@ -228,6 +262,68 @@ export class PeoplePanel {
     }
     if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
     return total;
+  }
+
+  /** The names of the person's patrons, sorted, comma and space separated. */
+  protected patronNames(p: Person): string {
+    const byId = new Map(this.people.list().map((o) => [o.id, o.name]));
+    return (p.patrons ?? [])
+      .map((id) => byId.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b))
+      .join(', ');
+  }
+
+  /** The person's backing in cents: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
+  protected backing(p: Person): number {
+    const ids = new Set(p.patrons ?? []);
+    return this.people
+      .list()
+      .filter((o) => ids.has(o.id))
+      .reduce((s, o) => s + (this.personDue(o) ?? 0), 0);
+  }
+
+  protected setPatronChoice(id: string, patronId: string): void {
+    this.patronChoice.update((m) => ({ ...m, [id]: patronId }));
+    this.setPatronError(id, '');
+  }
+
+  /** Names the chosen person as the person's patron. A refusal shows the error on the row. */
+  protected async addPatron(p: Person): Promise<void> {
+    if (this.patroning()[p.id]) return;
+    this.setPatronError(p.id, '');
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const patronId = this.patronChoice()[p.id] ?? '';
+    if (!patronId) {
+      this.setPatronError(p.id, 'Choose a person to add as a patron.');
+      return;
+    }
+    const user = this.session.user() ?? '';
+    this.patroning.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.addPatron(sheet.id, user, p.id, patronId);
+      this.patronChoice.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setPatronError(p.id, reason || 'The patron could not be added.');
+    } finally {
+      this.patroning.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  private setPatronError(id: string, message: string): void {
+    this.patronError.update((m) => {
+      const next = { ...m };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
   }
 
   /**
@@ -304,6 +400,7 @@ export class PeoplePanel {
   }
 
   private setRowError(id: string, message: string): void {
+    if (!message) this.setPatronError(id, '');
     this.rowError.update((m) => {
       const next = { ...m };
       if (message) next[id] = message;

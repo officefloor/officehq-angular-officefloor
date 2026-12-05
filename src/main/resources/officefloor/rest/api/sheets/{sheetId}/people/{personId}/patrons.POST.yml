@@ -1,0 +1,20 @@
+# Name another person on the sheet as the person's patron. Validate first so a bad body is a 400 before anything is written;
+# refused (400) for the person themselves, someone not on the sheet, or a patron already named.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePatron
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.AddPatron
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPatronAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]
