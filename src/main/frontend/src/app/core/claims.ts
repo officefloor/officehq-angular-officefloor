@@ -192,8 +192,8 @@ export function lateCharge(
 }
 
 /**
- * A claim's due in cents: its figure (null for none) with its late charge on top, then, last, at least the floor
- * in force on its date (`floorCents`). A settled claim's fixed due and a correction take no floor. A claim bound by
+ * A claim's due in cents: its figure (null for none) raised first to at least the floor in force on its date
+ * (`floorCents`), then its late charge worked out on that floored figure on top. A settled claim's fixed due and a correction take no floor. A claim bound by
  * a statement (not settled) shows its bound figure as it is: its due as shown then, late charge and floor included.
  */
 export function dueWithCharge(
@@ -207,9 +207,11 @@ export function dueWithCharge(
 ): number | null {
   if (fig === null) return null;
   if (c.stated && !(c.status === 'SETTLED' && c.settledDue)) return fig;
-  const due = fig + lateCharge(c, fig, today, latePctOn, halfUp, grace);
-  if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) return due;
-  return Math.max(due, floorCents);
+  if (isCorrection(c) || (c.status === 'SETTLED' && c.settledDue)) {
+    return fig + lateCharge(c, fig, today, latePctOn, halfUp, grace);
+  }
+  const floored = Math.max(fig, floorCents);
+  return floored + lateCharge(c, floored, today, latePctOn, halfUp, grace);
 }
 
 /** A correction is a claim with a negative amount: it has no floor and no late charge. */
