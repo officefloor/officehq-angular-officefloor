@@ -1,0 +1,12 @@
+# Choose the people-list columns the user switches off. Validate first so a bad choice is a 400 before anything
+# is written. No audit line.
+validate:
+  class: net.officefloor.hq.app.columns.ValidateColumns
+  next: save
+save:
+  class: net.officefloor.hq.app.columns.SaveColumns
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.columns.RespondWithColumns
+  govern: [ transaction ]

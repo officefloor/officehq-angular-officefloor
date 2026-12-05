@@ -1,0 +1,4 @@
+# The people-list columns the user has switched off (none when never chosen).
+respond:
+  class: net.officefloor.hq.app.columns.RespondWithColumns
+  govern: [ readonly-transaction ]

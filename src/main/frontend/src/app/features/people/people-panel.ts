@@ -6,6 +6,7 @@ import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
 import { Settings } from '../../core/settings';
 import { Pools } from '../../core/pools';
 import { PoolCuts } from '../../core/pool-cuts';
@@ -302,6 +303,20 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       @if (bulkRetireError() && !bulkRetireErrorRow()) {
         <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
       }
+      <fieldset>
+        <legend>Columns shown</legend>
+        @for (c of columnChoices; track c) {
+          <label>
+            <input
+              type="checkbox"
+              [attr.data-testid]="'column-' + c"
+              [checked]="columns.shows(c)"
+              (change)="setColumn(c, checked($event))"
+            />
+            {{ c }}
+          </label>
+        }
+      </fieldset>
       <ul data-testid="person-list">
         @for (p of sortedListed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -332,8 +347,8 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               Down
             </button>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
-            — terms <span data-testid="person-terms">{{ p.terms }}</span>
-            — contact <span data-testid="person-contact">{{ p.contact }}</span>
+            @if (columns.shows('terms')) {— terms <span data-testid="person-terms">{{ p.terms }}</span>}
+            @if (columns.shows('contact')) {— contact <span data-testid="person-contact">{{ p.contact }}</span>}
             @if (p.tags) {<span> — tags </span>}<span data-testid="person-tags">{{ shownPersonTags(p) }}</span>
             @if (p.origin) { — from sheet }<span data-testid="person-origin">{{ p.origin }}</span>
             <button
@@ -363,10 +378,14 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Save grade
             </button>
-            — claimed
-            <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
-            — due
-            <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            @if (columns.shows('claimed')) {
+              — claimed
+              <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
+            }
+            @if (columns.shows('due-total')) {
+              — due
+              <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            }
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             @let split = figures.splitByPerson().get(p.id);
             — settled <span data-testid="person-settled-total">{{ money(split?.settled ?? 0) }}</span>
@@ -382,12 +401,12 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               }}</span>
             }
             @if (overdueByPerson().get(p.id); as o) {
-              — overdue <span data-testid="person-overdue-count">{{ o.count }}</span>
-              totalling <span data-testid="person-overdue-total">{{ money(o.total) }}</span>
+              @if (columns.shows('overdue-count')) {— overdue <span data-testid="person-overdue-count">{{ o.count }}</span>}
+              @if (columns.shows('overdue-total')) {— overdue total <span data-testid="person-overdue-total">{{ money(o.total) }}</span>}
             }
-            — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-            @if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
-            @if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+            @if (columns.shows('statement-count')) {— statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
+            @if (columns.shows('stated-total')) {@if (p.statementCount) {<span> last </span>}<span data-testid="person-stated-total">{{ p.statedTotal }}</span>}
+            @if (columns.shows('statement-date')) {@if (p.statementCount) {<span> on </span>}<span data-testid="person-statement-date">{{ p.statementDate }}</span>}
             <label [for]="'statement-asof-' + p.id">as of</label>
             <input
               type="date"
@@ -414,7 +433,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Cancel statement
             </button>
-            — retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+            @if (columns.shows('retired')) {— retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>}
             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
             <label [for]="'retire-date-' + p.id">Retire from</label>
             <input
@@ -449,7 +468,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               <span data-testid="person-snapshot-line">{{ s }}</span>
             }
             — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
-            — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            @if (columns.shows('hold')) {— on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
             @for (h of p.holds; track $index) {
               <span data-testid="person-hold-line">{{ h.from }} to {{ h.to || 'open' }}</span>
             }
@@ -490,7 +509,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               {{ p.watched ? 'Unwatch' : 'Watch' }}
             </button>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
-            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            @if (columns.shows('aliases')) {— aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>}
             <label [for]="'alias-input-' + p.id">Add alias</label>
             <input
               [id]="'alias-input-' + p.id"
@@ -507,9 +526,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Add alias
             </button>
-            — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
-            — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
-            — excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>
+            @if (columns.shows('patrons')) {— patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>}
+            @if (columns.shows('backing')) {— backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>}
+            @if (columns.shows('excess')) {— excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>}
             <label [for]="'patron-select-' + p.id">Add patron</label>
             <select
               [id]="'patron-select-' + p.id"
@@ -595,6 +614,8 @@ export class PeoplePanel {
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
+  protected readonly columns = inject(UserColumns);
+  protected readonly columnChoices = COLUMNS;
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   /** The date an edited grade is in force from; blank means the sheet's today. */
@@ -1436,6 +1457,11 @@ export class PeoplePanel {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  /** Switches a people-list column on or off for the signed-in user. */
+  protected setColumn(column: Column, shown: boolean): void {
+    void this.columns.set(this.session.user() ?? '', column, shown).catch(() => undefined);
   }
 
   protected checked(e: Event): boolean {
