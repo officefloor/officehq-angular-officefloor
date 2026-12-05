@@ -5,11 +5,13 @@ import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
 import { FROM_PATTERN, PCT_PATTERN, Rates, basisPoints } from '../../core/rates';
 import { Session } from '../../core/session';
+import { ImportRatesBox } from '../import-rates/import-rates-box';
 
 // The sheet's rates: per grade the one in force on the sheet's today, a form that sets a rate
 // (optionally from a date and through a date), and every rate with its from- and to-date.
 @Component({
   selector: 'app-rates-panel',
+  imports: [ImportRatesBox],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -62,6 +64,7 @@ import { Session } from '../../core/session';
       @if (error()) {
         <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
       }
+      <app-import-rates-box />
       <form (submit)="preview($event)">
         <label for="rate-preview-grade">Preview grade</label>
         <select

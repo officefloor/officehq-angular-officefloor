@@ -1,0 +1,19 @@
+# Import lines of grade,rate,from,to: every line is checked first with the rate form's rules; when any fails,
+# nothing is set (refused). Otherwise each is set in order exactly as the rate form sets one (RATE_SET).
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRateImport
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: set
+set:
+  class: net.officefloor.hq.app.rate.SetImportedRates
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRateImport
+  govern: [ transaction ]

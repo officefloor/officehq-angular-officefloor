@@ -107,6 +107,22 @@ export class Rates {
     );
     this.list.update((l) => [...l.filter((r) => r.grade !== rate.grade || r.from !== rate.from), rate]);
   }
+
+  /**
+   * Imports lines of grade,rate,from,to: each set in order as the rate form sets one, all or none; rejects (and
+   * changes nothing) when any line is refused. Shows the rates as they now are and gives back how many were set.
+   */
+  async importRates(sheetId: string, user: string, text: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ set: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/rates/import`,
+        { text },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.set(await this.fetch(sheetId, user));
+    return result.set;
+  }
 }
 
 /** A grade's rate in force on a date among these rates only (see Rates.inForce). */
