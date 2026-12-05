@@ -124,6 +124,25 @@ export class People {
     return result.graded;
   }
 
+  /**
+   * Retires the ticked people from a date ("" = the sheet's today), in list order, each as the row's retire does;
+   * rejects (and changes nothing) when refused. Shows the people as they now are, unticks them all and gives back
+   * how many were retired.
+   */
+  async bulkRetire(sheetId: string, user: string, from: string): Promise<number> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ retired: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/bulk-retire`,
+        { ids, from },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    this.list.set(await this.fetch(sheetId, user));
+    return result.retired;
+  }
+
   /** Reads a sheet's people from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Person[]> {
     return firstValueFrom(

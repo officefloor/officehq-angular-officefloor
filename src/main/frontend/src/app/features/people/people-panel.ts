@@ -218,6 +218,27 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
       @if (bulkGradeError() && !bulkGradeErrorRow()) {
         <p role="alert" data-testid="person-error">{{ bulkGradeError() }}</p>
       }
+      <p>
+        <label for="bulk-retire-date">Retire selected people from</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          aria-describedby="bulk-retire-date-hint"
+          [value]="bulkRetireFrom()"
+          (input)="bulkRetireFrom.set(value($event)); clearBulkRetireError()"
+        />
+        <span id="bulk-retire-date-hint">Blank: the sheet's today ({{ today() }})</span>
+        <button type="button" data-testid="bulk-retire" [attr.aria-busy]="bulkRetiring()" (click)="bulkRetire()">
+          Retire selected
+        </button>
+        @if (bulkRetired() !== null) {
+          <span role="status">retired <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
+        }
+      </p>
+      @if (bulkRetireError() && !bulkRetireErrorRow()) {
+        <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
+      }
       <ul data-testid="person-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -568,6 +589,16 @@ export class PeoplePanel {
   /** The row a bulk grade's refusal is shown on (the first ticked person listed); "" when none is listed. */
   protected readonly bulkGradeErrorRow = signal('');
 
+  /** The date a bulk retire retires the ticked people from; blank means the sheet's today. */
+  protected readonly bulkRetireFrom = signal('');
+  /** How many people the last bulk retire retired; null while one runs or before the first. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  /** A bulk retire is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkRetiring = signal(false);
+  protected readonly bulkRetireError = signal('');
+  /** The row a bulk retire's refusal is shown on (the first ticked person listed); "" when none is listed. */
+  protected readonly bulkRetireErrorRow = signal('');
+
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() =>
     this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
@@ -705,6 +736,51 @@ export class PeoplePanel {
   protected selectPerson(id: string, on: boolean): void {
     this.people.select(id, on);
     this.clearBulkGradeError();
+    this.clearBulkRetireError();
+  }
+
+  protected clearBulkRetireError(): void {
+    const row = this.bulkRetireErrorRow();
+    if (row) this.setRowError(row, '');
+    this.bulkRetireError.set('');
+    this.bulkRetireErrorRow.set('');
+  }
+
+  /**
+   * Retires the ticked people from the date typed (blank = the sheet's today) and shows how many were retired.
+   * A refusal shows the error on the first ticked row listed (else above the list).
+   */
+  protected async bulkRetire(): Promise<void> {
+    if (this.bulkRetiring()) return;
+    this.bulkRetired.set(null);
+    this.clearBulkRetireError();
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    const ticked = this.people.selected();
+    const first = this.listed().find((p) => ticked.has(p.id));
+    // A bulk retire is the next action on every ticked row: any refusal left on them goes.
+    for (const id of ticked) this.setRowError(id, '');
+    this.bulkRetiring.set(true);
+    try {
+      const retired = await this.people.bulkRetire(sheet.id, user, this.bulkRetireFrom().trim());
+      try {
+        await this.claims.reload(sheet.id, user);
+      } catch {
+        // the people were retired; the claims show their new figures on the next load
+      }
+      this.bulkRetired.set(retired);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      const message = reason || 'The selected people could not be retired: the date must be yyyy-mm-dd.';
+      this.bulkRetireError.set(message);
+      if (first) {
+        this.bulkRetireErrorRow.set(first.id);
+        this.setRowError(first.id, message);
+      }
+    } finally {
+      this.bulkRetiring.set(false);
+    }
   }
 
   protected clearBulkGradeError(): void {

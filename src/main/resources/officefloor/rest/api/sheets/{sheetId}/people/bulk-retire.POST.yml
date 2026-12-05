@@ -1,0 +1,13 @@
+# Retire the selected people together from a date (blank: the sheet's today), in list order, each exactly as the
+# row's retire does. Validate first so a bad date is a 400 and changes nothing. A viewer, or an archived sheet,
+# changes no one (0), as the other bulk actions.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkRetire
+  next: retire
+retire:
+  class: net.officefloor.hq.app.person.RetireSelectedPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkRetire
+  govern: [ transaction ]
