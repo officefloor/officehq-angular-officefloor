@@ -384,6 +384,12 @@ public class PersonRepository {
                 jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", t, m.get("id"));
             }
         }
+        // crews: the other takes over their lead and memberships (never a member of a crew they lead, nor twice)
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE lead_id = ?", t, f);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND (crew_id IN (SELECT id FROM crew WHERE lead_id = ?)"
+                + " OR crew_id IN (SELECT crew_id FROM crew_member WHERE person_id = ?))", f, t, t);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE person_id = ?", t, f);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND crew_id IN (SELECT id FROM crew WHERE lead_id = ?)", t, t);
         for (java.util.Map<String, Object> m : jdbc.queryForList(
                 "SELECT period_id, total_cents, carried_cents FROM period_person_total WHERE person_id = ?", f)) {
             Object period = m.get("period_id");
@@ -432,13 +438,15 @@ public class PersonRepository {
 
     /**
      * Moves the person to another sheet (their claims moved separately): their grades, terms, contact, aliases and plans
-     * go with them; their patron links (both ways), pool memberships, closed-period figures, holds and watches are
+     * go with them; their patron links (both ways), pool memberships, crew memberships (and the crews they lead), closed-period figures, holds and watches are
      * dropped, while their statements go with them; they keep the sheet they came from.
      */
     public void transfer(Person person, String toSheetId) {
         long id = person.id();
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM crew WHERE lead_id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);

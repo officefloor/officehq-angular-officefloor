@@ -1,0 +1,18 @@
+# Add a crew, then answer the sheet's crews. A refused one is a 400 and writes nothing.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrew
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.crew.SaveCrew
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.crew.RespondWithCrews
+  govern: [ transaction ]

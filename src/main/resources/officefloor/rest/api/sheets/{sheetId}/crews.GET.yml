@@ -1,0 +1,4 @@
+# The sheet's crews with their leads and members, in the order added (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.crew.RespondWithCrews
+  govern: [ readonly-transaction ]

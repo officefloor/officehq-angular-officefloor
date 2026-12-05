@@ -131,6 +131,23 @@ public class SheetCloneRepository {
                     m.memberPool() == null ? null : pools.get(m.memberPool()), m.id());
         }
 
+        // crews, their leads and members
+        Map<Long, Long> crews = new HashMap<>();
+        for (Long id : ids("SELECT id FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
+            Long lead = jdbc.queryForObject("SELECT lead_id FROM crew WHERE id = ?", Long.class, id);
+            if (lead == null || people.get(lead) == null) continue;
+            crews.put(id, insertCopy("INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, ? FROM crew WHERE id = ?",
+                    to, people.get(lead), id));
+        }
+        jdbc.query("SELECT m.crew_id, m.person_id FROM crew_member m JOIN crew c ON c.id = m.crew_id"
+                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
+                    Long crew = crews.get(rs.getLong(1));
+                    Long person = people.get(rs.getLong(2));
+                    if (crew != null && person != null) {
+                        jdbc.update("INSERT INTO crew_member (crew_id, person_id) VALUES (?, ?)", crew, person);
+                    }
+                }, from);
+
         // periods, all open
         for (Long id : ids("SELECT id FROM period WHERE sheet_id = ? ORDER BY id", from)) {
             jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap)"
