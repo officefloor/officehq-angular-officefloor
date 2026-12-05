@@ -18,19 +18,21 @@ import net.officefloor.hq.app.setting.SettingsRepository;
  * and policy date as set (null: blank), with the sheet's today when the change was made; and its periods, each
  * claim's status log lines (by claim id), the roles, the permission matrix as set, the period numbering date
  * (null: off), the grace days (null: off), the delegations, every watch (by user, the people's ids) and whether
- * it was archived, the entry date (null: off), and the reason each voided claim was voided with (by claim id).
+ * it was archived, the entry date (null: off), the reason each voided claim was voided with (by claim id), the pot
+ * in cents (null: none) and the pools with their members (null for a snapshot taken before they were kept).
  */
 public record SheetSnapshot(LocalDate today, List<Person> people, List<Claim> claims, List<Rate> rates,
         Map<String, List<SettingsRepository.Dated>> settings, LocalDate policyDateSet, List<Period> periods,
         Map<Long, List<String>> claimLog, List<RoleResponse> roles, Map<String, String> permissions,
         LocalDate periodNumberingFrom, Integer graceDays, List<DelegationResponse> delegations,
         Map<String, Set<Long>> watches, boolean archived, LocalDate entryDate,
-        Map<Long, String> voidReasons) implements Serializable {
+        Map<Long, String> voidReasons, Long pot, List<net.officefloor.hq.app.pool.PoolResponse> pools)
+        implements Serializable {
 
     /** A sheet before any change was made to it: nothing on it, nothing set. */
     public static SheetSnapshot empty(LocalDate today) {
         return new SheetSnapshot(today, List.of(), List.of(), List.of(), Map.of(), null, List.of(), Map.of(),
-                List.of(), Map.of(), null, null, List.of(), Map.of(), false, null, Map.of());
+                List.of(), Map.of(), null, null, List.of(), Map.of(), false, null, Map.of(), null, List.of());
     }
 
     /** The reason the claim was voided with then, or null when none (also for a snapshot taken before they were kept). */

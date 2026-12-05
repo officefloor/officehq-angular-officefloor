@@ -42,9 +42,11 @@ public class SheetHistory {
     private final SheetRepository sheets;
     private final ClaimLog log;
     private final WatchRepository watches;
+    private final net.officefloor.hq.app.pool.PoolRepository pools;
 
     public SheetHistory(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets) {
+            SettingsRepository settings, PeriodRepository periods, ClaimLog log, WatchRepository watches, SheetRepository sheets,
+            net.officefloor.hq.app.pool.PoolRepository pools) {
         this.jdbc = jdbc;
         this.people = people;
         this.claims = claims;
@@ -54,6 +56,7 @@ public class SheetHistory {
         this.log = log;
         this.watches = watches;
         this.sheets = sheets;
+        this.pools = pools;
     }
 
     /** Records the sheet as it now stands, at its today; nothing when the sheet does not exist. */
@@ -72,7 +75,7 @@ public class SheetHistory {
                 new TreeMap<>(settings.permissions(sheetId)), settings.periodNumberingFrom(sheetId),
                 settings.graceDays(sheetId), new ArrayList<>(settings.delegations(sheetId)), watching,
                 sheets.isArchived(sheetId), settings.entryDate(sheetId),
-                new HashMap<>(claims.voidReasons(sheetId)));
+                new HashMap<>(claims.voidReasons(sheetId)), settings.pot(sheetId), new ArrayList<>(pools.list(sheetId)));
         jdbc.update("INSERT INTO sheet_snapshot (sheet_id, today, data) VALUES (?, ?, ?)", sheetId,
                 Date.valueOf(today), serialize(snapshot));
     }

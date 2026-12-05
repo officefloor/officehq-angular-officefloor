@@ -93,7 +93,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 dated(then.settings()), SettingsRepository.money(then.valueOn("proof-threshold", date)),
                 then.permissions(), then.graceDays() == null ? "" : String.valueOf(then.graceDays()),
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
-                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, "", "", "", "",
+                policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
                 SettingsRepository.roundingText(then.rounding(date)),
                 SettingsRepository.money(then.valueOn("review-threshold", date)));
     }
