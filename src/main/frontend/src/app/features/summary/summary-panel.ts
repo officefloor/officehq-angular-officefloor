@@ -6,7 +6,7 @@ import { Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 
 // The sheet's summary: per grade the people on it today (retired people excluded) and their due-totals
-// added up, per period its due-total, and per status how many claims have it — all as the list shows them.
+// added up and how many of them are active, per period its due-total, and per status how many claims have it — all as the list shows them.
 @Component({
   selector: 'app-summary-panel',
   template: `
@@ -15,7 +15,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>By grade</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th><th scope="col">Active</th></tr>
         </thead>
         <tbody>
           @for (g of byGrade(); track g.grade) {
@@ -23,6 +23,7 @@ import { Session } from '../../core/session';
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.due) }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
         </tbody>
@@ -66,13 +67,17 @@ export class SummaryPanel {
   private readonly session = inject(Session);
   protected readonly money = money;
 
-  /** Per grade: the people not retired whose grade in force today is it, and their due-totals (n/a skipped). */
+  /**
+   * Per grade: the people not retired whose grade in force today is it, their due-totals (n/a skipped), and how
+   * many of them are active.
+   */
   protected readonly byGrade = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     return GRADES.map((grade) => {
       const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
       const due = on.reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0);
-      return { grade, count: on.length, due };
+      const active = on.filter((p) => this.figures.activePeople().has(p.id)).length;
+      return { grade, count: on.length, due, active };
     });
   });
 

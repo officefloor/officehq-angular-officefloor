@@ -187,6 +187,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               Retire
             </button>
+            — active <span data-testid="person-active">{{ figures.activePeople().has(p.id) ? 'yes' : 'no' }}</span>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             @for (h of p.holds; track $index) {
               <span data-testid="person-hold-line">{{ h.from }} to {{ h.to || 'open' }}</span>

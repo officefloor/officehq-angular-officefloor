@@ -1,5 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { Claims, cents, dueWithCharge, figure, keepsFigure, money, overdue } from './claims';
+import { Claims, cents, dueWithCharge, figure, isOpen, keepsFigure, money, overdue } from './claims';
 import { People, Person, gradeOn } from './people';
 import { Period, Periods } from './periods';
 import { Rates } from './rates';
@@ -69,6 +69,21 @@ export class Figures {
       totals.push(o.total);
     }
     return { count, total: trimmedSum(totals) };
+  });
+
+  /**
+   * The ids of the people who are active: they have a counted claim (see Claims.countedByPerson) that is OPEN or
+   * PENDING and dated within the 30 days up to and including the sheet's today.
+   */
+  readonly activePeople = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const out = new Set<string>();
+    if (!today) return out;
+    const since = new Date(Date.parse(today + 'T00:00:00Z') - 29 * 86_400_000).toISOString().slice(0, 10);
+    for (const [personId, list] of this.claims.countedByPerson()) {
+      if (list.some((c) => isOpen(c) && since <= c.date && c.date <= today)) out.add(personId);
+    }
+    return out;
   });
 
   /** Per status, in the summary's order: how many claims on the sheet have it. */
