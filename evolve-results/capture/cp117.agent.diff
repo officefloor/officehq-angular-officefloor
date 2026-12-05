@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/app/core/people.ts b/src/main/frontend/src/app/core/people.ts
+index ab89bcd09..4d154eacf 100644
+--- a/src/main/frontend/src/app/core/people.ts
++++ b/src/main/frontend/src/app/core/people.ts
+@@ -80,7 +80,7 @@ export function gradeIn(grades: readonly GradeFrom[], date: string): Grade | und
+   return best?.grade;
+ }
+ 
+-/** The people on the active sheet, in the order they were added. */
++/** The people on the active sheet, in list order (by position; new people go to the end). */
+ @Injectable({ providedIn: 'root' })
+ export class People {
+   private readonly http = inject(HttpClient);
+@@ -293,6 +293,21 @@ export class People {
+     this.list.set(await this.fetch(sheetId, user));
+   }
+ 
++  /**
++   * Moves the person one place up or down the list, swapping them with their neighbour; rejects (and changes
++   * nothing) when refused (the top person moving up, the bottom one down). Shows the people in their new order.
++   */
++  async move(sheetId: string, user: string, id: string, direction: 'up' | 'down'): Promise<void> {
++    const people = await firstValueFrom(
++      this.http.post<Person[]>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/move`,
++        { direction },
++        { headers: headers(user) },
++      ),
++    );
++    this.list.set(people);
++  }
++
+   /** Gives the person an alias; rejects (and changes nothing) when refused. */
+   async addAlias(sheetId: string, user: string, id: string, alias: string): Promise<void> {
+     const person = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 0c84ca936..627a1b4bb 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -227,6 +227,24 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
+               (change)="selectPerson(p.id, checked($event))"
+             />
+             <span data-testid="person-name">{{ p.name }}</span>
++            <button
++              type="button"
++              data-testid="person-move-up"
++              [attr.aria-label]="'Move ' + p.name + ' up'"
++              [attr.aria-busy]="moving()[p.id] ?? false"
++              (click)="move(p, 'up')"
++            >
++              Up
++            </button>
++            <button
++              type="button"
++              data-testid="person-move-down"
++              [attr.aria-label]="'Move ' + p.name + ' down'"
++              [attr.aria-busy]="moving()[p.id] ?? false"
++              (click)="move(p, 'down')"
++            >
++              Down
++            </button>
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+             — terms <span data-testid="person-terms">{{ p.terms }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact }}</span>
+@@ -475,6 +493,9 @@ export class PeoplePanel {
+   /** The date typed for a statement to be taken as of, by person id ("" = now). */
+   protected readonly statementAsOf = signal<Record<string, string>>({});
+ 
++  /** A move up or down is waiting for its answer, by person id; another press meanwhile is ignored. */
++  protected readonly moving = signal<Record<string, boolean>>({});
++
+   /** The from-date typed for retiring a person, by person id. */
+   protected readonly retireDate = signal<Record<string, string>>({});
+   /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
+@@ -701,7 +722,8 @@ export class PeoplePanel {
+     const user = this.session.user() ?? '';
+     const ticked = this.people.selected();
+     const first = this.listed().find((p) => ticked.has(p.id));
+-    if (first) this.setRowError(first.id, '');
++    // A bulk grade is the next action on every ticked row: any refusal left on them goes.
++    for (const id of ticked) this.setRowError(id, '');
+     this.bulkGrading.set(true);
+     try {
+       const graded = await this.people.bulkGrade(sheet.id, user, this.bulkGradeChoice(), this.bulkGradeFrom().trim());
+@@ -952,6 +974,24 @@ export class PeoplePanel {
+     }
+   }
+ 
++  /** Moves the person one place up or down the list. A refusal shows the error on the row. */
++  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
++    if (this.moving()[p.id]) return;
++    this.setRowError(p.id, '');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const user = this.session.user() ?? '';
++    this.moving.update((m) => ({ ...m, [p.id]: true }));
++    try {
++      await this.people.move(sheet.id, user, p.id, direction);
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.setRowError(p.id, reason || `The person could not be moved ${direction}.`);
++    } finally {
++      this.moving.update((m) => ({ ...m, [p.id]: false }));
++    }
++  }
++
+   protected setRetireDate(id: string, date: string): void {
+     this.retireDate.update((m) => ({ ...m, [id]: date }));
+     this.setRowError(id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+index ff49d8c0e..bc121b260 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+@@ -18,7 +18,7 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Opens each selected claim in list order (people in the order they were added, newest claim first within a
++ * Opens each selected claim in list order (people in list position order, newest claim first within a
+  * person), exactly as opening it alone would — numbering it and auditing CLAIM_OPENED then what it moved
+  * (ROLLUP, TOTALS). A selected claim that cannot be opened (not on the sheet, dated in a closed period, a
+  * status that does not allow it, or an empty note with its due above the note threshold) is left as it is and counted as refused.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
+index 502d47718..b83b6300d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignSelectedClaims.java
+@@ -17,7 +17,7 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Moves each selected claim to the chosen person in list order (people in the order they were added, newest claim
++ * Moves each selected claim to the chosen person in list order (people in list position order, newest claim
+  * first within a person), exactly as moving it alone would — auditing CLAIM_REASSIGNED then what it moved (ROLLUP,
+  * TOTALS). A selected claim that cannot be moved (not on the sheet, dated in a closed period, a status, user or
+  * retirement that does not allow it) is left as it is and counted as refused.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+index dda081a3e..e19a05299 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleSelectedClaims.java
+@@ -20,7 +20,7 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Settles each selected claim in list order (people in the order they were added, newest claim first within a
++ * Settles each selected claim in list order (people in list position order, newest claim first within a
+  * person), exactly as settling it alone would — fixing its due (or moving it to PENDING above a clerk's limit)
+  * and auditing CLAIM_SETTLED / CLAIM_PENDING then what it moved (ROLLUP, TOTALS). A claim that goes to PENDING
+  * counts as settled. A bulk settle that settles at least one claim is a batch, numbered 1, 2, ... on the sheet in
+diff --git a/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java b/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
+index 80f315a40..360dfab4e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
+@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Gives each selected person, in list order (the order they were added), the grade from the from-date exactly as
++ * Gives each selected person, in list order (by position), the grade from the from-date exactly as
+  * saving the person form with it would: the grade is recorded from its from-date (blank: the sheet's today) —
+  * except that the grade in force on the sheet's today with a blank from-date records nothing — the person's
+  * version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS) are audited. Ids not of a person on the
+diff --git a/src/main/java/net/officefloor/hq/app/person/MovePerson.java b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+new file mode 100644
+index 000000000..0572b626b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Swaps the person with the one above (up) or below (down) them in the list and audits PERSON_MOVED name= position=
++ * (their new position, counting from 1); refused (nothing written) for the top row moving up or the bottom row down.
++ */
++public class MovePerson {
++    public void apply(@RequestBody(required = false) MoveRequest body, @Val Person person,
++            HttpServletRequest request, PersonRepository repository, Audit audit) throws InvalidPersonException {
++        String direction = body == null || body.direction() == null ? "" : body.direction().trim().toLowerCase();
++        boolean up;
++        if (direction.equals("up")) up = true;
++        else if (direction.equals("down")) up = false;
++        else throw new InvalidPersonException("A person can only be moved up or down.");
++        int position = repository.move(person.sheetId(), person.id(), up);
++        if (position < 0) {
++            throw new InvalidPersonException(up ? "The top person cannot move up." : "The bottom person cannot move down.");
++        }
++        audit.record(AuditLine.of("PERSON_MOVED", person.sheetId(), AuditLine.user(request),
++                "name=" + person.name(), "position=" + position));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MoveRequest.java b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+new file mode 100644
+index 000000000..536cf5173
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of a move: "up" or "down" the list. */
++public record MoveRequest(String direction) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index c2dc95ab6..8548a3dce 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -88,9 +88,9 @@ public class PersonRepository {
+         return java.util.Arrays.stream(joined.split(",")).map(String::trim).map(Long::valueOf).toList();
+     }
+ 
+-    /** The sheet's people in the order they were added. */
++    /** The sheet's people in list order (by position). */
+     public List<Person> list(String sheetId) {
+-        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
++        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY list_position, id",
+                 PersonRepository::map, sheetId);
+     }
+ 
+@@ -179,13 +179,15 @@ public class PersonRepository {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
++                    "INSERT INTO person (sheet_id, name, grade, terms, contact, list_position) VALUES (?, ?, ?, ?, ?,"
++                            + " (SELECT COALESCE(MAX(p.list_position), 0) + 1 FROM person p WHERE p.sheet_id = ?))",
+                     new String[] {"id"});
+             ps.setString(1, sheetId);
+             ps.setString(2, name);
+             ps.setString(3, grade);
+             ps.setObject(4, terms, java.sql.Types.INTEGER);
+             ps.setString(5, contact);
++            ps.setString(6, sheetId);
+             return ps;
+         }, keys);
+         long id = keys.getKey().longValue();
+@@ -193,6 +195,29 @@ public class PersonRepository {
+         return find(sheetId, id);
+     }
+ 
++    /**
++     * Swaps the person with the one above (up) or below them in the list; gives back their new position counting
++     * from 1, or -1 (nothing changed) when they are already at the top (up) or bottom (down).
++     */
++    public int move(String sheetId, long id, boolean up) {
++        List<long[]> rows = jdbc.query("SELECT id, list_position FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE",
++                (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)}, sheetId);
++        int at = -1;
++        for (int i = 0; i < rows.size(); i++) {
++            if (rows.get(i)[0] == id) at = i;
++        }
++        int to = up ? at - 1 : at + 1;
++        if (at < 0 || to < 0 || to >= rows.size()) return -1;
++        // Renumber the whole list 1..n with the two swapped, so equal or gapped positions cannot leave them unmoved.
++        java.util.Collections.swap(rows, at, to);
++        for (int i = 0; i < rows.size(); i++) {
++            if (rows.get(i)[1] != i + 1) {
++                jdbc.update("UPDATE person SET list_position = ? WHERE id = ?", i + 1, rows.get(i)[0]);
++            }
++        }
++        return to + 1;
++    }
++
+     /**
+      * Changes a person's name and bumps their version, only when they are still at {@code version};
+      * false (nothing changed) when someone has saved them since.
+@@ -345,7 +370,9 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
++        Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
++                Long.class, toSheetId);
+         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
+-                + " statement_date = NULL, version = version + 1 WHERE id = ?", toSheetId, id);
++                + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index f6c6a1bf0..315ca017f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -12,7 +12,7 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Responds with the sheet's people in the order they were added, each watched or not by the signed-in user; at
++ * Responds with the sheet's people in list position order, each watched or not by the signed-in user; at
+  * the screen's as-of date, as they stood at the end of it; each with whether their name or an alias is used on
+  * another sheet of the sheet's tree.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 101a12e3d..255e6e17d 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
+ 
+ /**
+  * Works out a sheet's figures as the screen shows them (a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
+- * person whose claimed, due-total or overdue-total changed (people in the order they were added; a new person
++ * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
+  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed.
+  */
+ @Service
+diff --git a/src/main/resources/db/migration/V68__person_position.sql b/src/main/resources/db/migration/V68__person_position.sql
+new file mode 100644
+index 000000000..56768991d
+--- /dev/null
++++ b/src/main/resources/db/migration/V68__person_position.sql
+@@ -0,0 +1,6 @@
++-- A person's position in the sheet's list (lowest first). Existing people keep the order they were added in;
++-- a new person goes to the end; moving a person up or down swaps positions with the neighbour.
++ALTER TABLE person ADD COLUMN list_position BIGINT;
++UPDATE person SET list_position = id;
++ALTER TABLE person ALTER COLUMN list_position SET NOT NULL;
++CREATE INDEX person_sheet_position ON person (sheet_id, list_position, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+new file mode 100644
+index 000000000..0e37428fa
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+@@ -0,0 +1,15 @@
++# Move a person up or down the list (body: direction up/down), swapping them with the neighbour; 400 at the top/bottom.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: load
++load:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.MovePerson
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPeople
++  govern: [ transaction ]
