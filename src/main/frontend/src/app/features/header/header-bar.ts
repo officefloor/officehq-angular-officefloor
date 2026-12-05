@@ -4,12 +4,15 @@ import { Consolidated } from '../../core/consolidated';
 import { Figures } from '../../core/figures';
 import { People } from '../../core/people';
 import { Session } from '../../core/session';
+import { Settings } from '../../core/settings';
 
 // The header shown at all times: the people on the sheet (retired included), the claims per status
 // as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
 // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
 // overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
-// due-totals of the crews that person leads, added up, when they lead one.
+// due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
+// many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
+// they stood then, for the role the user had then.
 @Component({
   selector: 'app-header-bar',
   template: `
@@ -60,6 +63,20 @@ import { Session } from '../../core/session';
           <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
         </div>
       </dl>
+      <dl class="counters" aria-label="Steward dashboard">
+        <div>
+          <dt>Pending to approve</dt>
+          <dd data-testid="dash-pending-count">{{ dashboard()?.pending ?? '' }}</dd>
+        </div>
+        <div>
+          <dt>Awaiting review</dt>
+          <dd data-testid="dash-review-count">{{ dashboard()?.review ?? '' }}</dd>
+        </div>
+        <div>
+          <dt>Overdue</dt>
+          <dd data-testid="dash-overdue-count">{{ dashboard()?.overdue ?? '' }}</dd>
+        </div>
+      </dl>
     </header>
   `,
   styles: `
@@ -73,6 +90,7 @@ export class HeaderBar {
   protected readonly figures = inject(Figures);
   protected readonly consolidated = inject(Consolidated);
   private readonly session = inject(Session);
+  private readonly settings = inject(Settings);
   protected readonly money = money;
 
   /** The person on the sheet whose name or an alias is the signed-in user's name, compared ignoring case; none when no such person. */
@@ -88,6 +106,26 @@ export class HeaderBar {
     const me = this.me();
     const due = me ? this.figures.crewLeadDue(me) : null;
     return due === null ? '' : money(due);
+  });
+
+  /**
+   * Whether the signed-in user acts as a steward on the sheet's today (the as-of date when one is set): their own
+   * role is steward, or a delegation of the steward role to them is in force on it.
+   */
+  private readonly steward = computed(() => {
+    const user = (this.session.user() ?? '').trim();
+    const today = this.session.sheet()?.today ?? '';
+    if (!user) return false;
+    const current = this.settings.current();
+    if (current.roles.some((r) => r.user === user && r.role === 'steward')) return true;
+    return !!today && (current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to);
+  });
+
+  /** The steward's dashboard counts; none (blank cells) for anyone who is not a steward. */
+  protected readonly dashboard = computed(() => {
+    if (!this.steward()) return null;
+    const count = (status: string) => this.figures.statusCounts().find((s) => s.status === status)?.count ?? 0;
+    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.figures.sheetOverdue().count };
   });
 
   protected shown(c: number | null): string {

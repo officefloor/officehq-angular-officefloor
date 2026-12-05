@@ -90,6 +90,26 @@ public class SheetHistory {
         return found.isEmpty() ? null : deserialize(found.get(0));
     }
 
+    /**
+     * The id of the snapshot that is the sheet as it stood at the end of a date (see {@link #asOf}); null when no
+     * change was made by then.
+     */
+    public Long asOfId(String sheetId, LocalDate date) {
+        List<Long> found = jdbc.queryForList("SELECT id FROM sheet_snapshot WHERE sheet_id = ? AND today <= ?"
+                + " ORDER BY id DESC LIMIT 1", Long.class, sheetId, Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * The sheet as it stood when the snapshot with this id (of any sheet) was taken: its latest snapshot taken by
+     * then, whatever its today; an empty sheet (at {@code date}) when none was.
+     */
+    public SheetSnapshot atOrEmpty(String sheetId, long snapshotId, LocalDate date) {
+        List<byte[]> found = jdbc.query("SELECT data FROM sheet_snapshot WHERE sheet_id = ? AND id <= ?"
+                + " ORDER BY id DESC LIMIT 1", (rs, i) -> rs.getBytes(1), sheetId, snapshotId);
+        return found.isEmpty() ? SheetSnapshot.empty(date) : deserialize(found.get(0));
+    }
+
     /** The sheet as it stood at the end of a date (see {@link #asOf}); an empty sheet when no change was made by then. */
     public SheetSnapshot asOfOrEmpty(String sheetId, LocalDate date) {
         SheetSnapshot found = asOf(sheetId, date);

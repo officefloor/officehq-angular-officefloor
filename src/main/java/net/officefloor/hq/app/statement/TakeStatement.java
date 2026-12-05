@@ -106,7 +106,7 @@ public class TakeStatement {
         }
         Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
                 !kept && Rate.inForce(rates, was.gradeOn(date), date).isEmpty() ? null : total, then.cap(date));
-        people.recordStatement(person.id(), dueTotal, date);
+        people.recordStatement(person.id(), dueTotal, date, today);
         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, bound.size(), date);
     }
 }

@@ -10,15 +10,22 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Responds with the rates of the sheet's parent sheets: one list per level, the parent first, up to three levels
- * up (none when the sheet has no parent); at the screen's as-of date, each parent's rates as they stood at the end
- * of it.
+ * up (none when the sheet has no parent); at the screen's as-of date, each parent's rates as they stood when the
+ * sheet was as it stood at the end of that date (none when no change had been made to the sheet by then).
  */
 public class RespondWithInheritedRates {
     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
             RateRepository repository, SheetHistory history, ObjectResponse<List<List<RateResponse>>> response) {
         LocalDate asOf = AsOfView.of(request);
-        List<List<Rate>> levels = asOf == null ? repository.inherited(sheetId.trim())
-                : repository.inherited(sheetId.trim(), parent -> history.asOfOrEmpty(parent, asOf).rates());
+        String sheet = sheetId.trim();
+        List<List<Rate>> levels;
+        if (asOf == null) {
+            levels = repository.inherited(sheet);
+        } else {
+            Long at = history.asOfId(sheet, asOf);
+            levels = at == null ? List.of()
+                    : repository.inherited(sheet, parent -> history.atOrEmpty(parent, at, asOf).rates());
+        }
         response.send(levels.stream().map(level -> level.stream().map(RateResponse::from).toList()).toList());
     }
 }

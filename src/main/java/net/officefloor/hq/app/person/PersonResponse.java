@@ -14,7 +14,7 @@ import net.officefloor.hq.app.claim.Claim;
  * {@code pastRetirements} each past retirement (from, to the day unretired), in the order they ended; {@code tags} their
  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
  * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
- * ("<statement date> <due-total>"), oldest first.
+ * ("<statement date> <due-total>"), in the order taken (by the sheet's today each was taken on).
  */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,

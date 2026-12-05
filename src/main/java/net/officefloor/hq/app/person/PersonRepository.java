@@ -29,7 +29,7 @@ public class PersonRepository {
                     + " (SELECT LISTAGG(CAST(ps.left_date AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_cents AS VARCHAR), 'n/a'), ',')"
                     + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
                     + " (SELECT LISTAGG(CAST(st.statement_date AS VARCHAR) || ' ' || COALESCE(CAST(st.total_cents AS VARCHAR), 'n/a'), ',')"
-                    + " WITHIN GROUP (ORDER BY st.statement_date, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
+                    + " WITHIN GROUP (ORDER BY st.taken_on, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
                     + " (SELECT LISTAGG(CAST(pt.from_date AS VARCHAR) || ':' || COALESCE(CAST(pt.days AS VARCHAR), ''), ',')"
                     + " WITHIN GROUP (ORDER BY pt.from_date) FROM person_terms pt WHERE pt.person_id = person.id) AS terms_list,"
                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
@@ -329,12 +329,20 @@ public class PersonRepository {
         jdbc.queryForList("SELECT id FROM person WHERE id = ? FOR UPDATE", id);
     }
 
-    /** Records a statement: one more in the count, its due-total in cents (null when n/a) and its date. */
+    /** Records a statement taken on the sheet's today: one more in the count, its due-total in cents (null when n/a) and its date. */
     public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
+        recordStatement(id, totalCents, date, date);
+    }
+
+    /**
+     * Records a statement: one more in the count, its due-total in cents (null when n/a) and its date, taken on the
+     * sheet's today {@code takenOn} (later than its date when taken as of an earlier date).
+     */
+    public void recordStatement(long id, Long totalCents, java.time.LocalDate date, java.time.LocalDate takenOn) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
                 + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
-        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date) VALUES (?, ?, ?)",
-                id, totalCents, java.sql.Date.valueOf(date));
+        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date, taken_on) VALUES (?, ?, ?, ?)",
+                id, totalCents, java.sql.Date.valueOf(date), java.sql.Date.valueOf(takenOn));
     }
 
     /**
