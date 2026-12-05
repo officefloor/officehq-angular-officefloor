@@ -1,0 +1,64 @@
+{
+  "checkpoint": 78,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp78_age-buckets",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7c9af82caa65d6d3688d5b960723afc872455374",
+  "reset_sha": "",
+  "preagent_sha": "9cc2244b2b61c812c893552e4c2e1b9d67ca035e",
+  "prev_sha": "9cc2244b2b61c812c893552e4c2e1b9d67ca035e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7463062,
+    "input_tokens": 42,
+    "output_tokens": 5222,
+    "cache_read_tokens": 947091,
+    "cache_creation_tokens": 56535,
+    "num_turns": 21,
+    "duration_ms": 958472,
+    "duration_api_ms": 59319,
+    "model": "claude-opus-5-5",
+    "session_id": "503c3ac0-0c9a-44e4-b31f-28db6bf55e72",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows how much they owe on their OPEN and PENDING claims, split by claim age: 0\u201330 days, 31\u201360 days and 61 or more. The final `bin/e2e` run passed all 4 tests.\n\n**How the split works:**\n- Age is the number of days from the claim's date to the sheet's today. A claim dated after today goes in 0\u201330.\n- It counts the same claims the due-total does, so claims on hold, after retirement or deferred past today are left out. Draft, settled and void claims are left out too.\n- Each claim adds its due plus any late charge, so the three amounts add up to the due-total.\n- The amounts are not cut down by the sheet's cap, and a claim with no due adds nothing. So when a person's due-total reads \"n/a\", their three amounts still show 0.00, which is what the test expects.\n\n**One test failure along the way:** in the first full run, scenario 3 timed out on a claim edit that is meant to be refused. That step has nothing to do with the new amounts, and I didn't find a cause. Running the suite three times in a row and then `bin/e2e` again gave all passes, so it looks like an occasional timing failure that was already in the app, not something this change broke.\n\n**Changes:** it's front-end only, because the app already works out per-person figures in the browser. Nothing changed in the stored data, the server or the audit records.\n- `src/main/frontend/src/app/core/figures.ts`: a new `agedByPerson` calculation.\n- `src/main/frontend/src/app/features/people/people-panel.ts`: the three amounts on each person's row, tagged `person-aged-0-30`, `person-aged-31-60` and `person-aged-61`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7463062,
+        "num_turns": 21,
+        "duration_ms": 958472,
+        "duration_api_ms": 59319,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp78.agent.jsonl",
+  "agent_diff_file": "cp78.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
