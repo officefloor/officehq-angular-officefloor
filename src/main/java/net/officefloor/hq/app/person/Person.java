@@ -8,8 +8,8 @@ import java.util.List;
  * {@code grades} — at a version bumped on every edit, with how many
  * statements they have had, the last one's due-total in cents (null when n/a or none) and its date (null when none),
  * the date they are retired from (null when not retired; set means retired at once, whatever the date), and
- * their holds (each from a from-date to an optional to-date: their OPEN and PENDING claims dated within one, and not bound
- * by a statement, count in no live total), and the ids of
+ * their holds (each from a from-date to an optional to-date: a person held on a day gets no pool cut that day;
+ * their claims count in every total all the same), and the ids of
  * the people they have named as their patrons, and their contact (null when none), and their aliases sorted as names
  * are compared, and the sheet they were transferred from (null when never transferred), and their past retirements
  * (each from its from-date to the day they were unretired), in the order they ended, and their tags (lower-cased,
@@ -124,12 +124,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
-     * Whether a claim of theirs is left out of the live totals as held or retired: it is OPEN or PENDING, not bound
-     * by a statement, and held itself, or dated within one of their holds, or their retirement date is reached on
-     * {@code today}.
+     * Whether a claim of theirs is left out of the live totals as retired: it is OPEN or PENDING, not bound by a
+     * statement, and their retirement date is reached on {@code today}. A hold (theirs or the claim's) leaves
+     * nothing out: it only takes them out of the pools' cuts.
      */
     public boolean leftOut(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
-        return c.status().isOpen() && !c.stated() && (c.held() || heldOn(c.date()) || retiredOn(today));
+        return c.status().isOpen() && !c.stated() && retiredOn(today);
     }
 
     /**
@@ -142,7 +142,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
-     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
+     * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as retired
      * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
      */
     public boolean countsLive(net.officefloor.hq.app.claim.Claim c, LocalDate today) {

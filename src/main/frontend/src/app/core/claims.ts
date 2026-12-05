@@ -61,7 +61,7 @@ export interface Claim {
   mark?: number;
   /** A steward waived its late charge: from then on it bears none, whatever its overdue state. */
   waived?: boolean;
-  /** Held: while OPEN or PENDING and not bound by a statement, it counts in no live total. */
+  /** Held: a mark only; a held claim counts in every total all the same. */
   held?: boolean;
 }
 
@@ -284,7 +284,7 @@ export class Claims {
   }
 
   /**
-   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as held or retired
+   * The claims that count toward the live totals: OPEN, PENDING and SETTLED, but not one left out as retired
    * (see leftOut), nor one deferred past the sheet's today.
    */
   private readonly counted = computed(() => {
@@ -310,22 +310,17 @@ export class Claims {
   }
 
   /**
-   * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
-   * held itself, or dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
+   * Whether a claim is left out of the live totals: only as retired (see retiredOut). A hold — the claim's or its
+   * person's — leaves nothing out of any total; it only takes the person out of the pools' cuts.
    */
   private leftOut(c: Claim, today: string): boolean {
-    if (!isOpen(c) || c.stated) return false;
-    if (c.held) return true;
-    const person = this.people.list().find((p) => p.id === c.personId);
-    if (!person) return false;
-    if (person.retiredFrom && today && today >= person.retiredFrom) return true;
-    return person.holds.some((h) => h.from <= c.date && (!h.to || c.date <= h.to));
+    return this.retiredOut(c, today);
   }
 
   /**
    * Whether a claim counts toward a period ending on a day (yyyy-mm-dd): the status it had at the end of that
    * day (see statusAt) is OPEN, PENDING or SETTLED, and the live rules do not leave it out — deferred past the
-   * sheet's today, or left out as held or retired (see leftOut).
+   * sheet's today, or left out as retired (see leftOut).
    */
   countsAtEnd(c: Claim, end: string): boolean {
     const status = statusAt(c, end);

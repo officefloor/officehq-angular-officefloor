@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims held, or dated within one of their holds, still count in their claimed but in no due figure; all of them once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
@@ -112,7 +112,7 @@ public class Rollup {
      * added (0 with nothing that counts): their claims due by in it (their period is that of their due-by) counted by the status each had at the end of
      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
      * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
-     * dated within one of their holds or their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
+     * their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
      * else its live due at its person's grade's rate in force on its date (a claim with no figure adds nothing) —
      * with its late charge on the sheet's today on top.
      */
