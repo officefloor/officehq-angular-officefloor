@@ -108,16 +108,34 @@ public class RateRepository {
         return inherited(sheetId, this::list);
     }
 
-    /** The parent sheets' rates as read by `rates` (by sheet id), nearest first, up to three levels up. */
+    /**
+     * The parent sheets' rates as read by `rates` (by sheet id), nearest first, up to three levels up; then, when the
+     * sheet was cloned, the rates of the sheet it was cloned from, followed in the same way by that sheet's parents
+     * and source.
+     */
     public List<List<Rate>> inherited(String sheetId, java.util.function.Function<String, List<Rate>> rates) {
         List<List<Rate>> out = new java.util.ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
-        String at = parent(sheetId);
-        while (at != null && out.size() < PARENT_LEVELS && seen.add(at)) {
-            out.add(rates.apply(at));
-            at = parent(at);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String sheet = sheetId;
+        boolean first = true;
+        while (sheet != null && seen.add(sheet)) {
+            if (!first) out.add(rates.apply(sheet));
+            first = false;
+            String at = parent(sheet);
+            java.util.Set<String> visited = new java.util.HashSet<>(List.of(sheet));
+            int levels = 0;
+            while (at != null && levels < PARENT_LEVELS && visited.add(at)) {
+                out.add(rates.apply(at));
+                levels++;
+                at = parent(at);
+            }
+            sheet = source(sheet);
         }
         return out;
+    }
+
+    private String source(String sheetId) {
+        return jdbc.query("SELECT cloned_from FROM sheet WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, sheetId);
     }
 
     private String parent(String sheetId) {

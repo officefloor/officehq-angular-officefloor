@@ -64,7 +64,10 @@ export class Rates {
 
   readonly list = signal<Rate[]>([]);
 
-  /** The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up). */
+  /**
+   * The rates of the sheet's parent sheets, one list per level, the parent first (up to three levels up); then, for
+   * a cloned sheet, the sheet it was cloned from and, in the same way, that sheet's parents and source.
+   */
   readonly inherited = signal<Rate[][]>([]);
 
   /** The rates, by grade then from-date (the one from the beginning of time first). */
