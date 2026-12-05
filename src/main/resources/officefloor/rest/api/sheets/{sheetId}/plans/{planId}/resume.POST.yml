@@ -1,0 +1,24 @@
+# Resume a plan on the sheet's today (PLAN_RESUMED name= start=). A date on or after the day it was paused and before
+# the day it was resumed is skipped. Resuming a running plan is refused (400), as is a viewer or an archived sheet.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: plan
+plan:
+  class: net.officefloor.hq.app.plan.LoadPlan
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.plan.ResumePlan
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.plan.RecordPlanResumed
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlan
+  govern: [ transaction ]

@@ -23,9 +23,29 @@ public class PlanRepository {
     }
 
     private List<Plan> query(String where, Object... args) {
-        return jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
-                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9)),
-                args);
+        List<Plan> found = jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
+                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8), rs.getInt(9),
+                List.of()), args);
+        return found.stream().map(p -> new Plan(p.id(), p.sheetId(), p.personId(), p.amountCents(), p.start(), p.every(),
+                p.end(), p.generated(), p.day(), pauses(p.id()))).toList();
+    }
+
+    /** The plan's pauses, in the order they were made. */
+    private List<PlanPause> pauses(long planId) {
+        return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
+                (rs, i) -> new PlanPause(rs.getDate(1).toLocalDate(),
+                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate()), planId);
+    }
+
+    /** Pauses the plan from the day given. */
+    public void pause(long planId, LocalDate on) {
+        jdbc.update("INSERT INTO plan_pause (plan_id, paused_on) VALUES (?, ?)", planId, Date.valueOf(on));
+    }
+
+    /** Resumes the plan's open pause on the day given. */
+    public void resume(long planId, LocalDate on) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL", Date.valueOf(on),
+                planId);
     }
 
     /** The sheet's plans, in the order they were added. */

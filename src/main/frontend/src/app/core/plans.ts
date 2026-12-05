@@ -18,6 +18,8 @@ export interface Plan {
   day: number | null;
   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
   nextDates: string;
+  /** Whether the plan is paused now (paused and not yet resumed): its dates from the pause on are skipped. */
+  paused: boolean;
 }
 
 /** The plan form's fields as typed. */
@@ -58,6 +60,21 @@ export class Plans {
       ),
     );
     this.list.update((l) => [...l, plan]);
+  }
+
+  /**
+   * Pauses (true) or resumes (false) a plan on the sheet's today and shows it as now stored; rejects (and changes
+   * nothing) when refused: pausing a paused plan or resuming a running one.
+   */
+  async setPaused(sheetId: string, user: string, planId: string, paused: boolean): Promise<void> {
+    const plan = await firstValueFrom(
+      this.http.post<Plan>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/plans/${encodeURIComponent(planId)}/${paused ? 'pause' : 'resume'}`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
   }
 
   /** Makes the claims every plan is due; shows them and the plans' counts, and gives back how many were made. */

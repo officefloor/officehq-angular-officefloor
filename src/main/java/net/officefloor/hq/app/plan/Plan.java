@@ -4,17 +4,28 @@ import java.time.LocalDate;
 
 /**
  * A person's plan: an amount in cents, a start date, either every N days (at least 1, day 0) or monthly on a day of
- * the month (1 to 31, every 0), and an end date (not before the start), with how many claims it has made so far.
+ * the month (1 to 31, every 0), and an end date (not before the start), with how many claims it has made so far
+ * and its pauses (a date in a pause is skipped).
  */
 public record Plan(long id, String sheetId, long personId, long amountCents, LocalDate start, int every,
-        LocalDate end, int generated, int day) {
+        LocalDate end, int generated, int day, java.util.List<PlanPause> pauses) {
+
+    /** Whether the plan is paused now (paused and not yet resumed). */
+    public boolean paused() {
+        return pauses.stream().anyMatch(p -> p.resumedOn() == null);
+    }
+
+    /** Whether the plan date falls in one of the plan's pauses and so is skipped. */
+    public boolean skipped(LocalDate d) {
+        return pauses.stream().anyMatch(p -> p.skips(d));
+    }
 
     /** Whether the plan runs monthly on a day of the month rather than every N days. */
     public boolean monthly() {
         return day > 0;
     }
 
-    /** The plan's dates from its start up to and including the last date, in date order. */
+    /** The plan's dates from its start up to and including the last date, in date order, skipped (paused) dates left out. */
     public java.util.List<LocalDate> dates(LocalDate last) {
         java.util.List<LocalDate> out = new java.util.ArrayList<>();
         if (monthly()) {
@@ -29,11 +40,13 @@ public record Plan(long id, String sheetId, long personId, long amountCents, Loc
                 out.add(d);
             }
         }
+        out.removeIf(this::skipped);
         return out;
     }
 
-    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order. */
+    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order; none while paused. */
     public java.util.List<LocalDate> nextDates(LocalDate today, int count) {
+        if (paused()) return java.util.List.of();
         return dates(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
     }
 }

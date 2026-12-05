@@ -16,7 +16,7 @@ import { Session } from '../../core/session';
         inputmode="decimal"
         data-testid="plan-form-amount"
         [value]="amount()"
-        (input)="amount.set(value($event)); error.set('')"
+        (input)="amount.set(value($event)); clearErrors()"
       />
       <label [for]="'plan-start-' + personId()">Start</label>
       <input
@@ -24,7 +24,7 @@ import { Session } from '../../core/session';
         type="date"
         data-testid="plan-form-start"
         [value]="start()"
-        (input)="start.set(value($event)); error.set('')"
+        (input)="start.set(value($event)); clearErrors()"
       />
       <label [for]="'plan-every-' + personId()">Every (days)</label>
       <input
@@ -32,7 +32,7 @@ import { Session } from '../../core/session';
         inputmode="numeric"
         data-testid="plan-form-every"
         [value]="every()"
-        (input)="every.set(value($event)); error.set('')"
+        (input)="every.set(value($event)); clearErrors()"
       />
       <label [for]="'plan-day-' + personId()">Or monthly on day</label>
       <input
@@ -40,7 +40,7 @@ import { Session } from '../../core/session';
         inputmode="numeric"
         data-testid="plan-form-day"
         [value]="day()"
-        (input)="day.set(value($event)); error.set('')"
+        (input)="day.set(value($event)); clearErrors()"
       />
       <label [for]="'plan-end-' + personId()">End</label>
       <input
@@ -48,7 +48,7 @@ import { Session } from '../../core/session';
         type="date"
         data-testid="plan-form-end"
         [value]="end()"
-        (input)="end.set(value($event)); error.set('')"
+        (input)="end.set(value($event)); clearErrors()"
       />
       <button type="submit" data-testid="plan-form-submit" [attr.aria-busy]="busy()">Add plan</button>
     </form>
@@ -69,6 +69,12 @@ import { Session } from '../../core/session';
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
             — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+            — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause</button>
+            <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume</button>
+            @if (rowError()?.id === pl.id) {
+              <p role="alert" data-testid="plan-error">{{ rowError()?.message }}</p>
+            }
           </li>
         }
       </ul>
@@ -91,6 +97,26 @@ export class PersonPlans {
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  /** A refused pause or resume: the plan it was on and why. */
+  protected readonly rowError = signal<{ id: string; message: string } | null>(null);
+
+  protected clearErrors(): void {
+    this.error.set('');
+    this.rowError.set(null);
+  }
+
+  /** Pauses (true) or resumes (false) a plan; a refusal shows on the plan's row. */
+  protected async setPaused(planId: string, paused: boolean): Promise<void> {
+    this.clearErrors();
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.plans.setPaused(sheet.id, this.session.user() ?? '', planId, paused);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.set({ id: planId, message: reason || (paused ? 'The plan could not be paused.' : 'The plan could not be resumed.') });
+    }
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -99,7 +125,7 @@ export class PersonPlans {
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return;
-    this.error.set('');
+    this.clearErrors();
     const sheet = this.session.sheet();
     if (!sheet) return;
     this.busy.set(true);
