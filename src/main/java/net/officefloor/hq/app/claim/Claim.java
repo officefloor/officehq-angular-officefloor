@@ -120,7 +120,8 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     /**
      * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, for
      * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
-     * (its due-by plus the grace days {@code grace}, then plus 30, 60, 90 ... days, from {@code latePctOn}) of the figure, rounded like due, added up; a
+     * (its due-by plus the grace days {@code grace}, then plus 30, 60, 90 ... days, from {@code latePctOn}) of the
+     * figure plus the charges of the boundaries before it (compounding), each rounded like due, added up; a
      * boundary whose percent is 0.00 adds nothing; else 0. It is never bound by a statement: it follows the
      * sheet's today.
      */
@@ -132,7 +133,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         long total = 0;
         for (long k = 1; k <= periods; k++) {
             long bp = latePctOn.applyAsLong(start.plusDays(30 * k));
-            if (bp != 0) total += dueCents(figure, bp, halfUp);
+            if (bp != 0) total += dueCents(figure + total, bp, halfUp);
         }
         return total;
     }

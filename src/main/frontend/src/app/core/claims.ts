@@ -116,7 +116,8 @@ export function overdue(c: Claim, today: string, grace: number): boolean {
 /**
  * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
  * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus its grace
- * days, then plus 30, 60, 90 ... days) of the figure, rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
+ * days, then plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries before it (compounding),
+ * each rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
 export function lateCharge(
@@ -135,7 +136,7 @@ export function lateCharge(
   for (let k = 1; k <= periods; k++) {
     const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
     const bp = latePctOn(boundary);
-    if (bp !== 0) total += dueCents(fig, bp, halfUp);
+    if (bp !== 0) total += dueCents(fig + total, bp, halfUp);
   }
   return total;
 }
