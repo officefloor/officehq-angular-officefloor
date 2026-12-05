@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
+ * Moves the claim to OPEN, refusing it when its status does not allow, and records the
  * signed-in user as the one who opened it; the claim as it now is goes on. Refused too when its note is empty
  * and its due is above the sheet's note threshold in force on its date, and for a user who is not a steward while the
  * claim's person is flagged.
@@ -51,7 +51,7 @@ public class OpenClaim {
     }
 
     /**
-     * A steward's review of a REVIEW claim: it becomes OPEN and takes its number; who opened it stays as it was.
+     * A steward's review of a REVIEW claim: it becomes OPEN (still with no number); who opened it stays as it was.
      * Refused (nothing written) when the claim is not REVIEW or the user is not a steward.
      */
     static Claim review(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
@@ -66,11 +66,10 @@ public class OpenClaim {
         if (!repository.changeStatus(claim.id(), ClaimStatus.REVIEW, ClaimStatus.OPEN)) {
             throw new InvalidClaimStatusException("Only a REVIEW claim can be reviewed.");
         }
-        Claim opened = claim.withStatus(ClaimStatus.OPEN);
-        return opened.withNumber(number(opened, repository, sheets, settings, periods));
+        return claim.withStatus(ClaimStatus.OPEN);
     }
 
-    /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */
+    /** Opens the claim for the user (a claim is numbered only when settled or approved); refused (nothing written) when its status does not allow. */
     static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
         if (!settings.allowed(claim.sheetId(), user, "open")) {
@@ -81,7 +80,7 @@ public class OpenClaim {
         }
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);
-        return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
+        return opened.withOpenedBy(user);
     }
 
     /**
@@ -119,7 +118,7 @@ public class OpenClaim {
     }
 
     /**
-     * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
+     * Numbers the claim just settled or approved. While the sheet's period numbering is on (a from-date set) and its today
      * is on or after that date, the claim takes the next number within the period its due-by falls in
      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the next number of the
      * tree's sequence for the fiscal year (by the sheet's fiscal start month) its due-by falls in, FY{@code <year>-<n>}.

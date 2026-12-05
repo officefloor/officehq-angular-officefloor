@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Splits an amount (more than 0.00 and less than the claim's amount) off an OPEN claim: the claim keeps the rest
  * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and note,
- * the next number, opened by the signed-in user and due by its date plus the terms in force on it, is listed under
+ * no number (it takes one when settled), opened by the signed-in user and due by its date plus the terms in force on it, is listed under
  * the person, split from the original's number, carrying the original's tags, a late entry when the original is (a split is judged by the original
  * claim alone). Refused, changing nothing, for a claim that is not OPEN or is
  * deferred, an amount out of range, or a user whose role may not open a claim. The split goes on.

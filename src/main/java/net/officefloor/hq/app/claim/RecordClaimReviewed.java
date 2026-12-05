@@ -6,7 +6,7 @@ import net.officefloor.hq.app.AuditLine;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.plugin.section.clazz.Parameter;
 
-/** Audits the claim just reviewed: CLAIM_REVIEWED (no number), then CLAIM_OPENED with its number; the claim goes on. */
+/** Audits the claim just reviewed: CLAIM_REVIEWED (no number), then CLAIM_OPENED; the claim goes on. */
 public class RecordClaimReviewed {
     public Claim record(@Parameter Claim claim, HttpServletRequest request, ClaimLog log,
             PersonRepository people, Audit audit) {

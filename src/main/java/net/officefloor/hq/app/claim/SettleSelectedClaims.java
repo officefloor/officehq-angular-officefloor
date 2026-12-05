@@ -82,7 +82,7 @@ public class SettleSelectedClaims {
         long total = 0;
         for (Claim c : toSettle) {
             Figures before = rollup.figures(sheet);
-            Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
+            Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets, periods);
             log.record(now, user);
             if (now.status() == ClaimStatus.PENDING) {
                 ClaimAudit.record(audit, "CLAIM_PENDING", now, user, people);

@@ -27,30 +27,33 @@ import net.officefloor.plugin.variable.Val;
 public class SettleClaim {
     public Claim apply(@Val Claim claim, @Val SettleOn on, ClaimRepository repository, PersonRepository people,
             RateRepository rates, SettingsRepository settings, SheetRepository sheets,
+            net.officefloor.hq.app.period.PeriodRepository periods,
             net.officefloor.hq.app.history.SheetHistory history, HttpServletRequest request)
             throws InvalidClaimStatusException {
         String user = AuditLine.user(request);
         if (on.date() == null) {
-            return settle(claim, user, repository, people, rates, settings, sheets);
+            return settle(claim, user, repository, people, rates, settings, sheets, periods);
         }
         Long due = check(claim, user, repository, people, rates, settings, sheets, on.date(), history);
-        return fix(claim, user, due, repository, people, settings);
+        return fix(claim, user, due, repository, people, settings, sheets, periods);
     }
 
     /** Settles the claim as the user (or moves it to PENDING); refused (nothing written) when not allowed. */
     static Claim settle(Claim claim, String user, ClaimRepository repository, PersonRepository people,
-            RateRepository rates, SettingsRepository settings, SheetRepository sheets)
+            RateRepository rates, SettingsRepository settings, SheetRepository sheets,
+            net.officefloor.hq.app.period.PeriodRepository periods)
             throws InvalidClaimStatusException {
         Long due = check(claim, user, repository, people, rates, settings, sheets);
-        return fix(claim, user, due, repository, people, settings);
+        return fix(claim, user, due, repository, people, settings, sheets, periods);
     }
 
     /**
      * Settles the claim, already checked, as the user at the due given, or moves it to PENDING when the user is a
-     * clerk and the due is above the clerk limit in force for it.
+     * clerk and the due is above the clerk limit in force for it. A claim settled without a number takes the next
+     * number of its sequence then (see {@link #numbered}).
      */
     static Claim fix(Claim claim, String user, Long due, ClaimRepository repository, PersonRepository people,
-            SettingsRepository settings)
+            SettingsRepository settings, SheetRepository sheets, net.officefloor.hq.app.period.PeriodRepository periods)
             throws InvalidClaimStatusException {
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
                 && !"steward".equals(settings.role(claim.sheetId(), user))) {
@@ -64,7 +67,17 @@ public class SettleClaim {
         }
         Claim settled = ClaimStatusChange.to(claim, ClaimStatus.SETTLED, repository);
         repository.setSettledDue(claim.id(), due);
-        return settled.withSettledDue(due);
+        return numbered(settled.withSettledDue(due), repository, sheets, settings, periods);
+    }
+
+    /**
+     * A claim is numbered when it is settled or approved: one with no number yet takes the next number of its
+     * sequence (as {@link OpenClaim#number} numbers, by the date that places it then); one already numbered keeps it.
+     */
+    static Claim numbered(Claim claim, ClaimRepository repository, SheetRepository sheets,
+            SettingsRepository settings, net.officefloor.hq.app.period.PeriodRepository periods) {
+        if (claim.number() != null) return claim;
+        return claim.withNumber(OpenClaim.number(claim, repository, sheets, settings, periods));
     }
 
     /**
