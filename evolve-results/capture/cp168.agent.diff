@@ -1,0 +1,152 @@
+diff --git a/src/main/frontend/src/app/features/crews/crews-panel.ts b/src/main/frontend/src/app/features/crews/crews-panel.ts
+index 96ed19551..0d5f7cedd 100644
+--- a/src/main/frontend/src/app/features/crews/crews-panel.ts
++++ b/src/main/frontend/src/app/features/crews/crews-panel.ts
+@@ -4,6 +4,7 @@ import { money } from '../../core/claims';
+ import { Crew, Crews } from '../../core/crews';
+ import { Figures } from '../../core/figures';
+ import { People } from '../../core/people';
++import { Pools } from '../../core/pools';
+ import { Session } from '../../core/session';
+ 
+ // The sheet's crews: a form that adds one with its lead, and each crew's lead, members and due-total — the lead's
+@@ -74,6 +75,7 @@ export class CrewsPanel {
+   protected readonly people = inject(People);
+   private readonly figures = inject(Figures);
+   private readonly session = inject(Session);
++  private readonly pools = inject(Pools);
+   protected readonly name = signal('');
+   protected readonly lead = signal('');
+   protected readonly error = signal('');
+@@ -100,6 +102,16 @@ export class CrewsPanel {
+     this.rowErrors.update((e) => ({ ...e, [crew]: msg }));
+   }
+ 
++  /** A crew is also a pool: after a crew changes, the sheet's pools are read again (a failed read changes nothing). */
++  private async reloadPools(sheetId: string): Promise<void> {
++    try {
++      const pools = await this.pools.fetch(sheetId, this.session.user() ?? '');
++      if (this.session.sheet()?.id === sheetId) this.pools.list.set(pools);
++    } catch {
++      // the pools stay as they were shown
++    }
++  }
++
+   private reason(err: unknown): string {
+     return err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+   }
+@@ -123,11 +135,16 @@ export class CrewsPanel {
+       this.error.set(`"${name}" is already a crew on the sheet.`);
+       return;
+     }
++    if (this.pools.list().some((p) => p.name === name)) {
++      this.error.set(`"${name}" is already a pool on the sheet.`);
++      return;
++    }
+     this.busy.set(true);
+     try {
+       await this.crews.add(sheet.id, this.session.user() ?? '', name, this.lead());
+       this.name.set('');
+       this.lead.set('');
++      await this.reloadPools(sheet.id);
+     } catch (err) {
+       this.error.set(this.reason(err) || 'The crew could not be added.');
+     } finally {
+@@ -158,6 +175,7 @@ export class CrewsPanel {
+     try {
+       await this.crews.addMember(sheet.id, this.session.user() ?? '', crew.name, person);
+       this.choices.update((c) => ({ ...c, [crew.name]: '' }));
++      await this.reloadPools(sheet.id);
+     } catch (err) {
+       this.setRowError(crew.name, this.reason(err) || 'The member could not be added.');
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+index d29144c49..fe0bda826 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+@@ -49,6 +49,11 @@ public class CrewRepository {
+         if (found != null && found > 0) {
+             throw new InvalidCrewException("\"" + crew.name() + "\" is already a crew on the sheet.");
+         }
++        Integer pool = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
++                Integer.class, sheetId, crew.name());
++        if (pool != null && pool > 0) {
++            throw new InvalidCrewException("\"" + crew.name() + "\" is already a pool on the sheet.");
++        }
+         String lead = personName(sheetId, crew.leadId());
+         if (lead == null) throw new InvalidCrewException("Choose a lead on the sheet.");
+         jdbc.update("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", sheetId, crew.name(), crew.leadId());
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index 6cd359c25..5be22bf7d 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -46,6 +46,46 @@ public class PoolRepository {
+                 }, sheetId);
+         List<PoolResponse> out = new ArrayList<>();
+         names.forEach((id, name) -> out.add(new PoolResponse(name, members.get(id))));
++        out.addAll(crewPools(sheetId));
++        return out;
++    }
++
++    /**
++     * Each crew as a pool, after the pools, in the order the crews were added: its lead then its members (in the order
++     * added) at equal shares of 100.00, each rounded half to even, the remainder on the lead.
++     */
++    private List<PoolResponse> crewPools(String sheetId) {
++        record Person(String id, String name) {}
++        Map<Long, String> names = new LinkedHashMap<>();
++        Map<Long, List<Person>> people = new LinkedHashMap<>();
++        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c JOIN person p ON p.id = c.lead_id"
++                + " WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
++                    long id = rs.getLong("id");
++                    names.put(id, rs.getString("name"));
++                    List<Person> list = new ArrayList<>();
++                    list.add(new Person(String.valueOf(rs.getLong("lead_id")), rs.getString("lead_name")));
++                    people.put(id, list);
++                }, sheetId);
++        jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"
++                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
++                    List<Person> list = people.get(rs.getLong("crew_id"));
++                    if (list != null) list.add(new Person(String.valueOf(rs.getLong("person_id")), rs.getString("name")));
++                }, sheetId);
++        List<PoolResponse> out = new ArrayList<>();
++        names.forEach((id, name) -> {
++            List<Person> list = people.get(id);
++            int n = list.size();
++            int q = 10_000 / n;
++            int r = 10_000 - q * n;
++            int each = 2 * r > n || (2 * r == n && q % 2 == 1) ? q + 1 : q;
++            List<PoolResponse.Member> members = new ArrayList<>();
++            for (int i = 0; i < n; i++) {
++                int share = i == 0 ? 10_000 - each * (n - 1) : each;
++                members.add(new PoolResponse.Member(list.get(i).id(), null, list.get(i).name(),
++                        PoolResponse.percent(share), null, null));
++            }
++            out.add(new PoolResponse(name, members));
++        });
+         return out;
+     }
+ 
+@@ -55,6 +95,9 @@ public class PoolRepository {
+         Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
+                 Integer.class, sheetId, name);
+         if (found != null && found > 0) return false;
++        Integer crew = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?",
++                Integer.class, sheetId, name);
++        if (crew != null && crew > 0) return false;
+         jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
+         return true;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/SavePool.java b/src/main/java/net/officefloor/hq/app/pool/SavePool.java
+index fb9ee9496..1d0b29d21 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/SavePool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/SavePool.java
+@@ -8,7 +8,7 @@ public class SavePool {
+     public ValidPool save(@Val ValidPool request, @Val Sheet sheet, PoolRepository repository)
+             throws InvalidPoolException {
+         if (!repository.add(sheet.id(), request.name())) {
+-            throw new InvalidPoolException("\"" + request.name() + "\" is already a pool on the sheet.");
++            throw new InvalidPoolException("\"" + request.name() + "\" is already a pool or a crew on the sheet.");
+         }
+         return request;
+     }
