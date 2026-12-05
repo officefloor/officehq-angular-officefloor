@@ -136,13 +136,20 @@ public class ClaimRepository {
     }
 
     /**
-     * Gives the claim the sheet's next number. The counter is bumped and read in one statement, and its
-     * row stays locked until the transaction ends, so claims opened at the same moment get distinct
-     * numbers with no gaps.
+     * Gives the claim the next number of the sequence its sheet's tree shares: one more than the last number given
+     * on any sheet of {@code tree} (the sheet's whole tree, itself included). Every sheet row of the tree is locked
+     * (in id order) until the transaction ends, so claims opened at the same moment anywhere in the tree get
+     * distinct numbers with no gaps; the sheet keeps the number as its last.
      */
-    public String assignNextNumber(String sheetId, long id) {
-        Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
-                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+    public String assignNextNumber(String sheetId, List<String> tree, long id) {
+        long last = 0;
+        for (String s : tree) {
+            for (Long n : jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE", Long.class, s)) {
+                last = Math.max(last, n);
+            }
+        }
+        long number = last + 1;
+        jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", number, sheetId);
         String label = String.valueOf(number);
         jdbc.update("UPDATE claim SET claim_number = ?, claim_label = ? WHERE id = ?", number, label, id);
         return label;

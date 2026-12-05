@@ -45,7 +45,7 @@ public class OpenClaim {
         String sheetId = claim.sheetId();
         LocalDate from = settings.periodNumberingFrom(sheetId);
         if (from == null || sheets.today(sheetId).isBefore(from)) {
-            return repository.assignNextNumber(sheetId, claim.id());
+            return repository.assignNextNumber(sheetId, sheets.wholeTree(sheetId), claim.id());
         }
         Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
                 .orElse(null);

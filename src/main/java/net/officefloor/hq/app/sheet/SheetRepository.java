@@ -100,4 +100,23 @@ public class SheetRepository {
         out.remove(id);
         return new java.util.ArrayList<>(out);
     }
+
+    /**
+     * Every sheet of the sheet's tree, the sheet itself included: its topmost ancestor (among the sheets that exist)
+     * and all that ancestor's descendants, sorted by id.
+     */
+    public java.util.List<String> wholeTree(String id) {
+        java.util.Set<String> up = new java.util.HashSet<>();
+        up.add(id);
+        String root = id;
+        String at = parent(id);
+        while (at != null && exists(at) && up.add(at)) {
+            root = at;
+            at = parent(at);
+        }
+        java.util.TreeSet<String> out = new java.util.TreeSet<>(descendants(root));
+        out.add(root);
+        out.add(id);
+        return new java.util.ArrayList<>(out);
+    }
 }
