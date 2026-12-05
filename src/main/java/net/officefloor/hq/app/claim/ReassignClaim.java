@@ -17,7 +17,17 @@ public class ReassignClaim {
     public Claim apply(@Val Claim claim, @Val ReassignRequest body, ClaimRepository repository,
             PersonRepository people, SettingsRepository settings, HttpServletRequest request)
             throws InvalidClaimStatusException, InvalidClaimException, ClaimAfterRetirementException {
-        if (!settings.allowed(claim.sheetId(), AuditLine.user(request), "reassign")) {
+        return move(claim, body.personId(), AuditLine.user(request), repository, people, settings, false);
+    }
+
+    /**
+     * Moves the claim by the rules above; {@code sameAllowed} lets a bulk move re-list a claim under its own
+     * person (as the newest) rather than refuse it.
+     */
+    static Claim move(Claim claim, String personId, String user, ClaimRepository repository,
+            PersonRepository people, SettingsRepository settings, boolean sameAllowed)
+            throws InvalidClaimStatusException, InvalidClaimException, ClaimAfterRetirementException {
+        if (!settings.allowed(claim.sheetId(), user, "reassign")) {
             throw new InvalidClaimStatusException("Your role may not move a claim to another person.");
         }
         if (claim.status() != ClaimStatus.DRAFT && !claim.status().isOpen()) {
@@ -25,14 +35,14 @@ public class ReassignClaim {
         }
         Person to = null;
         try {
-            to = people.find(claim.sheetId(), Long.parseLong(body.personId()));
+            to = people.find(claim.sheetId(), Long.parseLong(personId));
         } catch (NumberFormatException e) {
             // not an id: no such person
         }
         if (to == null) {
             throw new InvalidClaimException("No such person on this sheet.");
         }
-        if (to.id() == claim.personId()) {
+        if (!sameAllowed && to.id() == claim.personId()) {
             throw new InvalidClaimException("The claim is already " + to.name() + "'s.");
         }
         RetirementGuard.check(to, claim.date());

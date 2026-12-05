@@ -140,6 +140,36 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
         <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
       }
       <p>
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select
+          id="bulk-reassign-to"
+          data-testid="bulk-reassign-to"
+          (change)="bulkReassignTo.set(choice($event)); bulkReassignError.set('')"
+        >
+          <option value="" [selected]="!bulkReassignTo()">Choose a person</option>
+          @for (o of people.list(); track o.id) {
+            <option [value]="o.id" [selected]="bulkReassignTo() === o.id">{{ o.name }}</option>
+          }
+        </select>
+        <button
+          type="button"
+          data-testid="bulk-reassign"
+          [attr.aria-busy]="bulkReassigning()"
+          (click)="bulkReassign()"
+        >
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">
+            moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
+            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
+      @if (bulkReassignError()) {
+        <p role="alert" data-testid="bulk-reassign-error">{{ bulkReassignError() }}</p>
+      }
+      <p>
         <label for="bulk-grade">Grade selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" (change)="bulkGradeChoice.set(gradeOf($event)); clearBulkGradeError()">
           @for (g of grades; track g) {
@@ -400,6 +430,14 @@ export class PeoplePanel {
   protected readonly bulkSettling = signal(false);
   protected readonly bulkSettleError = signal('');
 
+  /** The person (by id) a bulk reassign moves the ticked claims to; "" before one is chosen. */
+  protected readonly bulkReassignTo = signal('');
+  /** How many the last bulk reassign moved and refused; null while one runs or before the first. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  /** A bulk reassign is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkReassigning = signal(false);
+  protected readonly bulkReassignError = signal('');
+
   /** The grade a bulk grade gives the ticked people. */
   protected readonly bulkGradeChoice = signal<Grade>('A');
   /** The date a bulk grade is in force from; blank means the sheet's today. */
@@ -493,6 +531,34 @@ export class PeoplePanel {
       this.bulkSettleError.set(reason || 'The selected claims could not be settled.');
     } finally {
       this.bulkSettling.set(false);
+    }
+  }
+
+  /** The value chosen in a select. */
+  protected choice(e: Event): string {
+    return (e.target as HTMLSelectElement).value;
+  }
+
+  /** Moves the ticked claims to the chosen person together and shows how many were moved and refused. */
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassigning()) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const to = this.bulkReassignTo();
+    if (!to) {
+      this.bulkReassignError.set('Choose the person to move the claims to.');
+      return;
+    }
+    this.bulkReassigning.set(true);
+    try {
+      this.bulkReassignResult.set(await this.claims.bulkReassign(sheet.id, this.session.user() ?? '', to));
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.bulkReassignError.set(reason || 'The selected claims could not be moved.');
+    } finally {
+      this.bulkReassigning.set(false);
     }
   }
 

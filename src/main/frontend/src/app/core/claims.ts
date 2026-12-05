@@ -374,6 +374,25 @@ export class Claims {
     return result;
   }
 
+  /**
+   * Moves the ticked claims to the person together, in list order, by the rules of moving one; each that cannot
+   * be moved is left as it is. Shows the claims as they now are, unticks them all and gives back how many were
+   * moved and refused.
+   */
+  async bulkReassign(sheetId: string, user: string, personId: string): Promise<{ reassigned: number; refused: number }> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ reassigned: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/bulk-reassign`,
+        { ids, personId },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    await this.reload(sheetId, user);
+    return result;
+  }
+
   /** Adds a claim to a person; rejects (and changes nothing) when refused. */
   async add(sheetId: string, user: string, personId: string, f: ClaimFields): Promise<void> {
     const claim = await firstValueFrom(
