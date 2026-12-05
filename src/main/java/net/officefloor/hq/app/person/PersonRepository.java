@@ -158,6 +158,24 @@ public class PersonRepository {
     public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
                 + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
+        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date) VALUES (?, ?, ?)",
+                id, totalCents, java.sql.Date.valueOf(date));
+    }
+
+    /**
+     * Cancels the person's last statement: one fewer in the count, and the statement before it (its due-total
+     * and date) shown again, or none when it was the only one kept.
+     */
+    public void cancelStatement(long id) {
+        List<Long> last = jdbc.queryForList(
+                "SELECT id FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", Long.class, id);
+        if (!last.isEmpty()) jdbc.update("DELETE FROM person_statement WHERE id = ?", last.get(0));
+        List<java.util.Map<String, Object>> before = jdbc.queryForList(
+                "SELECT total_cents, statement_date FROM person_statement WHERE person_id = ? ORDER BY id DESC LIMIT 1", id);
+        Object total = before.isEmpty() ? null : before.get(0).get("total_cents");
+        Object date = before.isEmpty() ? null : before.get(0).get("statement_date");
+        jdbc.update("UPDATE person SET statement_count = GREATEST(statement_count - 1, 0), stated_total_cents = ?,"
+                + " statement_date = ? WHERE id = ?", total, date, id);
     }
 
     /** Retires the person from this date. */

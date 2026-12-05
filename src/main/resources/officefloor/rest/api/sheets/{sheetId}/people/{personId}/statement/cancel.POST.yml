@@ -1,0 +1,27 @@
+# Cancel a person's last statement (a steward only; refused when they have none); 404 when not on the sheet.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.statement.CancelStatement
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.statement.RecordStatementCancelled
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordPersonRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

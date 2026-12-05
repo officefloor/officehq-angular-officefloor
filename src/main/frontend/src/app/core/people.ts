@@ -127,6 +127,17 @@ export class People {
     );
   }
 
+  /** Cancels the person's last statement (a steward only); rejects (and changes nothing) when refused. */
+  async cancelStatement(sheetId: string, user: string, id: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/statement/cancel`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+  }
+
   /** Retires the person from a date (blank = the sheet's today); rejects (and changes nothing) when refused. */
   async retire(sheetId: string, user: string, id: string, from: string): Promise<void> {
     const person = await firstValueFrom(

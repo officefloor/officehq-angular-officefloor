@@ -168,6 +168,15 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               Statement
             </button>
+            <button
+              type="button"
+              data-testid="person-unstate"
+              [attr.aria-label]="'Cancel last statement for ' + p.name"
+              [attr.aria-busy]="stating()[p.id] ?? false"
+              (click)="unstate(p)"
+            >
+              Cancel statement
+            </button>
             — retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
             <label [for]="'retire-date-' + p.id">Retire from</label>
@@ -477,6 +486,33 @@ export class PeoplePanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(p.id, reason || 'The statement could not be taken.');
+    } finally {
+      this.stating.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /**
+   * Cancels the person's last statement; the row then shows the statement before it (or none) and the
+   * claims it bound as live again. A refusal shows the error on the row.
+   */
+  protected async unstate(p: Person): Promise<void> {
+    if (this.stating()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.stating.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      const person = await this.people.cancelStatement(sheet.id, user, p.id);
+      try {
+        await this.claims.reload(sheet.id, user);
+      } catch {
+        // the statement was cancelled; the claims show as live on the next load
+      }
+      this.people.replace(person);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The statement could not be cancelled.');
     } finally {
       this.stating.update((m) => ({ ...m, [p.id]: false }));
     }
