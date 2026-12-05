@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
+            "id, sheet_id, origin_sheet_id, name, grade, version, terms, contact, statement_count, stated_total_cents, statement_date, retired_from,"
                     + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',')"
                     + " WITHIN GROUP (ORDER BY pp.named_seq) FROM person_patron pp"
                     + " WHERE pp.person_id = person.id) AS patron_ids,"
@@ -42,7 +42,8 @@ public class PersonRepository {
                 inForce == null ? rs.getString("grade") : inForce, rs.getLong("version"), rs.getInt("statement_count"),
                 rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
                 retired == null ? null : retired.toLocalDate(), holds(rs.getString("hold_list")), ids(rs.getString("patron_ids")), grades,
-                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")));
+                rs.getObject("terms", Integer.class), rs.getString("contact"), aliases(rs.getString("alias_list")),
+                rs.getString("origin_sheet_id"));
     }
 
     /** The person's dated grades from "from:grade" pairs (blank from: from the beginning of time), oldest first. */
@@ -359,7 +360,7 @@ public class PersonRepository {
     /**
      * Moves the person to another sheet (their claims moved separately): their grades, terms, contact and aliases
      * go with them; their patron links (both ways), pool memberships, closed-period figures, statements, holds and
-     * watches are dropped, and their statement count starts again at 0.
+     * watches are dropped, and their statement count starts again at 0; they keep the sheet they came from.
      */
     public void transfer(Person person, String toSheetId) {
         long id = person.id();
@@ -372,7 +373,7 @@ public class PersonRepository {
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
         Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
                 Long.class, toSheetId);
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
+        jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
                 + " statement_date = NULL, version = version + 1, list_position = ? WHERE id = ?", toSheetId, end, id);
     }
 }

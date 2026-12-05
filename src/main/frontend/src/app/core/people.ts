@@ -46,6 +46,8 @@ export interface Person {
   aliases: string[];
   /** Whether the person's name or an alias is already used on another sheet of the sheet's tree. */
   clashing: boolean;
+  /** The id of the sheet the person was transferred from; "" when they were never transferred. */
+  origin: string;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */

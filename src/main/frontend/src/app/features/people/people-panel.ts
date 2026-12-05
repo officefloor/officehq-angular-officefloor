@@ -250,6 +250,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms }}</span>
             — contact <span data-testid="person-contact">{{ p.contact }}</span>
+            @if (p.origin) { — from sheet }<span data-testid="person-origin">{{ p.origin }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
