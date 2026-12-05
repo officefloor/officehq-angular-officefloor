@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/core/audit-log.ts b/src/main/frontend/src/app/core/audit-log.ts
+index b0792ed4e..8ff40b90d 100644
+--- a/src/main/frontend/src/app/core/audit-log.ts
++++ b/src/main/frontend/src/app/core/audit-log.ts
+@@ -18,4 +18,14 @@ export class AuditLog {
+       }),
+     );
+   }
++
++  /** A claim's timeline: the audit lines about it, newest first. */
++  claimTimeline(sheetId: string, user: string, claimId: string): Promise<string[]> {
++    return firstValueFrom(
++      this.http.get<string[]>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(claimId)}/timeline`,
++        { headers: new HttpHeaders({ 'X-User': user }) },
++      ),
++    );
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0fe83df66..ad293a860 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -8,6 +8,7 @@ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+ import { VoidReasons } from '../../core/void-reasons';
+ import { Templates } from '../../core/templates';
++import { AuditLog } from '../../core/audit-log';
+ 
+ // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
+ @Component({
+@@ -230,6 +231,18 @@ import { Templates } from '../../core/templates';
+               <li data-testid="claim-comments-line">{{ line }}</li>
+             }
+           </ol>
++          <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
++            [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
++          @if (timeline()[c.id]; as lines) {
++            <ol data-testid="claim-timeline-lines" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
++              @for (line of lines; track $index) {
++                <li data-testid="claim-timeline-line">{{ line }}</li>
++              }
++            </ol>
++          }
++          @if (timelineError()[c.id]) {
++            <p role="alert" data-testid="claim-timeline-error">{{ timelineError()[c.id] }}</p>
++          }
+           <ol data-testid="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+             @for (line of c.lines ?? []; track $index) {
+               <li data-testid="claim-lines-line">{{ line }}</li>
+@@ -307,6 +320,33 @@ export class PersonClaims {
+   protected readonly busy = signal(false);
+   /** The refusal shown on a claim's row, by claim id. */
+   protected readonly rowError = signal<Record<string, string>>({});
++  private readonly auditLog = inject(AuditLog);
++  /** Each claim's timeline as last shown (by claim id). */
++  protected readonly timeline = signal<Record<string, string[]>>({});
++  protected readonly timelineError = signal<Record<string, string>>({});
++  /** Counts timeline presses per claim, so only the latest press's answer is shown. */
++  private readonly timelineSeq: Record<string, number> = {};
++
++  /** Shows the claim's timeline afresh: the old lines are gone while it is read. */
++  protected async showTimeline(c: Claim): Promise<void> {
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const mine = (this.timelineSeq[c.id] = (this.timelineSeq[c.id] ?? 0) + 1);
++    this.timeline.update((t) => {
++      const { [c.id]: _, ...rest } = t;
++      return rest;
++    });
++    this.timelineError.update((e) => ({ ...e, [c.id]: '' }));
++    try {
++      const lines = await this.auditLog.claimTimeline(sheet.id, this.session.user() ?? '', c.id);
++      if (mine === this.timelineSeq[c.id]) this.timeline.update((t) => ({ ...t, [c.id]: lines }));
++    } catch {
++      if (mine === this.timelineSeq[c.id]) {
++        this.timelineError.update((e) => ({ ...e, [c.id]: 'The timeline could not be read.' }));
++      }
++    }
++  }
++
+   /** The date typed to defer a claim until, by claim id. */
+   protected readonly deferDate = signal<Record<string, string>>({});
+   /** The new date typed to re-date a claim to, by claim id. */
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 9adfb9d98..799b185db 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -149,6 +149,36 @@ public class Audit {
+         return out;
+     }
+ 
++    /**
++     * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the lines carrying
++     * number=<the number>; without one, the lines naming its person, amount and date together (person=<name>
++     * amount=<amount> date=<date>) that carry no number.
++     */
++    public synchronized List<String> claimLines(String sheetId, String number, String person, String amount,
++            String date) {
++        List<String> out = new ArrayList<>();
++        for (String line : lines(sheetId, null)) {
++            if (number != null && !number.isBlank()) {
++                if (hasField(line, " number=" + number.trim())) out.add(line);
++            } else if (hasField(line, " person=" + person + " amount=" + amount + " date=" + date)
++                    && !line.contains(" number=")) {
++                out.add(line);
++            }
++        }
++        return out;
++    }
++
++    /** Whether the line holds the text as whole fields: followed by a space or the end of the line. */
++    private static boolean hasField(String line, String text) {
++        int at = line.indexOf(text);
++        while (at >= 0) {
++            int end = at + text.length();
++            if (end == line.length() || line.charAt(end) == ' ') return true;
++            at = line.indexOf(text, at + 1);
++        }
++        return false;
++    }
++
+     /** Whether a line carries name=<who> or person=<who> (who already trimmed and lower-cased). */
+     private static boolean about(String line, String who) {
+         String lower = line.toLowerCase(Locale.ROOT);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimTimeline.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimTimeline.java
+new file mode 100644
+index 000000000..f0bd00c71
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithClaimTimeline.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/**
++ * Responds with the claim's timeline: the audit lines about it, newest first, as the file holds them — those carrying
++ * its number, or for a claim with no number those naming its person, amount and date together.
++ */
++public class RespondWithClaimTimeline {
++    public void respond(@Val Claim claim, PersonRepository people, Audit audit,
++            ObjectResponse<List<String>> response) {
++        Person person = people.find(claim.sheetId(), claim.personId());
++        ClaimResponse shown = ClaimResponse.from(claim);
++        response.send(audit.claimLines(claim.sheetId(), claim.number(), person == null ? "" : person.name(),
++                shown.amount(), shown.date()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+new file mode 100644
+index 000000000..7a27ace55
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+@@ -0,0 +1,9 @@
++# The claim's timeline: the audit lines about it, newest first, as the audit file holds them.
++# Lines carrying its number (number=<its number>); for a claim with no number, the lines naming its person, amount and date together.
++load:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ readonly-transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaimTimeline
++  govern: [ readonly-transaction ]
