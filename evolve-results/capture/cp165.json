@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bdd54f8fa583f2e8e399ad11e9676b7a519bf231",
+  "reset_sha": "",
+  "preagent_sha": "73b6a90175b48b1b669dca978943cf370c6d8edb",
+  "prev_sha": "73b6a90175b48b1b669dca978943cf370c6d8edb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8892551999999999,
+    "input_tokens": 44,
+    "output_tokens": 10989,
+    "cache_read_tokens": 988136,
+    "cache_creation_tokens": 58959,
+    "num_turns": 23,
+    "duration_ms": 543389,
+    "duration_api_ms": 105772,
+    "model": "claude-opus-5-5",
+    "session_id": "1adb78e9-88aa-4d3d-a840-bac2ddf6714a",
+    "stop_reason": "success",
+    "result_text": "The escalation gap works and all 4 tests in `bin/e2e` pass: the new escalate test and the three existing scenario tests.\n\n**What it does**\n- **Setting:** the settings panel has a new \"Escalation gap\" field with its current value shown next to it. Blank means off and the value isn't dated, like grace days. It accepts a whole number of days, 0 or more, the same rule as grace days. Saving writes `SETTING_CHANGED \u2026 key=escalate-after value=<days>`.\n- **Reminding:** after a claim is reminded, if a gap is set and the claim's previous reminder was at least that many days before the sheet's today, `ESCALATE` naming the claim is written straight after the `REMIND` line. A claim's first reminder can't escalate, because there's no previous one.\n- **Once per claim ever:** each claim now records whether it has been escalated, so later reminders write only `REMIND`.\n\n**Changes**\n- **Stored data:** migration `V87__escalate_after.sql` adds the gap to the sheet and an \"escalated\" flag to each claim (false by default). Cloning a sheet copies both.\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/settings/escalate-after` (validate, save, audit), built the same way as grace days. The settings response now includes the gap. The remind endpoint has a new step, `EscalateClaim`, after the REMIND audit.\n- **Front end:** the new field and its save call, in `settings-panel.ts` and `core/settings.ts`.\n\n**Two things that behave differently from what you might expect**\n- **The step relies on an unchanged copy.** `EscalateClaim` finds the previous reminder date by reading the claim as it was loaded at the start of the request. This works because the remind step returns a new copy of the claim rather than changing the loaded one. If someone later makes it change the loaded claim in place, escalation will silently stop happening.\n- **The \"as of a date\" settings view shows the gap as blank.** Sheet history doesn't record it. Fiscal start month, also undated, shows the sheet's current value there instead. Nothing in the tests checks this; I can make the gap do the same if you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8892551999999999,
+        "num_turns": 23,
+        "duration_ms": 543389,
+        "duration_api_ms": 105772,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
