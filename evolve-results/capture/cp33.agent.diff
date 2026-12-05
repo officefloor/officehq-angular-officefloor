@@ -1,0 +1,50 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 087d2c6e2..23098568a 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -64,6 +64,9 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
+         <p role="alert" data-testid="person-form-error">{{ error() }}</p>
+       }
+       <app-quick-add-bar />
++      <p>
++        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++      </p>
+       <p>
+         <input
+           id="show-retired"
+@@ -415,6 +418,26 @@ export class PeoplePanel {
+     });
+   }
+ 
++  /**
++   * Downloads the people as CSV: a header line, then one line per person in list order (retired people
++   * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
++   */
++  protected exportCsv(): void {
++    const lines = [['name', 'grade', 'retired-from', 'due-total']];
++    for (const p of this.people.list()) {
++      lines.push([p.name, this.gradeToday(p), p.retired ? p.retiredFrom : '', this.shown(this.personDue(p))]);
++    }
++    const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected shown(c: number | null): string {
+     return c === null ? 'n/a' : money(c);
+   }
+@@ -494,3 +517,8 @@ export class PeoplePanel {
+     }
+   }
+ }
++
++/** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a quote or a line break. */
++function csvValue(v: string): string {
++  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
++}
