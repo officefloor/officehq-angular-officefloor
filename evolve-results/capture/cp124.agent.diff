@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/app/core/pool-cuts.ts b/src/main/frontend/src/app/core/pool-cuts.ts
+index bed52867b..b862b8fe0 100644
+--- a/src/main/frontend/src/app/core/pool-cuts.ts
++++ b/src/main/frontend/src/app/core/pool-cuts.ts
+@@ -51,12 +51,14 @@ function current(pool: Pool, today: string): Pool {
+ 
+ /**
+  * Each member's cut of the pot, by member key: the pot times their share divided by the shares of the members with a
+- * cut, rounded half to even (a retired member's, and a member on hold on the sheet's today, is 0.00), with the
+- * remainder going to the member with a cut with the largest share (the earliest added on a tie) so the cuts total
+- * exactly the pot. When no member has a cut, each is 0.00.
++ * cut, rounded half to even (a retired member, and a member on hold on the sheet's today, is left out and cuts 0.00,
++ * their share spread over the others in proportion to their shares), with the remainder going to the member with a
++ * cut with the largest share (the earliest added on a tie) so the cuts total exactly the pot. When every member is
++ * retired there are no cuts; when no member has a cut otherwise (all held, or held and retired), each is 0.00.
+  */
+ function cuts(pool: Pool, pot: bigint, retired: Set<string>, held: Set<string>): Record<string, bigint> {
+   const out: Record<string, bigint> = {};
++  if (pool.members.length > 0 && pool.members.every((m) => isRetired(m, retired))) return out;
+   const shareOf = (m: PoolMember): number =>
+     isRetired(m, retired) || (m.personId !== null && held.has(m.personId)) ? 0 : (shareCents(m.share) ?? 0);
+   const of = pool.members.reduce((s, m) => s + shareOf(m), 0);
+@@ -104,18 +106,13 @@ export class PoolCuts {
+   });
+ 
+   /**
+-   * Each pool's total share in hundredths of a percent (a retired member's share counts as 0.00; a member whose
++   * Each pool's total share in hundredths of a percent (a retired member's share counts as given; a member whose
+    * dates do not include the sheet's today is left out).
+    */
+-  readonly totals = computed(() => {
+-    const retired = this.retired();
+-    return new Map(
+-      this.current().map((pool) => [
+-        pool.name,
+-        pool.members.reduce((s, m) => s + (isRetired(m, retired) ? 0 : (shareCents(m.share) ?? 0)), 0),
+-      ]),
+-    );
+-  });
++  readonly totals = computed(
++    () =>
++      new Map(this.current().map((pool) => [pool.name, pool.members.reduce((s, m) => s + (shareCents(m.share) ?? 0), 0)])),
++  );
+ 
+   /**
+    * Each pool's member cuts in cents, by member key (none when the pool is unbalanced or there is no pot). A pool
+diff --git a/src/main/frontend/src/app/features/pools/pools-panel.ts b/src/main/frontend/src/app/features/pools/pools-panel.ts
+index 16ad92820..da5b4cdf4 100644
+--- a/src/main/frontend/src/app/features/pools/pools-panel.ts
++++ b/src/main/frontend/src/app/features/pools/pools-panel.ts
+@@ -114,7 +114,7 @@ export class PoolsPanel {
+   protected readonly busy = signal(false);
+ 
+   /**
+-   * Each pool with its total share (a retired member's share counts as 0.00), whether it totals 100.00, and each
++   * Each pool with its total share (a retired member's share counts as given), whether it totals 100.00, and each
+    * member's cut of the pot (none when the pool is unbalanced or there is no pot).
+    */
+   protected readonly rows = computed(() => {
