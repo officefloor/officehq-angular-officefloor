@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b119838f25cdd06fc0caabddfb05d49fa4db2474",
+  "reset_sha": "",
+  "preagent_sha": "354d370c95361639abf28e3f44be7d6af991238b",
+  "prev_sha": "354d370c95361639abf28e3f44be7d6af991238b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9997668000000001,
+    "input_tokens": 42,
+    "output_tokens": 10054,
+    "cache_read_tokens": 1251234,
+    "cache_creation_tokens": 68534,
+    "num_turns": 22,
+    "duration_ms": 480476,
+    "duration_api_ms": 95092,
+    "model": "claude-opus-5-5",
+    "session_id": "7fa4ca65-1781-4393-a395-26749576e45d",
+    "stop_reason": "success",
+    "result_text": "Stewards can now archive a sheet, and an archived sheet refuses every change. `bin/e2e` passes all 4 tests in the spec (the main \"archive sheet\" test and scenarios 1\u20133).\n\nThe first `bin/e2e` run crashed with a segfault during the build. That looks like a one-off, because the build passed on its own when I re-ran it, and the full run after that was clean.\n\n**What changed**\n\n- **Stored data:** a new migration, `V43__sheet_archived.sql`, adds an `archived` flag to the sheet that starts as false. The sheet the server sends to the screen now includes it.\n- **Archiving:** there's a new `POST /api/sheets/{sheetId}/archive` endpoint. It only works for someone acting as a steward, which includes someone the steward role has been delegated to. It writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file. Anyone else is refused, and so is a second archive of a sheet that's already archived.\n- **Refusing changes:** almost every endpoint that changes something already ran a guard that refuses viewers. I extended that guard (`ViewerGuard.java`) to also refuse any change to an archived sheet. That one change covers changing the sheet's today, the quick-add bar, the paste box, settings, rates, people, claims, periods, roles and delegations, and the refusal shows each form's usual error. The guard runs before anything is written, so a refused change adds nothing to the store or the audit file.\n- **Bulk open and bulk settle:** these don't use that guard. On an archived sheet they now report every selected claim as refused, the same way they already did for a viewer.\n- **Screen:** next to the sheet's today there's now an \"Archived yes/no\" value (`sheet-archived`) and an \"Archive sheet\" button (`sheet-archive`). If archiving is refused, the message appears in `sheet-error`.\n\nOne small change you might notice: when changing today is refused, `sheet-error` now shows the server's own message, such as \"This sheet is archived\u2026\". It used to always say \"Today must be a date\". If the server sends no message, it falls back to the old wording.\n\nI checked that only three write endpoints skip the guard. Two are the bulk actions covered above, and the third is the one that loads a sheet, which has to keep working on an archived sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9997668000000001,
+        "num_turns": 22,
+        "duration_ms": 480476,
+        "duration_api_ms": 95092,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
