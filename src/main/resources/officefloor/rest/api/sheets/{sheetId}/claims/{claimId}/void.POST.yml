@@ -1,4 +1,5 @@
-# Move a claim to VOID; refused (409, nothing written) when its status does not allow it.
+# Move a claim to VOID; refused (409, nothing written) when its status does not allow it, or — for a SETTLED
+# claim — when the user is not a steward or it was settled more than 7 days before the sheet's today.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
   next: load

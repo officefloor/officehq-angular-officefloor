@@ -46,6 +46,13 @@ public class ClaimLog {
                 user == null ? "" : user, Date.valueOf(today), due);
     }
 
+    /** The date of the claim's latest log line in the status (null when it never had it). */
+    public LocalDate lastOn(String sheetId, long claimId, ClaimStatus status) {
+        List<Date> found = jdbc.queryForList("SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
+                + " AND status = ? ORDER BY id DESC LIMIT 1", Date.class, sheetId, claimId, status.name());
+        return found.isEmpty() ? null : found.get(0).toLocalDate();
+    }
+
     /** The claim's log lines, oldest first. */
     public List<String> lines(String sheetId, long claimId) {
         return jdbc.query("SELECT status, by_user, on_date, due_cents FROM claim_log"

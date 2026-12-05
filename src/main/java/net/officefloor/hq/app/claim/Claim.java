@@ -68,9 +68,14 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * no rate applies).
      */
     public Long figure(Long live) {
-        if (status == ClaimStatus.SETTLED && settledDueCents != null) return settledDueCents;
+        if (frozen()) return settledDueCents;
         if (stated && status != ClaimStatus.PENDING) return statedDueCents;
         return live;
+    }
+
+    /** Whether the claim has a due frozen at settling: SETTLED, or a settled claim since voided (which keeps it). */
+    private boolean frozen() {
+        return (status == ClaimStatus.SETTLED || status == ClaimStatus.VOID) && settledDueCents != null;
     }
 
     /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
@@ -125,7 +130,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
             long floorCents, boolean halfUp) {
         if (figure == null) return null;
         long due = figure + lateChargeCents(figure, today, latePctOn, halfUp);
-        if (isCorrection() || (status == ClaimStatus.SETTLED && settledDueCents != null)) return due;
+        if (isCorrection() || frozen()) return due;
         return Math.max(due, floorCents);
     }
 
