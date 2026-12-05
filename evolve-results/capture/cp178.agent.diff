@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/app/features/header/header-bar.ts b/src/main/frontend/src/app/features/header/header-bar.ts
+index a3d1d2026..69ddd50ac 100644
+--- a/src/main/frontend/src/app/features/header/header-bar.ts
++++ b/src/main/frontend/src/app/features/header/header-bar.ts
+@@ -4,12 +4,15 @@ import { Consolidated } from '../../core/consolidated';
+ import { Figures } from '../../core/figures';
+ import { People } from '../../core/people';
+ import { Session } from '../../core/session';
++import { Settings } from '../../core/settings';
+ 
+ // The header shown at all times: the people on the sheet (retired included), the claims per status
+ // as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
+ // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
+ // overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
+-// due-totals of the crews that person leads, added up, when they lead one.
++// due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
++// many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
++// they stood then, for the role the user had then.
+ @Component({
+   selector: 'app-header-bar',
+   template: `
+@@ -60,6 +63,20 @@ import { Session } from '../../core/session';
+           <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
+         </div>
+       </dl>
++      <dl class="counters" aria-label="Steward dashboard">
++        <div>
++          <dt>Pending to approve</dt>
++          <dd data-testid="dash-pending-count">{{ dashboard()?.pending ?? '' }}</dd>
++        </div>
++        <div>
++          <dt>Awaiting review</dt>
++          <dd data-testid="dash-review-count">{{ dashboard()?.review ?? '' }}</dd>
++        </div>
++        <div>
++          <dt>Overdue</dt>
++          <dd data-testid="dash-overdue-count">{{ dashboard()?.overdue ?? '' }}</dd>
++        </div>
++      </dl>
+     </header>
+   `,
+   styles: `
+@@ -73,6 +90,7 @@ export class HeaderBar {
+   protected readonly figures = inject(Figures);
+   protected readonly consolidated = inject(Consolidated);
+   private readonly session = inject(Session);
++  private readonly settings = inject(Settings);
+   protected readonly money = money;
+ 
+   /** The person on the sheet whose name or an alias is the signed-in user's name, compared ignoring case; none when no such person. */
+@@ -90,6 +108,26 @@ export class HeaderBar {
+     return due === null ? '' : money(due);
+   });
+ 
++  /**
++   * Whether the signed-in user acts as a steward on the sheet's today (the as-of date when one is set): their own
++   * role is steward, or a delegation of the steward role to them is in force on it.
++   */
++  private readonly steward = computed(() => {
++    const user = (this.session.user() ?? '').trim();
++    const today = this.session.sheet()?.today ?? '';
++    if (!user) return false;
++    const current = this.settings.current();
++    if (current.roles.some((r) => r.user === user && r.role === 'steward')) return true;
++    return !!today && (current.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to);
++  });
++
++  /** The steward's dashboard counts; none (blank cells) for anyone who is not a steward. */
++  protected readonly dashboard = computed(() => {
++    if (!this.steward()) return null;
++    const count = (status: string) => this.figures.statusCounts().find((s) => s.status === status)?.count ?? 0;
++    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.figures.sheetOverdue().count };
++  });
++
+   protected shown(c: number | null): string {
+     return c === null ? 'n/a' : money(c);
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+index 1c695ff59..8c50284e0 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+@@ -90,6 +90,26 @@ public class SheetHistory {
+         return found.isEmpty() ? null : deserialize(found.get(0));
+     }
+ 
++    /**
++     * The id of the snapshot that is the sheet as it stood at the end of a date (see {@link #asOf}); null when no
++     * change was made by then.
++     */
++    public Long asOfId(String sheetId, LocalDate date) {
++        List<Long> found = jdbc.queryForList("SELECT id FROM sheet_snapshot WHERE sheet_id = ? AND today <= ?"
++                + " ORDER BY id DESC LIMIT 1", Long.class, sheetId, Date.valueOf(date));
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /**
++     * The sheet as it stood when the snapshot with this id (of any sheet) was taken: its latest snapshot taken by
++     * then, whatever its today; an empty sheet (at {@code date}) when none was.
++     */
++    public SheetSnapshot atOrEmpty(String sheetId, long snapshotId, LocalDate date) {
++        List<byte[]> found = jdbc.query("SELECT data FROM sheet_snapshot WHERE sheet_id = ? AND id <= ?"
++                + " ORDER BY id DESC LIMIT 1", (rs, i) -> rs.getBytes(1), sheetId, snapshotId);
++        return found.isEmpty() ? SheetSnapshot.empty(date) : deserialize(found.get(0));
++    }
++
+     /** The sheet as it stood at the end of a date (see {@link #asOf}); an empty sheet when no change was made by then. */
+     public SheetSnapshot asOfOrEmpty(String sheetId, LocalDate date) {
+         SheetSnapshot found = asOf(sheetId, date);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 340d361c6..dd1b611fb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -29,7 +29,7 @@ public class PersonRepository {
+                     + " (SELECT LISTAGG(CAST(ps.left_date AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_cents AS VARCHAR), 'n/a'), ',')"
+                     + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshot_list,"
+                     + " (SELECT LISTAGG(CAST(st.statement_date AS VARCHAR) || ' ' || COALESCE(CAST(st.total_cents AS VARCHAR), 'n/a'), ',')"
+-                    + " WITHIN GROUP (ORDER BY st.statement_date, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
++                    + " WITHIN GROUP (ORDER BY st.taken_on, st.id) FROM person_statement st WHERE st.person_id = person.id) AS statement_list,"
+                     + " (SELECT LISTAGG(CAST(pt.from_date AS VARCHAR) || ':' || COALESCE(CAST(pt.days AS VARCHAR), ''), ',')"
+                     + " WITHIN GROUP (ORDER BY pt.from_date) FROM person_terms pt WHERE pt.person_id = person.id) AS terms_list,"
+                     + " (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) AS sheet_today";
+@@ -329,12 +329,20 @@ public class PersonRepository {
+         jdbc.queryForList("SELECT id FROM person WHERE id = ? FOR UPDATE", id);
+     }
+ 
+-    /** Records a statement: one more in the count, its due-total in cents (null when n/a) and its date. */
++    /** Records a statement taken on the sheet's today: one more in the count, its due-total in cents (null when n/a) and its date. */
+     public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
++        recordStatement(id, totalCents, date, date);
++    }
++
++    /**
++     * Records a statement: one more in the count, its due-total in cents (null when n/a) and its date, taken on the
++     * sheet's today {@code takenOn} (later than its date when taken as of an earlier date).
++     */
++    public void recordStatement(long id, Long totalCents, java.time.LocalDate date, java.time.LocalDate takenOn) {
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
+                 + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
+-        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date) VALUES (?, ?, ?)",
+-                id, totalCents, java.sql.Date.valueOf(date));
++        jdbc.update("INSERT INTO person_statement (person_id, total_cents, statement_date, taken_on) VALUES (?, ?, ?, ?)",
++                id, totalCents, java.sql.Date.valueOf(date), java.sql.Date.valueOf(takenOn));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 420c465ae..772a5491c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -14,7 +14,7 @@ import net.officefloor.hq.app.claim.Claim;
+  * {@code pastRetirements} each past retirement (from, to the day unretired), in the order they ended; {@code tags} their
+  * tags, sorted, comma separated without spaces ("" when none); {@code snapshots} their snapshot lines
+  * ("<day left> <due-total>"), oldest first; {@code statementLines} their statements still standing
+- * ("<statement date> <due-total>"), oldest first.
++ * ("<statement date> <due-total>"), in the order taken (by the sheet's today each was taken on).
+  */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RespondWithInheritedRates.java b/src/main/java/net/officefloor/hq/app/rate/RespondWithInheritedRates.java
+index a13fb901a..fb95bcb6a 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RespondWithInheritedRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RespondWithInheritedRates.java
+@@ -10,15 +10,22 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Responds with the rates of the sheet's parent sheets: one list per level, the parent first, up to three levels
+- * up (none when the sheet has no parent); at the screen's as-of date, each parent's rates as they stood at the end
+- * of it.
++ * up (none when the sheet has no parent); at the screen's as-of date, each parent's rates as they stood when the
++ * sheet was as it stood at the end of that date (none when no change had been made to the sheet by then).
+  */
+ public class RespondWithInheritedRates {
+     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
+             RateRepository repository, SheetHistory history, ObjectResponse<List<List<RateResponse>>> response) {
+         LocalDate asOf = AsOfView.of(request);
+-        List<List<Rate>> levels = asOf == null ? repository.inherited(sheetId.trim())
+-                : repository.inherited(sheetId.trim(), parent -> history.asOfOrEmpty(parent, asOf).rates());
++        String sheet = sheetId.trim();
++        List<List<Rate>> levels;
++        if (asOf == null) {
++            levels = repository.inherited(sheet);
++        } else {
++            Long at = history.asOfId(sheet, asOf);
++            levels = at == null ? List.of()
++                    : repository.inherited(sheet, parent -> history.atOrEmpty(parent, at, asOf).rates());
++        }
+         response.send(levels.stream().map(level -> level.stream().map(RateResponse::from).toList()).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index d7763a1b3..949b3b0d8 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -106,7 +106,7 @@ public class TakeStatement {
+         }
+         Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
+                 !kept && Rate.inForce(rates, was.gradeOn(date), date).isEmpty() ? null : total, then.cap(date));
+-        people.recordStatement(person.id(), dueTotal, date);
++        people.recordStatement(person.id(), dueTotal, date, today);
+         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, bound.size(), date);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V96__statement_taken_on.sql b/src/main/resources/db/migration/V96__statement_taken_on.sql
+new file mode 100644
+index 000000000..af3424e91
+--- /dev/null
++++ b/src/main/resources/db/migration/V96__statement_taken_on.sql
+@@ -0,0 +1,7 @@
++-- The sheet's today each statement was taken on. A statement taken as of an earlier date carries that date as its
++-- statement date, but it was taken on the sheet's today: a person's statement lines are listed in the order they
++-- were taken (by this, then by id), so one taken as of an earlier date shows after the ones taken before it. A
++-- statement kept before this was recorded was taken on its own statement date.
++ALTER TABLE person_statement ADD COLUMN taken_on DATE;
++UPDATE person_statement SET taken_on = statement_date WHERE taken_on IS NULL;
++ALTER TABLE person_statement ALTER COLUMN taken_on SET NOT NULL;
