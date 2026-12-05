@@ -231,6 +231,7 @@ export class PeoplePanel {
     const today = this.session.sheet()?.today ?? '';
     const terms = this.settings.termsDays();
     const latePct = this.settings.latePctBp();
+    const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
     const out = new Map<string, { count: number; total: number }>();
     for (const p of this.people.list()) {
@@ -239,8 +240,9 @@ export class PeoplePanel {
       for (const c of counted.get(p.id) ?? []) {
         if (!overdue(c, terms, today)) continue;
         count++;
-        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date));
-        total += dueWithCharge(c, fig, terms, today, latePct) ?? 0;
+        const halfUp = this.claims.roundsHalfUp(c, policy);
+        const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+        total += dueWithCharge(c, fig, terms, today, latePct, halfUp) ?? 0;
       }
       out.set(p.id, { count, total });
     }

@@ -126,9 +126,10 @@ export class PersonClaims {
   protected due(c: Claim): string {
     if (c.settledDue) return c.settledDue;
     const grade = gradeIn(this.grades(), c.date);
-    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null));
     const today = this.session.sheet()?.today ?? '';
-    const d = dueWithCharge(c, fig, this.settings.termsDays(), today, this.settings.latePctBp());
+    const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
+    const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+    const d = dueWithCharge(c, fig, this.settings.termsDays(), today, this.settings.latePctBp(), halfUp);
     return d === null ? 'n/a' : money(d);
   }
 

@@ -68,16 +68,23 @@ export function overdue(c: Claim, termsDays: number, today: string): boolean {
  * hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like due; else 0.
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
-export function lateCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number): number {
+export function lateCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number, halfUp: boolean): number {
   if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, termsDays, today)) return 0;
   const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(dueBy(c, termsDays) + 'T00:00:00Z')) / 86_400_000;
   const periods = Math.floor(days / 30);
-  return periods === 0 ? 0 : dueCents(fig * periods, latePctBp);
+  return periods === 0 ? 0 : dueCents(fig * periods, latePctBp, halfUp);
 }
 
 /** A claim's due in cents: its figure (null for none) with its late charge on top. */
-export function dueWithCharge(c: Claim, fig: number | null, termsDays: number, today: string, latePctBp: number): number | null {
-  return fig === null ? null : fig + lateCharge(c, fig, termsDays, today, latePctBp);
+export function dueWithCharge(
+  c: Claim,
+  fig: number | null,
+  termsDays: number,
+  today: string,
+  latePctBp: number,
+  halfUp: boolean,
+): number | null {
+  return fig === null ? null : fig + lateCharge(c, fig, termsDays, today, latePctBp, halfUp);
 }
 
 /** A correction is a claim with a negative amount: it has no floor and no late charge. */
@@ -145,6 +152,20 @@ export class Claims {
 
   /** Everyone's claimed (counted claims only) added up, in cents. */
   readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
+
+  /**
+   * Whether a claim's live figures (the rate step and the late charge) round half up: the date that
+   * decides — for a correction, the date of the claim of the same person it corrects; else its own —
+   * is before the policy date (yyyy-mm-dd). On or after it they round half to even.
+   */
+  roundsHalfUp(c: Claim, policyDate: string): boolean {
+    let date = c.date;
+    if (c.corrects) {
+      const corrected = this.list().find((o) => o.personId === c.personId && o.number === c.corrects);
+      if (corrected) date = corrected.date;
+    }
+    return date < policyDate;
+  }
 
   /** Reads a sheet's claims from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Claim[]> {

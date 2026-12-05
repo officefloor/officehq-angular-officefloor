@@ -51,6 +51,7 @@ public class Rollup {
         long floor = settings.floor(sheetId);
         int terms = settings.terms(sheetId);
         long latePct = settings.latePct(sheetId);
+        LocalDate policy = settings.policyDate(sheetId, today);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
@@ -62,9 +63,10 @@ public class Rollup {
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !p.countsLive(c)) continue;
                 claimed += c.amountCents();
+                boolean halfUp = c.roundsHalfUp(claimList, policy);
                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
-                Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
+                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
+                Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct, halfUp);
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
             }
@@ -89,16 +91,19 @@ public class Rollup {
         List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
         LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
+        LocalDate policy = settings.policyDate(sheetId, today);
         Map<Long, Person> byId = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
         long total = 0;
-        for (Claim c : claims.list(sheetId)) {
+        List<Claim> claimList = claims.list(sheetId);
+        for (Claim c : claimList) {
             if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
             Person p = byId.get(c.personId());
             if (p != null && !p.countsLive(c)) continue;
+            boolean halfUp = c.roundsHalfUp(claimList, policy);
             Long live = p == null ? null : Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
-            Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
+            Long figure = c.dueWithCharge(c.figure(live), terms, today, latePct, halfUp);
             total += figure == null ? 0 : figure;
         }
         return total;

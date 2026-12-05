@@ -1,7 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
-import { FLOOR_PATTERN, LATE_PCT_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_PATTERN } from '../../core/settings';
+import {
+  FLOOR_PATTERN,
+  LATE_PCT_PATTERN,
+  LIMIT_PATTERN,
+  POLICY_DATE_PATTERN,
+  ROLES,
+  Settings,
+  TERMS_PATTERN,
+} from '../../core/settings';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
 // and the role assigned to each user name (clerk by default, or steward).
@@ -28,6 +36,13 @@ import { FLOOR_PATTERN, LATE_PCT_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_
       <p>
         Late percent:
         <span data-testid="setting-late-pct-current">{{ settings.current().latePct }}</span>
+      </p>
+      <p>
+        Policy date:
+        <span data-testid="setting-policy-date-current">{{ settings.current().policyDate }}</span>
+        @if (!settings.current().policyDate) {
+          <span>(the sheet's today)</span>
+        }
       </p>
       <form (submit)="saveSettings($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
@@ -61,6 +76,17 @@ import { FLOOR_PATTERN, LATE_PCT_PATTERN, LIMIT_PATTERN, ROLES, Settings, TERMS_
           data-testid="setting-late-pct"
           [value]="latePct()"
           (input)="latePct.set(value($event)); latePctTouched.set(true); settingsError.set('')"
+        />
+        <label for="setting-policy-date"
+          >Policy date (a claim dated before it rounds half up, on or after it half to even; blank: the sheet's
+          today)</label
+        >
+        <input
+          id="setting-policy-date"
+          type="date"
+          data-testid="setting-policy-date"
+          [value]="policyDate()"
+          (input)="policyDate.set(value($event)); policyDateTouched.set(true); settingsError.set('')"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -119,6 +145,8 @@ export class SettingsPanel {
   protected readonly termsTouched = signal(false);
   protected readonly latePct = signal('');
   protected readonly latePctTouched = signal(false);
+  protected readonly policyDate = signal('');
+  protected readonly policyDateTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -140,11 +168,13 @@ export class SettingsPanel {
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
+    const policyDate = this.policyDate().trim();
     // With none typed into, the clerk limit is saved as it stands (as before the floor existed).
     const saveFloor = this.floorTouched();
     const saveTerms = this.termsTouched();
     const saveLatePct = this.latePctTouched();
-    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct);
+    const savePolicyDate = this.policyDateTouched();
+    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -159,6 +189,10 @@ export class SettingsPanel {
     }
     if (saveLatePct && !LATE_PCT_PATTERN.test(latePct)) {
       this.settingsError.set('The late percent must be a percent of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    if (savePolicyDate && !POLICY_DATE_PATTERN.test(policyDate)) {
+      this.settingsError.set('The policy date must be a date (yyyy-mm-dd), or blank.');
       return;
     }
     this.busy.set(true);
@@ -179,6 +213,10 @@ export class SettingsPanel {
       if (saveLatePct) {
         await this.settings.setLatePct(sheet.id, user, latePct);
         this.latePctTouched.set(false);
+      }
+      if (savePolicyDate) {
+        await this.settings.setPolicyDate(sheet.id, user, policyDate);
+        this.policyDateTouched.set(false);
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');

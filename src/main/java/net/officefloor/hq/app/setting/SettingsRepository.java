@@ -93,6 +93,28 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET late_pct_bp = ? WHERE id = ?", basisPoints, sheetId);
     }
 
+    /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */
+    public java.time.LocalDate policyDateSet(String sheetId) {
+        List<java.time.LocalDate> found = jdbc.query("SELECT policy_date FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * The sheet's policy date in force: the one set, else {@code today}. A claim whose rounding date is before
+     * it rounds half up; on or after it, half to even.
+     */
+    public java.time.LocalDate policyDate(String sheetId, java.time.LocalDate today) {
+        java.time.LocalDate set = policyDateSet(sheetId);
+        return set == null ? today : set;
+    }
+
+    /** Sets the sheet's policy date (null: blank, the sheet's today). */
+    public void setPolicyDate(String sheetId, java.time.LocalDate date) {
+        jdbc.update("UPDATE sheet SET policy_date = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
+    }
+
     /** Cents as money with two decimals ("" for none). */
     public static String money(Long cents) {
         if (cents == null) return "";

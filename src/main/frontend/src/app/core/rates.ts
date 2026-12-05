@@ -26,15 +26,16 @@ export function basisPoints(pct: string): number {
 
 /**
  * What is due on an amount in cents at a rate in hundredths of a percent, in cents: the amount
- * times the rate divided by 100, rounded half to even (a half goes to the even cent) to the cent.
+ * times the rate divided by 100, rounded to the cent — half up (a half goes away from zero) when
+ * `halfUp`, else half to even (a half goes to the even cent).
  */
-export function dueCents(amountCents: number, rateBp: number): number {
+export function dueCents(amountCents: number, rateBp: number, halfUp = false): number {
   const product = BigInt(amountCents) * BigInt(rateBp);
   const sign = product < 0n ? -1n : 1n;
   const abs = sign * product;
   let q = abs / 10000n;
   const r = abs % 10000n;
-  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) q += 1n;
   return Number(sign * q);
 }
 
@@ -67,12 +68,12 @@ export class Rates {
   /**
    * A claim's live due on an amount in cents at a grade's rate in force on a date, in cents: what is
    * due, but at least the sheet's floor (a correction, a negative amount, has no floor); null when no
-   * rate applies.
+   * rate applies. It rounds half up when `halfUp`, else half to even.
    */
-  due(amountCents: number, grade: Grade, date: string): number | null {
+  due(amountCents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const r = this.inForce(grade, date);
-    if (r !== undefined && amountCents < 0) return dueCents(amountCents, basisPoints(r.pct));
-    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct)), this.settings.floorCents());
+    if (r !== undefined && amountCents < 0) return dueCents(amountCents, basisPoints(r.pct), halfUp);
+    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct), halfUp), this.settings.floorCents());
   }
 
   /** Reads a sheet's rates from the store (without showing them). */

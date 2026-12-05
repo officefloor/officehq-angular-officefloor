@@ -18,6 +18,8 @@ export interface SheetSettings {
   terms: string;
   /** The late percent with two decimals: an overdue claim gains it of its figure for every full 30 days. */
   latePct: string;
+  /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
+  policyDate: string;
 }
 
 /** The roles a user name can have. */
@@ -50,7 +52,11 @@ const EMPTY: SheetSettings = {
   floor: DEFAULT_FLOOR,
   terms: DEFAULT_TERMS,
   latePct: DEFAULT_LATE_PCT,
+  policyDate: '',
 };
+
+/** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
+export const POLICY_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
 
 /** The sheet's settings: its clerk limit and the role it assigns to each user name. */
 @Injectable({ providedIn: 'root' })
@@ -132,6 +138,27 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/late-pct`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /**
+   * The policy date in force on a sheet whose today is `today`: the one set, else today. A claim whose
+   * rounding date is before it rounds half up; on or after it, half to even.
+   */
+  policyDate(today: string): string {
+    return this.current().policyDate || today;
+  }
+
+  /** Sets the policy date ("" the sheet's today); rejects (and changes nothing) when refused. */
+  async setPolicyDate(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/policy-date`,
           { value },
           { headers: headers(user) },
         ),

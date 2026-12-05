@@ -28,19 +28,22 @@ public class TakeStatement {
         long floor = settings.floor(person.sheetId());
         int terms = settings.terms(person.sheetId());
         long latePct = settings.latePct(person.sheetId());
+        LocalDate policy = settings.policyDate(person.sheetId(), today);
         long total = 0;
         boolean kept = false;
         int counted = 0;
-        for (Claim c : claims.listForPerson(person.sheetId(), person.id())) {
+        List<Claim> personClaims = claims.listForPerson(person.sheetId(), person.id());
+        for (Claim c : personClaims) {
             if (!person.countsLive(c)) {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }
+            boolean halfUp = c.roundsHalfUp(personClaims, policy);
             Long live = Rate.inForce(rates, person.gradeOn(c.date()), c.date())
-                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor, halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, terms, today, latePct);
+            Long due = c.dueWithCharge(figure, terms, today, latePct, halfUp);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);

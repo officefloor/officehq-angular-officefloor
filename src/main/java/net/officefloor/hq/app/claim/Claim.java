@@ -68,19 +68,40 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * late percent (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like
      * due; else 0. It is never bound by a statement: it follows the sheet's today.
      */
-    public long lateChargeCents(Long figure, int termsDays, LocalDate today, long latePctBasisPoints) {
+    public long lateChargeCents(Long figure, int termsDays, LocalDate today, long latePctBasisPoints, boolean halfUp) {
         if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(termsDays, today)) return 0;
         long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(termsDays), today) / 30;
-        return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints);
+        return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints, halfUp);
     }
 
     /**
      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
      * on top (a settled claim's due already has it frozen in).
      */
-    public Long dueWithCharge(Long figure, int termsDays, LocalDate today, long latePctBasisPoints) {
+    public Long dueWithCharge(Long figure, int termsDays, LocalDate today, long latePctBasisPoints, boolean halfUp) {
         if (figure == null) return null;
-        return figure + lateChargeCents(figure, termsDays, today, latePctBasisPoints);
+        return figure + lateChargeCents(figure, termsDays, today, latePctBasisPoints, halfUp);
+    }
+
+    /**
+     * The date that decides how the claim rounds: for a correction, the date of the claim of the same person
+     * it corrects (found among {@code sheetClaims}); else its own date.
+     */
+    public LocalDate roundingDate(java.util.List<Claim> sheetClaims) {
+        if (corrects != null) {
+            for (Claim c : sheetClaims) {
+                if (c.personId == personId && corrects.equals(c.number)) return c.date;
+            }
+        }
+        return date;
+    }
+
+    /**
+     * Whether the claim's live figures round half up: its rounding date is before the sheet's policy date
+     * ({@code policyDate}); on or after it they round half to even.
+     */
+    public boolean roundsHalfUp(java.util.List<Claim> sheetClaims, LocalDate policyDate) {
+        return roundingDate(sheetClaims).isBefore(policyDate);
     }
 
     /** Cents as money with two decimals, e.g. "12.50". */
@@ -93,14 +114,23 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
      * A claim's live due on an amount in cents at a rate in hundredths of a percent, with the sheet's floor in
      * cents: what is due, but at least the floor. A correction (a negative amount) has no floor.
      */
-    public static long liveDueCents(long amountCents, long basisPoints, long floorCents) {
-        if (amountCents < 0) return dueCents(amountCents, basisPoints);
-        return Math.max(dueCents(amountCents, basisPoints), floorCents);
+    public static long liveDueCents(long amountCents, long basisPoints, long floorCents, boolean halfUp) {
+        if (amountCents < 0) return dueCents(amountCents, basisPoints, halfUp);
+        return Math.max(dueCents(amountCents, basisPoints, halfUp), floorCents);
     }
 
-    /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half to even to the cent. */
-    public static long dueCents(long amountCents, long basisPoints) {
+    /**
+     * What is due on an amount in cents at a rate in hundredths of a percent, rounded to the cent: half up
+     * (a half goes away from zero) when {@code halfUp}, else half to even.
+     */
+    public static long dueCents(long amountCents, long basisPoints, boolean halfUp) {
         long product = amountCents * basisPoints;
+        if (halfUp) {
+            long abs = Math.abs(product);
+            long q = abs / 10000L;
+            if (abs % 10000L >= 5000) q++;
+            return product < 0 ? -q : q;
+        }
         long q = Math.floorDiv(product, 10000L);
         long r = Math.floorMod(product, 10000L);
         if (r > 5000 || (r == 5000 && q % 2 != 0)) q++;
