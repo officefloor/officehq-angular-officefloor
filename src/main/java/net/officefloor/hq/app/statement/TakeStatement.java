@@ -40,7 +40,7 @@ public class TakeStatement {
                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(person.sheetId(), c.date()), halfUp)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
-            Long due = c.dueWithCharge(figure, today, settings.latePct(person.sheetId(), c.date()), halfUp);
+            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), halfUp);
             total += due == null ? 0 : due;
             counted++;
             claims.setStated(c.id(), true, figure);

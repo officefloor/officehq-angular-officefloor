@@ -96,15 +96,29 @@ export function overdue(c: Claim, today: string): boolean {
 }
 
 /**
- * A claim's late charge in cents on its figure (null for none): when it is overdue, the late percent (in
- * hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like due; else 0.
+ * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
+ * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus 30, 60,
+ * 90 ... days) of the figure, rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
  */
-export function lateCharge(c: Claim, fig: number | null, today: string, latePctBp: number, halfUp: boolean): number {
-  if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, today)) return 0;
-  const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(c.dueBy + 'T00:00:00Z')) / 86_400_000;
+export function lateCharge(
+  c: Claim,
+  fig: number | null,
+  today: string,
+  latePctOn: (date: string) => number,
+  halfUp: boolean,
+): number {
+  if (fig === null || isCorrection(c) || !overdue(c, today)) return 0;
+  const dueBy = Date.parse(c.dueBy + 'T00:00:00Z');
+  const days = (Date.parse(today + 'T00:00:00Z') - dueBy) / 86_400_000;
   const periods = Math.floor(days / 30);
-  return periods === 0 ? 0 : dueCents(fig * periods, latePctBp, halfUp);
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
+    const bp = latePctOn(boundary);
+    if (bp !== 0) total += dueCents(fig, bp, halfUp);
+  }
+  return total;
 }
 
 /** A claim's due in cents: its figure (null for none) with its late charge on top. */
@@ -112,10 +126,10 @@ export function dueWithCharge(
   c: Claim,
   fig: number | null,
   today: string,
-  latePctBp: number,
+  latePctOn: (date: string) => number,
   halfUp: boolean,
 ): number | null {
-  return fig === null ? null : fig + lateCharge(c, fig, today, latePctBp, halfUp);
+  return fig === null ? null : fig + lateCharge(c, fig, today, latePctOn, halfUp);
 }
 
 /** A correction is a claim with a negative amount: it has no floor and no late charge. */

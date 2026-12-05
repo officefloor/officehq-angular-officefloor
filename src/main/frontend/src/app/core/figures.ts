@@ -39,7 +39,7 @@ export class Figures {
         count++;
         const halfUp = this.claims.roundsHalfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
-        total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
+        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
       }
       out.set(p.id, { count, total });
     }
@@ -100,7 +100,7 @@ export class Figures {
       // ended), keeps the person's due-total from being n/a
       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
       const fig = figure(c, () => live);
-      total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
+      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;
@@ -130,7 +130,7 @@ export class Figures {
             c,
             figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
             today,
-            this.settings.latePctBp(c.date),
+            (d: string) => this.settings.latePctBp(d),
             halfUp,
           ) ?? 0);
       const dues = out.get(person.id)!;

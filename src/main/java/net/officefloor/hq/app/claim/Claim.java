@@ -91,23 +91,32 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     }
 
     /**
-     * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, the
-     * late percent (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like
-     * due; else 0. It is never bound by a statement: it follows the sheet's today.
+     * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, for
+     * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
+     * (its due-by plus 30, 60, 90 ... days, from {@code latePctOn}) of the figure, rounded like due, added up; a
+     * boundary whose percent is 0.00 adds nothing; else 0. It is never bound by a statement: it follows the
+     * sheet's today.
      */
-    public long lateChargeCents(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
-        if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(today)) return 0;
+    public long lateChargeCents(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
+            boolean halfUp) {
+        if (figure == null || isCorrection() || !overdue(today)) return 0;
         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
-        return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints, halfUp);
+        long total = 0;
+        for (long k = 1; k <= periods; k++) {
+            long bp = latePctOn.applyAsLong(dueBy.plusDays(30 * k));
+            if (bp != 0) total += dueCents(figure, bp, halfUp);
+        }
+        return total;
     }
 
     /**
      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
      * on top (a settled claim's due already has it frozen in).
      */
-    public Long dueWithCharge(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
+    public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
+            boolean halfUp) {
         if (figure == null) return null;
-        return figure + lateChargeCents(figure, today, latePctBasisPoints, halfUp);
+        return figure + lateChargeCents(figure, today, latePctOn, halfUp);
     }
 
     /**

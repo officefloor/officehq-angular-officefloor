@@ -170,7 +170,7 @@ import {
             (input)="setGradeTermsFrom(g, value($event))"
           />
         }
-        <label for="setting-late-pct">Late percent (an overdue claim gains it of its figure every full 30 days; blank: 0.00)</label>
+        <label for="setting-late-pct">Late percent (an overdue claim gains the one in force on each 30-day boundary of its figure; blank: 0.00)</label>
         <input
           id="setting-late-pct"
           inputmode="decimal"

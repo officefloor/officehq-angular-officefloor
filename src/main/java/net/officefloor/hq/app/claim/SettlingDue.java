@@ -26,6 +26,6 @@ final class SettlingDue {
                 .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId(), claim.date()), halfUp))
                 .orElse(null);
         return claim.dueWithCharge(claim.figure(live), today,
-                settings.latePct(claim.sheetId(), claim.date()), halfUp);
+                d -> settings.latePct(claim.sheetId(), d), halfUp);
     }
 }

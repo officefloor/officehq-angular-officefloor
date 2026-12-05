@@ -18,7 +18,7 @@ export interface SheetSettings {
   terms: string;
   /** The terms each grade has of its own, in days, by grade; a grade left out uses the sheet's terms. */
   gradeTerms: Record<string, string>;
-  /** The late percent with two decimals: an overdue claim gains it of its figure for every full 30 days. */
+  /** The late percent with two decimals: an overdue claim gains the one in force on each full 30-day boundary of its figure. */
   latePct: string;
   /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
   policyDate: string;
@@ -213,7 +213,7 @@ export class Settings {
     );
   }
 
-  /** The late percent in hundredths of a percent in force on a date (a claim's is the one on its date); 0.00 before any. */
+  /** The late percent in hundredths of a percent in force on a date (a late charge uses the one on each 30-day boundary date); 0.00 before any. */
   latePctBp(date: string): number {
     return hundredths(this.valueOn('late-pct', date) || DEFAULT_LATE_PCT);
   }
