@@ -20,6 +20,8 @@ export interface Period {
   soft?: boolean;
   /** The most OPEN or PENDING claims a person may have in it; "" for no cap. */
   cap?: string;
+  /** Each person's carried figure fixed when it was closed or soft-closed, two decimals, by person id; empty while open. */
+  personCarried?: Record<string, string>;
 }
 
 /** A date: yyyy-mm-dd. */

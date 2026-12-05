@@ -23,7 +23,9 @@ public class SoftClosePeriod {
                     + (period.soft() ? " is already soft-closed." : " is already closed."));
         }
         Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
-        repository.softClose(period.id(), personTotals);
-        return period.softClosedWith(personTotals);
+        java.util.Map<Long, Long> personCarried =
+                rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+        repository.softClose(period.id(), personTotals, personCarried);
+        return period.softClosedWith(personTotals, personCarried);
     }
 }

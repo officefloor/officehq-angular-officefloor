@@ -395,8 +395,12 @@ export class Figures {
     return out;
   });
 
-  /** A person's carried figure for a period, two decimals (see personPeriodCarried); 0.00 with nothing carried. */
+  /**
+   * A person's carried figure for a period, two decimals: fixed when the period was closed or soft-closed (0.00 for
+   * a person added after), else live (see personPeriodCarried); 0.00 with nothing carried.
+   */
   personPeriodCarry(person: Person, period: Period): string {
+    if (period.closed) return period.personCarried?.[person.id] ?? money(0);
     return money(this.personPeriodCarried().get(person.id)?.get(period.id) ?? 0);
   }
 

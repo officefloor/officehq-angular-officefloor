@@ -8,13 +8,16 @@ import java.util.Map;
  * due-total (in cents) is fixed as it was when closed, as is each person's due-total for it (by person id; a
  * person without one shows 0.00). A soft-closed period ({@code closed} and {@code soft}) has its figures fixed
  * the same way, but claims due by inside it can still be added and changed. Its cap (null: none) is the most
- * OPEN or PENDING claims a person may have in it: opening one beyond that is refused.
+ * OPEN or PENDING claims a person may have in it: opening one beyond that is refused. Closing or soft-closing it
+ * also fixes each person's carried figure for it (by person id; a person without one shows 0.00); reopening
+ * makes them live again.
  */
 public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
-        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft, Integer cap) implements java.io.Serializable {
+        Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft, Integer cap, Map<Long, Long> personCarriedCents)
+        implements java.io.Serializable {
 
     public Period(long id, String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
-        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap);
+        this(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of());
     }
 
     /** Whether the period is fully closed: no claim due by inside it (a claim belongs to the period of its due-by) can be added or changed. */
@@ -32,20 +35,33 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
         return !date.isBefore(from) && !date.isAfter(to);
     }
 
-    /** This period closed with each person's due-total (by person id) fixed, and its own as their sum. */
-    public Period closedWith(Map<Long, Long> personTotals) {
+    /**
+     * This period closed with each person's due-total and carried figure (by person id) fixed, and its own
+     * due-total as their sum.
+     */
+    public Period closedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
-        return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), false, cap);
+        return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), false, cap,
+                Map.copyOf(personCarried));
     }
 
-    /** This period soft-closed with each person's due-total (by person id) fixed, and its own as their sum. */
-    public Period softClosedWith(Map<Long, Long> personTotals) {
+    /**
+     * This period soft-closed with each person's due-total and carried figure (by person id) fixed, and its own
+     * due-total as their sum.
+     */
+    public Period softClosedWith(Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
-        return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), true, cap);
+        return new Period(id, sheetId, name, from, to, true, total, Map.copyOf(personTotals), true, cap,
+                Map.copyOf(personCarried));
+    }
+
+    /** Each person's carried figure fixed at closing (by person id); empty while open (or for an older snapshot). */
+    public Map<Long, Long> carriedCents() {
+        return personCarriedCents == null ? Map.of() : personCarriedCents;
     }
 
     /** This period reopened: its due-total live again. */
     public Period reopened() {
-        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap);
+        return new Period(id, sheetId, name, from, to, false, null, Map.of(), false, cap, Map.of());
     }
 }

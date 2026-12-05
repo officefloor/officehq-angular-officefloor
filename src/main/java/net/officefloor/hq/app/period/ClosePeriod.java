@@ -21,7 +21,9 @@ public class ClosePeriod {
         }
         java.util.Map<Long, Long> personTotals =
                 rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
-        repository.close(period.id(), personTotals);
-        return period.closedWith(personTotals);
+        java.util.Map<Long, Long> personCarried =
+                rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+        repository.close(period.id(), personTotals, personCarried);
+        return period.closedWith(personTotals, personCarried);
     }
 }

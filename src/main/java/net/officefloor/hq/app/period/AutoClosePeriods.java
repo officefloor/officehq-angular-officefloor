@@ -29,8 +29,10 @@ public class AutoClosePeriods {
                 .toList();
         for (Period period : due) {
             Map<Long, Long> personTotals = rollup.periodDueByPerson(period.sheetId(), period.from(), period.to());
-            repository.close(period.id(), personTotals);
-            Period closed = period.closedWith(personTotals);
+        java.util.Map<Long, Long> personCarried =
+                rollup.periodCarriedByPerson(period.sheetId(), period.from(), period.to());
+            repository.close(period.id(), personTotals, personCarried);
+            Period closed = period.closedWith(personTotals, personCarried);
             audit.record(AuditLine.of("PERIOD_CLOSED", closed.sheetId(), AuditLine.user(request),
                     "period=" + closed.name(), "total=" + Claim.money(closed.closedTotalCents()), "auto=yes"));
         }

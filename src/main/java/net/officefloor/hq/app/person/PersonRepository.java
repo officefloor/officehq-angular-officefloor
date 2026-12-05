@@ -383,13 +383,14 @@ public class PersonRepository {
             }
         }
         for (java.util.Map<String, Object> m : jdbc.queryForList(
-                "SELECT period_id, total_cents FROM period_person_total WHERE person_id = ?", f)) {
+                "SELECT period_id, total_cents, carried_cents FROM period_person_total WHERE person_id = ?", f)) {
             Object period = m.get("period_id");
             Object total = m.get("total_cents");
-            if (jdbc.update("UPDATE period_person_total SET total_cents = total_cents + ? WHERE period_id = ? AND person_id = ?",
-                    total, period, t) != 1) {
-                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents) VALUES (?, ?, ?)",
-                        period, t, total);
+            Object carried = m.get("carried_cents");
+            if (jdbc.update("UPDATE period_person_total SET total_cents = total_cents + ?, carried_cents = carried_cents + ?"
+                    + " WHERE period_id = ? AND person_id = ?", total, carried, period, t) != 1) {
+                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents, carried_cents)"
+                        + " VALUES (?, ?, ?, ?)", period, t, total, carried);
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", f);

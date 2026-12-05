@@ -145,6 +145,45 @@ public class Rollup {
         return out;
     }
 
+    /**
+     * Each person's carried figure in cents for the period from..to (inclusive), by person id in the order they were
+     * added (0 with nothing carried): their claims due by in another of the sheet's periods that ends before
+     * {@code from}, still OPEN or PENDING at the end of {@code to} as the status log records it, and not left out by
+     * the live rules (as in {@link #periodDueByPerson}), each adding its due as shown now (as there).
+     */
+    public Map<Long, Long> periodCarriedByPerson(String sheetId, LocalDate from, LocalDate to) {
+        List<Rate> rateList = rates.effective(sheetId);
+        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
+        LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
+        LocalDate policy = settings.policyDate(sheetId, today);
+        List<LocalDate[]> periods = jdbc.query("SELECT from_date, to_date FROM period WHERE sheet_id = ?",
+                (rs, i) -> new LocalDate[] { rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate() }, sheetId);
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) byId.put(p.id(), p);
+        Map<Long, Long> out = new LinkedHashMap<>();
+        for (Long id : byId.keySet()) out.put(id, 0L);
+        Map<Long, ClaimStatus> atEnd = statusesAt(sheetId, to);
+        List<Claim> claimList = claims.list(sheetId);
+        for (Claim c : claimList) {
+            LocalDate[] own = periods.stream()
+                    .filter(d -> !c.dueBy().isBefore(d[0]) && !c.dueBy().isAfter(d[1])).findFirst().orElse(null);
+            if (own == null || !own[1].isBefore(from)) continue;
+            ClaimStatus endStatus = atEnd.get(c.id());
+            if (endStatus == null || !endStatus.isOpen()) continue;
+            Person p = byId.get(c.personId());
+            if (p == null || c.deferredOn(today) || p.leftOut(c, today)) continue;
+            boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
+            Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+            Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
+                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp,
+                            p.graceOn(settings, c.date()));
+            out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
+        }
+        return out;
+    }
+
     /** Each claim's status at the end of a day, by claim id, as its status log records it (none when not yet added). */
     private Map<Long, ClaimStatus> statusesAt(String sheetId, LocalDate end) {
         Map<Long, ClaimStatus> out = new java.util.HashMap<>();

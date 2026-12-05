@@ -22,10 +22,13 @@ public class PeriodRepository {
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
         Map<Long, Map<Long, Long>> personTotals = new HashMap<>();
-        jdbc.query("SELECT t.period_id, t.person_id, t.total_cents FROM period_person_total t"
+        Map<Long, Map<Long, Long>> personCarried = new HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.total_cents, t.carried_cents FROM period_person_total t"
                 + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?",
-                (org.springframework.jdbc.core.RowCallbackHandler) rs -> personTotals
-                        .computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(3)),
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    personTotals.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(3));
+                    personCarried.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getLong(4));
+                },
                 sheetId);
         return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id",
@@ -33,7 +36,8 @@ public class PeriodRepository {
                         rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
                         rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class),
                         Map.copyOf(personTotals.getOrDefault(rs.getLong("id"), Map.of())), rs.getBoolean("soft"),
-                        (Integer) rs.getObject("claim_cap", Integer.class)),
+                        (Integer) rs.getObject("claim_cap", Integer.class),
+                        Map.copyOf(personCarried.getOrDefault(rs.getLong("id"), Map.of()))),
                 sheetId);
     }
 
@@ -47,27 +51,36 @@ public class PeriodRepository {
         return list(sheetId).stream().filter(p -> p.hardClosed() && p.contains(date)).findFirst().orElse(null);
     }
 
-    /** Closes the period, fixing each person's due-total for it (in cents, by person id) and its own as their sum. */
-    public void close(long id, Map<Long, Long> personTotals) {
-        fix(id, personTotals, false);
+    /**
+     * Closes the period, fixing each person's due-total and carried figure for it (in cents, by person id) and its
+     * own due-total as their sum.
+     */
+    public void close(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+        fix(id, personTotals, personCarried, false);
     }
 
-    /** Soft-closes the period, fixing each person's due-total for it and its own as their sum; claims stay changeable. */
-    public void softClose(long id, Map<Long, Long> personTotals) {
-        fix(id, personTotals, true);
+    /**
+     * Soft-closes the period, fixing each person's due-total and carried figure for it and its own due-total as
+     * their sum; claims stay changeable.
+     */
+    public void softClose(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried) {
+        fix(id, personTotals, personCarried, true);
     }
 
-    private void fix(long id, Map<Long, Long> personTotals, boolean soft) {
+    private void fix(long id, Map<Long, Long> personTotals, Map<Long, Long> personCarried, boolean soft) {
         long total = personTotals.values().stream().mapToLong(Long::longValue).sum();
         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ?", soft, total, id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);
-        for (Map.Entry<Long, Long> e : personTotals.entrySet()) {
-            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents) VALUES (?, ?, ?)",
-                    id, e.getKey(), e.getValue());
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(personTotals.keySet());
+        ids.addAll(personCarried.keySet());
+        for (Long person : ids) {
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total_cents, carried_cents)"
+                    + " VALUES (?, ?, ?, ?)", id, person, personTotals.getOrDefault(person, 0L),
+                    personCarried.getOrDefault(person, 0L));
         }
     }
 
-    /** Reopens the period: no longer closed, its due-total live again. */
+    /** Reopens the period: no longer closed, its due-total and everyone's carried figure live again. */
     public void reopen(long id) {
         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", id);

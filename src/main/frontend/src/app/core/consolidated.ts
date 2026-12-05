@@ -24,9 +24,10 @@ interface SheetFigures {
 /**
  * The consolidated figures over the active sheet and all its descendants (its children — the sheets naming it as
  * their parent — theirs, and so on): the number of people, and each sheet's due-total and overdue-total as that
- * sheet shows them, added up. The figures are always the live ones, whatever as-of date the screen is shown at:
- * the active sheet counts live from this screen (or, while an as-of date is set, as read live when it was set);
- * its descendants as read live when the sheet was loaded.
+ * sheet shows them, added up. They are shown at the screen's as-of date: with none, the active sheet counts live
+ * from this screen and its descendants as read live when the sheet was loaded; while one is set, every sheet of the
+ * tree counts as it stood at the end of that date, with that date as its today — the active sheet from this screen
+ * (which shows it so), its descendants as read as of that date when the sheet was loaded.
  */
 @Injectable({ providedIn: 'root' })
 export class Consolidated {
@@ -36,47 +37,37 @@ export class Consolidated {
   private readonly figures = inject(Figures);
   private readonly asOf = inject(AsOf);
 
-  /** Reads the store with no as-of date, so the sheets read here are always live. */
+  /** Reads the store directly, with the as-of date given for each read (none: live). */
   private readonly backend = inject(HttpBackend);
 
   /** The descendants' figures added up. */
   private readonly descendants = signal<SheetFigures>({ people: 0, due: 0, overdue: 0 });
-  /** The active sheet's live figures, read while an as-of date is set (null: count it from this screen). */
-  private readonly active = signal<SheetFigures | null>(null);
   private run = 0;
 
-  readonly peopleCount = computed(() => (this.active()?.people ?? this.people.list().length) + this.descendants().people);
-  readonly dueTotal = computed(() => (this.active()?.due ?? this.figures.dueTotal()) + this.descendants().due);
-  readonly overdueTotal = computed(
-    () => (this.active()?.overdue ?? this.figures.sheetOverdue().total) + this.descendants().overdue,
-  );
+  readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
+  readonly dueTotal = computed(() => this.figures.dueTotal() + this.descendants().due);
+  readonly overdueTotal = computed(() => this.figures.sheetOverdue().total + this.descendants().overdue);
 
   constructor() {
     effect(() => {
       const sheet = this.session.sheet();
       const user = this.session.user() ?? '';
-      untracked(() => void this.refresh(sheet?.id ?? null, user));
+      untracked(() => void this.refresh(sheet?.id ?? null, user, this.asOf.date()));
     });
   }
 
-  /** Re-reads the descendants of the sheet and adds up their figures. */
-  private async refresh(sheetId: string | null, user: string): Promise<void> {
+  /** Re-reads the descendants of the sheet (as of the date; "" for live) and adds up their figures. */
+  private async refresh(sheetId: string | null, user: string, asOf: string): Promise<void> {
     const run = ++this.run;
     this.descendants.set({ people: 0, due: 0, overdue: 0 });
-    this.active.set(null);
     if (!sheetId) return;
-    if (this.asOf.date()) {
-      const live = await this.figuresOf(sheetId, user);
-      if (run !== this.run) return;
-      this.active.set(live);
-    }
     try {
       const ids = await firstValueFrom(
         new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`, {
           headers: new HttpHeaders({ 'X-User': user }),
         }),
       );
-      const all = await Promise.all(ids.map((id) => this.figuresOf(id, user)));
+      const all = await Promise.all(ids.map((id) => this.figuresOf(id, user, asOf)));
       if (run !== this.run) return;
       this.descendants.set(
         all.reduce((s, f) => ({ people: s.people + f.people, due: s.due + f.due, overdue: s.overdue + f.overdue }), {
@@ -91,13 +82,17 @@ export class Consolidated {
   }
 
   /**
-   * A sheet's live figures as its own screen shows them, worked out by the same services on a copy of their own
-   * that reads the store with no as-of date.
+   * A sheet's figures as its own screen shows them at the as-of date ("" for live), worked out by the same services
+   * on a copy of their own that reads the store as of that date.
    */
-  private async figuresOf(id: string, user: string): Promise<SheetFigures> {
+  private async figuresOf(id: string, user: string, asOf: string): Promise<SheetFigures> {
+    const backend = this.backend;
+    const http = new HttpClient({
+      handle: (req) => backend.handle(asOf ? req.clone({ setHeaders: { 'X-As-Of': asOf } }) : req),
+    });
     const child = createEnvironmentInjector(
       [
-        { provide: HttpClient, useValue: new HttpClient(this.backend) },
+        { provide: HttpClient, useValue: http },
         AsOf,
         People,
         Claims,
@@ -116,6 +111,7 @@ export class Consolidated {
     try {
       const session = child.get(Session);
       session.user.set(user);
+      child.get(AsOf).date.set(asOf);
       await session.loadSheet(id);
       const figures = child.get(Figures);
       return {
