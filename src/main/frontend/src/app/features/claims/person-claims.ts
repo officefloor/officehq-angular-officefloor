@@ -161,6 +161,9 @@ import { AuditLog } from '../../core/audit-log';
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
           <button type="button" data-testid="claim-waive" (click)="waive(c)"
             [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
+          — held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span>
+          <button type="button" data-testid="claim-hold" (click)="hold(c)"
+            [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date">{{ c.held ? 'Release' : 'Hold' }}</button>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           <button type="button" data-testid="claim-remind" (click)="remind(c)"
             [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
@@ -514,6 +517,19 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || "The claim's late charge could not be waived.");
+    }
+  }
+
+  /** Holds a claim, or releases it when held; a refusal shows the error on its row. */
+  protected async hold(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.store.hold(sheet.id, this.session.user() ?? '', c.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The claim could not be held or released.');
     }
   }
 

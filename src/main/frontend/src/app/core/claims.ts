@@ -61,6 +61,8 @@ export interface Claim {
   mark?: number;
   /** A steward waived its late charge: from then on it bears none, whatever its overdue state. */
   waived?: boolean;
+  /** Held: while OPEN or PENDING and not bound by a statement, it counts in no live total. */
+  held?: boolean;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -290,10 +292,11 @@ export class Claims {
 
   /**
    * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
-   * dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
+   * held itself, or dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
    */
   private leftOut(c: Claim, today: string): boolean {
     if (!isOpen(c) || c.stated) return false;
+    if (c.held) return true;
     const person = this.people.list().find((p) => p.id === c.personId);
     if (!person) return false;
     if (person.retiredFrom && today && today >= person.retiredFrom) return true;
@@ -606,6 +609,21 @@ export class Claims {
     const claim = await firstValueFrom(
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/waive`,
+        {},
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Holds an OPEN or PENDING claim, or releases it when held; rejects (and changes nothing) when refused — a viewer,
+   * or a claim in any other status.
+   */
+  async hold(sheetId: string, user: string, id: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/hold`,
         {},
         { headers: headers(user) },
       ),

@@ -15,12 +15,13 @@ import java.time.LocalDate;
  * while its period was soft-closed (a late entry), and the last sheet-today it was reminded on (null when never),
  * and its external reference (null when none), and its tags (lower-cased, sorted, comma separated; null when none),
  * and its added mark (null: its own id; see {@link #addedMark()}), and whether a steward has waived its late charge
- * (a waived claim bears no late charge from then on, whatever its overdue state).
+ * (a waived claim bears no late charge from then on, whatever its overdue state), and whether it is held (a held
+ * claim, while OPEN or PENDING and not bound by a statement, counts in no live total, as a held person's claims).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
         String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
-        String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark, boolean waived)
+        String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark, boolean waived, boolean held)
         implements java.io.Serializable {
 
     /** A claim whose added mark is its own id. */
@@ -41,9 +42,23 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
                 statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, false);
     }
 
+    /** A claim that is not held. */
+    public Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+            ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+            String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs,
+            String splitFrom, boolean lateEntry, LocalDate remindedOn, String ref, String tags, Long mark, boolean waived) {
+        this(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated,
+                statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, false);
+    }
+
+    /** The same claim held (true) or released (false). */
+    public Claim withHeld(boolean next) {
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, next);
+    }
+
     /** The same claim with its late charge waived. */
     public Claim withWaived() {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, true);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, true, held);
     }
 
     /**
@@ -56,52 +71,52 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim opened by another user (null for none). */
     public Claim withOpenedBy(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim moved to another person, no longer bound to any statement figure. */
     public Claim withPerson(long next) {
-        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, next, amountCents, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim on another date (its due-by stays as it was fixed). */
     public Claim withDate(LocalDate next) {
-        return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim with another proofs count. */
     public Claim withProofs(int next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim with another amount, no longer bound to any statement figure. */
     public Claim withAmountUnbound(long next) {
-        return new Claim(id, sheetId, personId, next, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, next, date, note, status, number, settledDueCents, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /** The same claim reminded on another date. */
     public Claim withRemindedOn(LocalDate next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, next, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, next, ref, tags, mark, waived, held);
     }
 
     /** The same claim with other tags (null for none). */
     public Claim withTags(String next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, next, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, next, mark, waived, held);
     }
 
     /** Whether the claim is a correction: its amount is negative. A correction has no floor and no late charge. */
@@ -151,7 +166,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
 
     /** The same claim deferred until another date. */
     public Claim withDeferredUntil(LocalDate next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, next, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
     /**
