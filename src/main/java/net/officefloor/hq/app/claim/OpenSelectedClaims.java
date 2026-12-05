@@ -50,7 +50,7 @@ public class OpenSelectedClaims {
                 if (c.personId() != p.id() || !selected.contains(c.id())) continue;
                 found++;
                 try {
-                    ClosedPeriodGuard.check(sheet, c.date(), periods);
+                    ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
                     Figures before = rollup.figures(sheet);
                     NoteCheck.check(c, claims, people, rates, settings, sheets);
                     Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);

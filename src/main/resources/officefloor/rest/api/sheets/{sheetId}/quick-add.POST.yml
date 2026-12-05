@@ -11,7 +11,7 @@ sheet:
   govern: [ transaction ]
   next: period
 period:
-  class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
+  class: net.officefloor.hq.app.quickadd.CheckQuickAddPeriod
   govern: [ transaction ]
   next: person
 person:

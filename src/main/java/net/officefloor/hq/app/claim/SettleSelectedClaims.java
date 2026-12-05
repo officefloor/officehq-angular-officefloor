@@ -57,7 +57,7 @@ public class SettleSelectedClaims {
                     continue;
                 }
                 try {
-                    ClosedPeriodGuard.check(sheet, c.date(), periods);
+                    ClosedPeriodGuard.check(sheet, c.dueBy(), periods);
                     Figures before = rollup.figures(sheet);
                     Claim now = SettleClaim.settle(c, user, claims, people, rates, settings, sheets);
                     log.record(now, user);

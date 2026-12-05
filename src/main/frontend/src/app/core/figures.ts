@@ -165,7 +165,7 @@ export class Figures {
   }
 
   /**
-   * Each person's live due-total for each period in cents, by person id then period id: their claims dated in
+   * Each person's live due-total for each period in cents, by person id then period id: their claims due by in
    * it that count by the status each had at the end of the period's last day (see Claims.countsAtEnd), each
    * adding its due as shown now — a settled claim's frozen due, else the figure bound at their last statement,
    * else its live due at their grade's rate in force on its date (a claim with no figure adds nothing) — with
@@ -179,7 +179,7 @@ export class Figures {
     for (const person of this.people.list()) out.set(person.id, new Map());
     for (const c of this.claims.list()) {
       const person = byPerson.get(c.personId);
-      const period: Period | undefined = this.periods.containing(c.date);
+      const period: Period | undefined = this.periods.containing(c.dueBy);
       if (!person || !period || !this.claims.countsAtEnd(c, period.to)) continue;
       const halfUp = this.claims.roundsHalfUp(c, policy);
       const due = c.settledDue
@@ -209,7 +209,7 @@ export class Figures {
 
   /**
    * Each period's live due-total in cents, by period id: the sum of the people's live due-totals for it
-   * (see personPeriodDues): the dues as shown now of the claims dated in it that count by the status each
+   * (see personPeriodDues): the dues as shown now of the claims due by in it that count by the status each
    * had at the end of the period's last day.
    */
   readonly periodDues = computed(() => {

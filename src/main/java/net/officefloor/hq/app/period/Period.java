@@ -7,7 +7,7 @@ import java.util.Map;
  * A period on a sheet: a name unique on the sheet and a from and to date, both inclusive; once closed, its
  * due-total (in cents) is fixed as it was when closed, as is each person's due-total for it (by person id; a
  * person without one shows 0.00). A soft-closed period ({@code closed} and {@code soft}) has its figures fixed
- * the same way, but claims dated inside it can still be added and changed.
+ * the same way, but claims due by inside it can still be added and changed.
  */
 public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
         Long closedTotalCents, Map<Long, Long> personTotalCents, boolean soft) implements java.io.Serializable {
@@ -16,7 +16,7 @@ public record Period(long id, String sheetId, String name, LocalDate from, Local
         this(id, sheetId, name, from, to, false, null, Map.of(), false);
     }
 
-    /** Whether the period is fully closed: no claim dated inside it can be added or changed. */
+    /** Whether the period is fully closed: no claim due by inside it (a claim belongs to the period of its due-by) can be added or changed. */
     public boolean hardClosed() {
         return closed && !soft;
     }

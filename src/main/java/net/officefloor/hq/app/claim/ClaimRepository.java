@@ -54,17 +54,18 @@ public class ClaimRepository {
     }
 
     /**
-     * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its date
+     * Adds a claim to a person on the sheet as a new entry, due by {@code dueBy}: a late entry when its due-by
      * falls inside one of the sheet's soft-closed periods.
      */
     public Claim insertEntry(String sheetId, long personId, long amountCents, LocalDate date, String note,
             String corrects, LocalDate dueBy) {
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
-                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
         return insert(sheetId, personId, amountCents, date, note, corrects, dueBy, soft != null && soft > 0);
     }
 
-    private Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
+    /** Adds a claim to a person on the sheet, due by {@code dueBy} (fixed now, for good), a late entry or not as given. */
+    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects,
             LocalDate dueBy, boolean lateEntry) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

@@ -105,7 +105,7 @@ public class Rollup {
 
     /**
      * Each person's due-total in cents for the dates from..to (inclusive), by person id in the order they were
-     * added (0 with nothing that counts): their claims dated in it counted by the status each had at the end of
+     * added (0 with nothing that counts): their claims due by in it (their period is that of their due-by) counted by the status each had at the end of
      * {@code to}, as its status log records it (OPEN, PENDING and SETTLED count; a claim not yet added then does
      * not), and not left out by the live rules (deferred past the sheet's today, or unstated, open now and
      * dated within one of their holds or their retirement date reached on the sheet's today). Each adds its due as shown now — its settled due, else its stated figure,
@@ -125,7 +125,7 @@ public class Rollup {
         Map<Long, ClaimStatus> atEnd = statusesAt(sheetId, to);
         List<Claim> claimList = claims.list(sheetId);
         for (Claim c : claimList) {
-            if (c.date().isBefore(from) || c.date().isAfter(to)) continue;
+            if (c.dueBy().isBefore(from) || c.dueBy().isAfter(to)) continue;
             ClaimStatus endStatus = atEnd.get(c.id());
             if (endStatus == null || !(endStatus.isOpen() || endStatus == ClaimStatus.SETTLED)) continue;
             Person p = byId.get(c.personId());

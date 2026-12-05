@@ -70,7 +70,7 @@ import { Settings } from '../../core/settings';
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
-          — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
+          — period <span data-testid="claim-period">{{ periods.containing(c.dueBy)?.name ?? '' }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>

@@ -16,7 +16,7 @@ export interface Period {
   closedTotal: string;
   /** Each person's due-total fixed when it was closed, two decimals, by person id; empty while open. */
   personTotals: Record<string, string>;
-  /** Soft-closed (with closed): its figures are fixed, but claims dated inside it can still be added and changed. */
+  /** Soft-closed (with closed): its figures are fixed, but claims due by inside it can still be added and changed. */
   soft?: boolean;
 }
 

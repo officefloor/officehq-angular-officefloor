@@ -37,7 +37,7 @@ public class OpenClaim {
 
     /**
      * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
-     * is on or after that date, the claim takes the next number within the period its date falls in
+     * is on or after that date, the claim takes the next number within the period its due-by falls in
      * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
      */
     private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
@@ -47,7 +47,7 @@ public class OpenClaim {
         if (from == null || sheets.today(sheetId).isBefore(from)) {
             return repository.assignNextNumber(sheetId, claim.id());
         }
-        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.date())).findFirst()
+        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
                 .orElse(null);
         return period == null
                 ? repository.assignNextNumberIn(sheetId, claim.id(), "X", "X")

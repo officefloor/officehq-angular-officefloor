@@ -12,7 +12,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Checks every pasted line (name,amount,date,note; blank lines are skipped) with exactly the claim form's rules:
  * the name must be on the sheet (matched as names are compared), the fields must pass {@link ClaimFieldsCheck},
- * and the date (blank = the sheet's entry date, else its today) must be in no closed period nor after the person's retirement.
+ * the due-by (the date — blank = the sheet's entry date, else its today — plus the terms it would get) must be in no
+ * closed period, and the date not after the person's retirement.
  * Throws on the first line that fails, so nothing is added; otherwise publishes the checked lines.
  */
 public class CheckClaimPaste {
@@ -41,7 +42,8 @@ public class CheckClaimPaste {
                 throw new InvalidClaimException(at + e.getMessage());
             }
             try {
-                ClosedPeriodGuard.check(sheet.id(), claim.dateOr(settings.newClaimDate(sheet)), periods);
+                java.time.LocalDate date = claim.dateOr(settings.newClaimDate(sheet));
+                ClosedPeriodGuard.check(sheet.id(), date.plusDays(person.termsOn(settings, date)), periods);
             } catch (ClaimInClosedPeriodException e) {
                 throw new ClaimInClosedPeriodException(at + e.getMessage());
             }
