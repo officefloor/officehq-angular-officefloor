@@ -1,0 +1,64 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index c5cc0be2d..7b725deee 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -155,6 +155,34 @@ public class ClaimRepository {
+         return label;
+     }
+ 
++    /**
++     * Gives the claim the next number of the fiscal year {@code fy}'s sequence its sheet's tree shares, shown as
++     * {@code FY<fy>-<n>} counting from 1 within that fiscal year: one more than the last number that fiscal year
++     * gave on any sheet of {@code tree}. Every sheet row of the tree is locked (in id order) first, so claims
++     * opened at the same moment anywhere in the tree get distinct numbers with no gaps; the sheet keeps the
++     * number as its last for that fiscal year.
++     */
++    public String assignNextFiscalNumber(String sheetId, List<String> tree, long id, int fy) {
++        String seqKey = "FY" + fy;
++        long last = 0;
++        for (String s : tree) {
++            jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", s);
++        }
++        for (String s : tree) {
++            for (Long n : jdbc.queryForList(
++                    "SELECT last_number FROM claim_number_sequence WHERE sheet_id = ? AND seq_key = ?",
++                    Long.class, s, seqKey)) {
++                last = Math.max(last, n);
++            }
++        }
++        long next = last + 1;
++        jdbc.update("MERGE INTO claim_number_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key)"
++                + " VALUES (?, ?, ?)", sheetId, seqKey, next);
++        String label = seqKey + "-" + next;
++        jdbc.update("UPDATE claim SET claim_label = ? WHERE id = ?", label, id);
++        return label;
++    }
++
+     /**
+      * Gives the claim the next number of a sequence of its own within the sheet ({@code seqKey}), shown as
+      * {@code <prefix>-<n>} counting from 1. The sheet's row is locked first, so claims opened at the same
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index c58aaf61e..d614a7d5b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -38,14 +38,18 @@ public class OpenClaim {
+     /**
+      * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
+      * is on or after that date, the claim takes the next number within the period its due-by falls in
+-     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
++     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the next number of the
++     * tree's sequence for the fiscal year (by the sheet's fiscal start month) its due-by falls in, FY{@code <year>-<n>}.
+      */
+     static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
+             SettingsRepository settings, PeriodRepository periods) {
+         String sheetId = claim.sheetId();
+         LocalDate from = settings.periodNumberingFrom(sheetId);
+         if (from == null || sheets.today(sheetId).isBefore(from)) {
+-            return repository.assignNextNumber(sheetId, sheets.wholeTree(sheetId), claim.id());
++            LocalDate placed = claim.dueBy() != null ? claim.dueBy() : claim.date();
++            int startMonth = settings.fiscalStartMonth(sheetId);
++            int fy = placed.getMonthValue() >= startMonth ? placed.getYear() : placed.getYear() - 1;
++            return repository.assignNextFiscalNumber(sheetId, sheets.wholeTree(sheetId), claim.id(), fy);
+         }
+         Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.dueBy())).findFirst()
+                 .orElse(null);
