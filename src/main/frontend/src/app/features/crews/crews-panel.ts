@@ -4,6 +4,7 @@ import { money } from '../../core/claims';
 import { Crew, Crews } from '../../core/crews';
 import { Figures } from '../../core/figures';
 import { People } from '../../core/people';
+import { Pools } from '../../core/pools';
 import { Session } from '../../core/session';
 
 // The sheet's crews: a form that adds one with its lead, and each crew's lead, members and due-total — the lead's
@@ -74,6 +75,7 @@ export class CrewsPanel {
   protected readonly people = inject(People);
   private readonly figures = inject(Figures);
   private readonly session = inject(Session);
+  private readonly pools = inject(Pools);
   protected readonly name = signal('');
   protected readonly lead = signal('');
   protected readonly error = signal('');
@@ -100,6 +102,16 @@ export class CrewsPanel {
     this.rowErrors.update((e) => ({ ...e, [crew]: msg }));
   }
 
+  /** A crew is also a pool: after a crew changes, the sheet's pools are read again (a failed read changes nothing). */
+  private async reloadPools(sheetId: string): Promise<void> {
+    try {
+      const pools = await this.pools.fetch(sheetId, this.session.user() ?? '');
+      if (this.session.sheet()?.id === sheetId) this.pools.list.set(pools);
+    } catch {
+      // the pools stay as they were shown
+    }
+  }
+
   private reason(err: unknown): string {
     return err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
   }
@@ -123,11 +135,16 @@ export class CrewsPanel {
       this.error.set(`"${name}" is already a crew on the sheet.`);
       return;
     }
+    if (this.pools.list().some((p) => p.name === name)) {
+      this.error.set(`"${name}" is already a pool on the sheet.`);
+      return;
+    }
     this.busy.set(true);
     try {
       await this.crews.add(sheet.id, this.session.user() ?? '', name, this.lead());
       this.name.set('');
       this.lead.set('');
+      await this.reloadPools(sheet.id);
     } catch (err) {
       this.error.set(this.reason(err) || 'The crew could not be added.');
     } finally {
@@ -158,6 +175,7 @@ export class CrewsPanel {
     try {
       await this.crews.addMember(sheet.id, this.session.user() ?? '', crew.name, person);
       this.choices.update((c) => ({ ...c, [crew.name]: '' }));
+      await this.reloadPools(sheet.id);
     } catch (err) {
       this.setRowError(crew.name, this.reason(err) || 'The member could not be added.');
     } finally {

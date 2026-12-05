@@ -46,6 +46,46 @@ public class PoolRepository {
                 }, sheetId);
         List<PoolResponse> out = new ArrayList<>();
         names.forEach((id, name) -> out.add(new PoolResponse(name, members.get(id))));
+        out.addAll(crewPools(sheetId));
+        return out;
+    }
+
+    /**
+     * Each crew as a pool, after the pools, in the order the crews were added: its lead then its members (in the order
+     * added) at equal shares of 100.00, each rounded half to even, the remainder on the lead.
+     */
+    private List<PoolResponse> crewPools(String sheetId) {
+        record Person(String id, String name) {}
+        Map<Long, String> names = new LinkedHashMap<>();
+        Map<Long, List<Person>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c JOIN person p ON p.id = c.lead_id"
+                + " WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                    long id = rs.getLong("id");
+                    names.put(id, rs.getString("name"));
+                    List<Person> list = new ArrayList<>();
+                    list.add(new Person(String.valueOf(rs.getLong("lead_id")), rs.getString("lead_name")));
+                    people.put(id, list);
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"
+                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
+                    List<Person> list = people.get(rs.getLong("crew_id"));
+                    if (list != null) list.add(new Person(String.valueOf(rs.getLong("person_id")), rs.getString("name")));
+                }, sheetId);
+        List<PoolResponse> out = new ArrayList<>();
+        names.forEach((id, name) -> {
+            List<Person> list = people.get(id);
+            int n = list.size();
+            int q = 10_000 / n;
+            int r = 10_000 - q * n;
+            int each = 2 * r > n || (2 * r == n && q % 2 == 1) ? q + 1 : q;
+            List<PoolResponse.Member> members = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                int share = i == 0 ? 10_000 - each * (n - 1) : each;
+                members.add(new PoolResponse.Member(list.get(i).id(), null, list.get(i).name(),
+                        PoolResponse.percent(share), null, null));
+            }
+            out.add(new PoolResponse(name, members));
+        });
         return out;
     }
 
@@ -55,6 +95,9 @@ public class PoolRepository {
         Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
                 Integer.class, sheetId, name);
         if (found != null && found > 0) return false;
+        Integer crew = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?",
+                Integer.class, sheetId, name);
+        if (crew != null && crew > 0) return false;
         jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
         return true;
     }

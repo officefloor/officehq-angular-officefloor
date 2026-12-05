@@ -49,6 +49,11 @@ public class CrewRepository {
         if (found != null && found > 0) {
             throw new InvalidCrewException("\"" + crew.name() + "\" is already a crew on the sheet.");
         }
+        Integer pool = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
+                Integer.class, sheetId, crew.name());
+        if (pool != null && pool > 0) {
+            throw new InvalidCrewException("\"" + crew.name() + "\" is already a pool on the sheet.");
+        }
         String lead = personName(sheetId, crew.leadId());
         if (lead == null) throw new InvalidCrewException("Choose a lead on the sheet.");
         jdbc.update("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", sheetId, crew.name(), crew.leadId());

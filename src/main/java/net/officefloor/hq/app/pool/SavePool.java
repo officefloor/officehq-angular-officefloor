@@ -8,7 +8,7 @@ public class SavePool {
     public ValidPool save(@Val ValidPool request, @Val Sheet sheet, PoolRepository repository)
             throws InvalidPoolException {
         if (!repository.add(sheet.id(), request.name())) {
-            throw new InvalidPoolException("\"" + request.name() + "\" is already a pool on the sheet.");
+            throw new InvalidPoolException("\"" + request.name() + "\" is already a pool or a crew on the sheet.");
         }
         return request;
     }
