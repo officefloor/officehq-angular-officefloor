@@ -1,0 +1,84 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 74f76e0ba..2c16d637a 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -97,12 +97,12 @@ export function statusAt(c: Claim, end: string): ClaimStatus | undefined {
+ 
+ /**
+  * The figure a claim shows and totals, in cents: the due fixed when it was settled; else the figure
+- * bound at its person's last statement (not while PENDING: then it is live); else its live due (null when
++ * bound at its person's last statement (a PENDING claim too); else its live due (null when
+  * no rate applies).
+  */
+ export function figure(c: Claim, live: () => number | null): number | null {
+   if (c.status === 'SETTLED' && c.settledDue) return cents(c.settledDue);
+-  if (c.stated && c.status !== 'PENDING') return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
++  if (c.stated) return c.statedDue && c.statedDue !== 'n/a' ? cents(c.statedDue) : null;
+   return live();
+ }
+ 
+@@ -110,7 +110,7 @@ export function figure(c: Claim, live: () => number | null): number | null {
+ export function keepsFigure(c: Claim): boolean {
+   return (
+     (c.status === 'SETTLED' && !!c.settledDue) ||
+-    (c.stated && c.status !== 'PENDING' && !!c.statedDue && c.statedDue !== 'n/a')
++    (c.stated && !!c.statedDue && c.statedDue !== 'n/a')
+   );
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+index f6649abbb..a2ddd62f5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApproveClaim.java
+@@ -9,8 +9,8 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its live figure
+- * (a PENDING claim is not bound by a statement) with its late charge on the sheet's today. Refused, changing
++ * A steward approves a PENDING claim: it becomes SETTLED with its due frozen at this moment — its figure
++ * (the one bound by a statement, else live) with its late charge on the sheet's today. Refused, changing
+  * nothing, when the claim is not PENDING, the user is not a steward, or the user opened or last edited the claim, or it has no proofs
+  * and its due is above the proof threshold in force for it (its grade's on its date, else the sheet's).
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 6046fc303..0563e4dd3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -106,12 +106,12 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+ 
+     /**
+      * The figure the claim shows, in cents: the due fixed when it was settled; else the figure bound at its
+-     * person's last statement (not while PENDING: then it is live); else its live due ({@code live}, null when
++     * person's last statement (a PENDING claim too); else its live due ({@code live}, null when
+      * no rate applies).
+      */
+     public Long figure(Long live) {
+         if (frozen()) return settledDueCents;
+-        if (stated && status != ClaimStatus.PENDING) return statedDueCents;
++        if (stated) return statedDueCents;
+         return live;
+     }
+ 
+@@ -123,7 +123,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+     /** Whether the claim keeps a figure whatever the rates: one fixed at settling, or one bound at a statement. */
+     public boolean keepsFigure() {
+         return (status == ClaimStatus.SETTLED && settledDueCents != null)
+-                || (stated && statedDueCents != null && status != ClaimStatus.PENDING);
++                || (stated && statedDueCents != null);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+index 319ea2c59..c087c3a0a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+@@ -10,7 +10,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ 
+ /**
+  * The due a claim would be fixed at if settled now, in cents (null when none): its figure — the one bound at
+- * its person's last statement, except while PENDING; else its live due at its person's grade's rate in force on
++ * its person's last statement; else its live due at its person's grade's rate in force on
+  * its date (no floor) — with its late charge on the sheet's today, then at least the floor in force on its date
+  * (a correction takes neither), frozen in.
+  */
