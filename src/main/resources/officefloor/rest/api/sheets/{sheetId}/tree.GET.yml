@@ -1,0 +1,4 @@
+# The ids of the other sheets of the sheet's tree: its topmost ancestor and all that ancestor's descendants, by id.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithTree
+  govern: [ readonly-transaction ]

@@ -13,11 +13,12 @@ import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
 import { SettingsPanel } from '../settings/settings-panel';
 import { SummaryPanel } from '../summary/summary-panel';
+import { TreeSearchBox } from '../tree-search/tree-search-box';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, VoidReasonsPanel],
+  imports: [AuditViewer, HeaderBar, HolidaysPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -93,6 +94,7 @@ import { SummaryPanel } from '../summary/summary-panel';
         <app-templates-panel />
         <app-summary-panel />
         <app-people-panel />
+        <app-tree-search-box />
         <app-pools-panel />
         <app-audit-viewer />
       } @else {
