@@ -16,7 +16,8 @@ import net.officefloor.plugin.variable.Val;
  * claim takes the other sheet's next number, in the order they were opened; statement figures and references
  * dropped, the statement count back to 0), and leave this sheet entirely (patron links, pool memberships,
  * holds and watches dropped). Refused, changing nothing, for a user who is not a steward, a retired person,
- * this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet.
+ * this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet
+ * (a name or alias also when already used on another sheet of its tree).
  */
 public class TransferPerson {
     public PersonTransferred apply(@Val ValidTransfer request, @Val Person person, HttpServletRequest http,
@@ -44,6 +45,15 @@ public class TransferPerson {
         for (String alias : person.aliases()) {
             if (repository.nameInUse(to, alias, null)) {
                 throw new InvalidPersonException("The alias " + alias + " is already on sheet " + to + ".");
+            }
+        }
+        java.util.List<String> toTree = sheets.tree(to);
+        if (repository.nameInSheets(toTree, person.name(), person.id())) {
+            throw new InvalidPersonException(person.name() + " is already in use in the tree of sheet " + to + ".");
+        }
+        for (String alias : person.aliases()) {
+            if (repository.nameInSheets(toTree, alias, person.id())) {
+                throw new InvalidPersonException("The alias " + alias + " is already in use in the tree of sheet " + to + ".");
             }
         }
         if (person.contact() != null && repository.contactInUse(to, person.contact(), null)) {

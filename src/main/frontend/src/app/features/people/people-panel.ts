@@ -346,6 +346,7 @@ import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
             >
               {{ p.watched ? 'Unwatch' : 'Watch' }}
             </button>
+            — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
             <label [for]="'alias-input-' + p.id">Add alias</label>
             <input

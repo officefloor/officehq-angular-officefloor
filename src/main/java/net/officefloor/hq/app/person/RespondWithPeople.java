@@ -13,22 +13,25 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Responds with the sheet's people in the order they were added, each watched or not by the signed-in user; at
- * the screen's as-of date, as they stood at the end of it.
+ * the screen's as-of date, as they stood at the end of it; each with whether their name or an alias is used on
+ * another sheet of the sheet's tree.
  */
 public class RespondWithPeople {
     public void respond(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
             PersonRepository repository, WatchRepository watches, SheetHistory history,
+            net.officefloor.hq.app.sheet.SheetRepository sheets,
             ObjectResponse<List<PersonResponse>> response) {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
+        Set<String> treeNames = repository.namesInSheets(sheets.tree(sheet));
         LocalDate asOf = AsOfView.of(request);
         if (asOf != null) {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Set<Long> watched = then.watchedBy(user);
-            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
+            response.send(then.people().stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
             return;
         }
         Set<Long> watched = watches.watchedBy(sheet, user);
-        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()))).toList());
+        response.send(repository.list(sheet).stream().map(p -> PersonResponse.from(p, watched.contains(p.id()), PersonResponse.clashes(p, treeNames))).toList());
     }
 }

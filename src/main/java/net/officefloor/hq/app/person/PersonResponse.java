@@ -9,13 +9,14 @@ import net.officefloor.hq.app.claim.Claim;
  * (from, to; "" to when open-ended), and the ids of
  * their patrons; {@code grade} is the grade in force on the sheet's today and {@code grades} every grade
  * recorded for them, oldest first, each with its from-date ("" from the beginning of time); {@code watched} whether
- * the signed-in user watches them.
+ * the signed-in user watches them; {@code clashing} whether their name or an alias is already used on another sheet
+ * of the sheet's tree.
  */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         java.util.List<HoldResponse> holds,
         java.util.List<String> patrons, java.util.List<GradeResponse> grades, boolean watched, String terms, String contact,
-        java.util.List<String> aliases) {
+        java.util.List<String> aliases, boolean clashing) {
 
     /** One of a person's grades and the date it is in force from ("" from the beginning of time). */
     public record GradeResponse(String grade, String from) {
@@ -31,6 +32,20 @@ public record PersonResponse(String id, String name, String grade, long version,
 
     /** The person as the screen shows it, with whether the signed-in user watches them. */
     public static PersonResponse from(Person p, boolean watched) {
+        return from(p, watched, false);
+    }
+
+    /** Whether the person's name or any alias is among these case-folded names (those used elsewhere in the tree). */
+    public static boolean clashes(Person p, java.util.Set<String> treeNames) {
+        if (treeNames.contains(p.name().trim().toLowerCase(java.util.Locale.ROOT))) return true;
+        for (String alias : p.aliases()) {
+            if (treeNames.contains(alias.trim().toLowerCase(java.util.Locale.ROOT))) return true;
+        }
+        return false;
+    }
+
+    /** The person as the screen shows it, with whether the signed-in user watches them and whether they clash. */
+    public static PersonResponse from(Person p, boolean watched, boolean clashing) {
         return new PersonResponse(String.valueOf(p.id()), p.name(), p.grade(), p.version(), p.statementCount(),
                 p.statementCount() == 0 ? "" : p.statedTotalCents() == null ? "n/a" : Claim.money(p.statedTotalCents()),
                 p.statementDate() == null ? "" : p.statementDate().toString(),
@@ -41,6 +56,6 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.grades().stream().map(g -> new GradeResponse(g.grade(), g.from() == null ? "" : g.from().toString()))
                         .toList(),
                 watched, p.terms() == null ? "" : String.valueOf(p.terms()),
-                p.contact() == null ? "" : p.contact(), p.aliases());
+                p.contact() == null ? "" : p.contact(), p.aliases(), clashing);
     }
 }

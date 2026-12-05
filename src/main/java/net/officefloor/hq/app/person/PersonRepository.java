@@ -124,6 +124,33 @@ public class PersonRepository {
         return (count != null && count > 0) || aliasInUse(sheetId, name);
     }
 
+    /**
+     * Whether any of these sheets has a person with this name or alias, ignoring case and surrounding spaces;
+     * {@code exceptId} (when given) is a person who does not count.
+     */
+    public boolean nameInSheets(java.util.Collection<String> sheetIds, String name, Long exceptId) {
+        long except = exceptId == null ? -1L : exceptId;
+        for (String sheetId : sheetIds) {
+            Integer count = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id <> ? AND (name_key = LOWER(TRIM(?))"
+                            + " OR id IN (SELECT pa.person_id FROM person_alias pa WHERE pa.sheet_id = ?"
+                            + " AND pa.alias_key = LOWER(TRIM(?))))",
+                    Integer.class, sheetId, except, name, sheetId, name);
+            if (count != null && count > 0) return true;
+        }
+        return false;
+    }
+
+    /** Every name and alias used on these sheets, case-folded and trimmed. */
+    public java.util.Set<String> namesInSheets(java.util.Collection<String> sheetIds) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String sheetId : sheetIds) {
+            out.addAll(jdbc.queryForList("SELECT LOWER(TRIM(name)) FROM person WHERE sheet_id = ?", String.class, sheetId));
+            out.addAll(jdbc.queryForList("SELECT LOWER(TRIM(alias)) FROM person_alias WHERE sheet_id = ?", String.class, sheetId));
+        }
+        return out;
+    }
+
     /** Whether any person on the sheet has this alias, ignoring case and surrounding spaces. */
     public boolean aliasInUse(String sheetId, String alias) {
         Integer count = jdbc.queryForObject(

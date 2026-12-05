@@ -85,4 +85,19 @@ public class SheetRepository {
         }
         return out;
     }
+
+    /**
+     * The sheet's tree, without the sheet itself: its ancestors (its parent, the parent's parent and so on, among the
+     * sheets that exist) and its descendants and theirs, each once.
+     */
+    public java.util.List<String> tree(String id) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        String at = parent(id);
+        while (at != null && !at.equals(id) && exists(at) && out.add(at)) {
+            at = parent(at);
+        }
+        out.addAll(descendants(id));
+        out.remove(id);
+        return new java.util.ArrayList<>(out);
+    }
 }

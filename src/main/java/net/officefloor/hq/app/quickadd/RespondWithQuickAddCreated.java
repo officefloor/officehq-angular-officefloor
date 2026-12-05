@@ -18,8 +18,10 @@ import org.springframework.http.ResponseEntity;
 public class RespondWithQuickAddCreated {
     public void respond(@Parameter Claim claim, @Val Person person, ClaimLog log,
             HttpServletRequest request, WatchRepository watches,
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.sheet.SheetRepository sheets,
             ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
+        boolean clashing = PersonResponse.clashes(person, people.namesInSheets(sheets.tree(person.sheetId())));
         response.send(new ResponseEntity<>(
-                new QuickAddResponse(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request))), ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()))), HttpStatus.CREATED));
+                new QuickAddResponse(PersonResponse.from(person, watches.isWatching(person.id(), AuditLine.user(request)), clashing), ClaimResponse.from(claim, log.lines(claim.sheetId(), claim.id()))), HttpStatus.CREATED));
     }
 }

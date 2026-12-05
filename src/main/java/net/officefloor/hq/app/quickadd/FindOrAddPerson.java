@@ -13,16 +13,22 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * The person the quick-add is for: the one on the sheet with the name (ignoring case and surrounding
- * spaces), else a new person of grade A, added and audited (PERSON_ADDED, then the figures it moved) as the
+ * spaces), else a new person of grade A (refused when the name is
+ * already used on another sheet of the sheet's tree), added and audited (PERSON_ADDED, then the figures it moved) as the
  * person form would. Runs only once every check has passed, so a refused quick-add adds no one.
  */
 public class FindOrAddPerson {
     static final String GRADE = "A";
 
     public void find(@Val QuickAddName name, @Val Sheet sheet, PersonRepository people, Rollup rollup,
-            Audit audit, HttpServletRequest request, Out<Person> person) {
+            Audit audit, HttpServletRequest request, Out<Person> person,
+            net.officefloor.hq.app.sheet.SheetRepository sheets) throws net.officefloor.hq.app.person.InvalidPersonException {
         Person found = people.findByName(sheet.id(), name.name());
         if (found == null) {
+            if (people.nameInSheets(sheets.tree(sheet.id()), name.name(), null)) {
+                throw new net.officefloor.hq.app.person.InvalidPersonException(
+                        "The name \"" + name.name() + "\" is already in use in this sheet's tree.");
+            }
             String user = AuditLine.user(request);
             Figures before = rollup.figures(sheet.id());
             found = people.insert(sheet.id(), name.name(), GRADE, null);

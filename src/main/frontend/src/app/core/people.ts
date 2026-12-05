@@ -44,6 +44,8 @@ export interface Person {
   contact: string;
   /** The person's aliases, sorted as names are compared. */
   aliases: string[];
+  /** Whether the person's name or an alias is already used on another sheet of the sheet's tree. */
+  clashing: boolean;
 }
 
 /** A hold: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to "" = open-ended). */

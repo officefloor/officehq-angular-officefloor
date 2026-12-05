@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
  * Stores the person's new name, and records the form's grade from its from-date (blank: the sheet's
  * today), keeping the grades already recorded — except that a grade left as the row showed it (the one
  * in force on the sheet's today) with a blank from-date records nothing. Refuses a name another person
- * on the sheet already uses, and refuses the edit when the person has been saved since the version the
+ * on the sheet, or anyone on a sheet of its tree, already uses (and any edit while one of their aliases clashes there), and refuses the edit when the person has been saved since the version the
  * form loaded; the person as it now is goes to the next step.
  */
 public class ApplyPerson {
@@ -19,6 +19,12 @@ public class ApplyPerson {
             throw conflict();
         }
         DuplicatePersonNameCheck.check(repository, person.sheetId(), request.name(), person.id());
+        DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), request.name(), person.id());
+        for (String alias : person.aliases()) {
+            if (repository.nameInSheets(sheets.tree(person.sheetId()), alias, person.id())) {
+                throw new InvalidPersonException("The alias \"" + alias + "\" is already in use in this sheet's tree.");
+            }
+        }
         boolean contactGiven = request.contact() != null;
         if (contactGiven) {
             DuplicatePersonNameCheck.checkContact(repository, person.sheetId(), request.contactValue(), person.id());
