@@ -1,0 +1,64 @@
+{
+  "checkpoint": 170,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp170_rate-calendar",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bc8db9b22f2967016eea7294ff8992d3d1180478",
+  "reset_sha": "",
+  "preagent_sha": "ff95d3ea585760dafcddbfaf05b436b2aca423f3",
+  "prev_sha": "ff95d3ea585760dafcddbfaf05b436b2aca423f3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8217034000000001,
+    "input_tokens": 44,
+    "output_tokens": 9112,
+    "cache_read_tokens": 913997,
+    "cache_creation_tokens": 57061,
+    "num_turns": 22,
+    "duration_ms": 514165,
+    "duration_api_ms": 94766,
+    "model": "claude-opus-5-5",
+    "session_id": "c5aec471-8f09-47fa-a5af-3bde9120054f",
+    "stop_reason": "success",
+    "result_text": "I added the rate calendar, and `bin/e2e` now passes all 4 tests. To get there I also had to change how crews behave when their lead is transferred, which the request didn't mention.\n\n**The rate calendar.** The Rates panel now has a table with a row per grade (A, B, C) and a column per month of the sheet's today's calendar year. Each cell, `rate-month-<grade>-<yyyy-mm>`, shows the rate in force on the 1st of that month, or `n/a` when there is none. It uses the same rate lookup as the \"current rate\" figures, so date ranges, end dates and rates from parent sheets are treated the same way. The table follows the sheet's today, so it moves to the new year when today does. This was a front-end-only change, in `src/main/frontend/src/app/features/rates/rates-panel.ts`.\n\n**The crew change.** With only the calendar in place, the first run passed three tests and failed scenario 3 on a crew check. In that test, Cam leads crew C1 and is then transferred to another sheet. The app was built to delete any crew whose lead is transferred away (`PersonRepository.transfer`). The test expects C1 to stay: an empty `crew-lead`, its pool row C1 with Ada at 100.00, and a due-total of 6.07. To match, a crew now keeps going with no lead when its lead is transferred:\n- **Stored data:** a new migration, `V90__crew_lead_optional.sql`, lets a crew have no lead.\n- **Server:** a transfer now clears the crew's lead instead of deleting the crew. Crew lists, crews shown as pools, adding a crew member, and sheet cloning all handle a crew with no lead.\n- **Front end:** `Crew.lead` can be empty, and the crews panel, the crew due-totals and the header's \"my crew\" total all handle that.\n\nOne thing is unchanged: if a lead is removed from the store entirely, their crew is still deleted with them. If you'd rather not change crew behavior under this request, tell me and I'll take it out \u2014 but scenario 3 will fail without it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8217034000000001,
+        "num_turns": 22,
+        "duration_ms": 514165,
+        "duration_api_ms": 94766,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp170.agent.jsonl",
+  "agent_diff_file": "cp170.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
