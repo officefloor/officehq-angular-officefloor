@@ -157,12 +157,15 @@ export class Session {
         { headers },
       ),
     );
-    // the settings shown are the ones in force on the sheet's today: re-read them for the new today
-    const [settings, poolHistory] = await Promise.all([
+    // the settings shown are the ones in force on the sheet's today: re-read them for the new today; the people
+    // too, as leaving a day stores a snapshot on each of them
+    const [settings, poolHistory, people] = await Promise.all([
       this.settings.fetch(sheet.id, this.user() ?? ''),
       this.poolHistory.fetch(sheet.id, this.user() ?? ''),
+      this.people.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.poolHistory.list.set(poolHistory);
+    this.people.list.set(people);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
     this.settings.current.set(settings);

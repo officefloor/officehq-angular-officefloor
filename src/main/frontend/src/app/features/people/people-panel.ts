@@ -17,6 +17,7 @@ import { GeneratePlansBox } from '../plans/generate-plans-box';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
 import { ImportPeopleBox } from '../import-people/import-people-box';
+import { SnapshotCompareBox } from '../snapshot-compare/snapshot-compare-box';
 
 const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
 type SortKey = (typeof SORT_KEYS)[number];
@@ -30,7 +31,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
-  imports: [PersonClaims, PersonPlans, GeneratePlansBox, QuickAddBar, PasteClaimsBox, ImportPeopleBox],
+  imports: [PersonClaims, PersonPlans, GeneratePlansBox, QuickAddBar, PasteClaimsBox, ImportPeopleBox, SnapshotCompareBox],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -147,6 +148,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       <app-paste-claims-box />
       <app-generate-plans-box />
       <app-import-people-box />
+      <app-snapshot-compare-box />
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
