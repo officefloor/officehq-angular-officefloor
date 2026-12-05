@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label, due_by, deferred_until, proofs";
 
     private final JdbcTemplate jdbc;
 
@@ -30,7 +30,7 @@ public class ClaimRepository {
                 rs.getObject("settled_due_cents", Long.class),
                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
                 rs.getString("corrects_label"), rs.getDate("due_by").toLocalDate(),
-                rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate());
+                rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(), rs.getInt("proofs"));
     }
 
     /** The sheet's claims, newest first. */
@@ -65,7 +65,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         bumpListOrder(sheetId, keys.getKey().longValue());
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects, dueBy, null, 0);
     }
 
     /** Changes a claim's amount, date, note and the number it corrects. */
@@ -118,6 +118,12 @@ public class ClaimRepository {
     /** Defers a claim until a date. */
     public void setDeferredUntil(long id, LocalDate until) {
         jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ?", Date.valueOf(until), id);
+    }
+
+    /** Raises a claim's proofs count by one; gives back the count it now has. */
+    public int addProof(long id) {
+        jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ?", id);
+        return jdbc.queryForObject("SELECT proofs FROM claim WHERE id = ?", Integer.class, id);
     }
 
     /** Records the user who opened a claim. */

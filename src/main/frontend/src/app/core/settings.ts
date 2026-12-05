@@ -31,6 +31,8 @@ export interface SheetSettings {
    * from-date first. The figures above are the ones in force on the sheet's today.
    */
   dated?: Record<string, DatedValue[]>;
+  /** The proof threshold with two decimals: a claim whose due is above it needs a proof to be settled; "" for none. */
+  proofThreshold?: string;
 }
 
 /** A value recorded for a dated setting: in force from its from-date (yyyy-mm-dd); "" for none. */
@@ -40,7 +42,7 @@ export interface DatedValue {
 }
 
 /** The keys of the settings that carry a figure, each recorded from a from-date. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold'] as const;
 
 /** The roles a user name can have. */
 export const ROLES = ['clerk', 'steward'] as const;
@@ -77,10 +79,14 @@ const EMPTY: SheetSettings = {
   periodNumberingFrom: '',
   cap: '',
   dated: {},
+  proofThreshold: '',
 };
 
 /** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
 export const CAP_PATTERN = LIMIT_PATTERN;
+
+/** The proof threshold: an amount of 0.00 or more with up to two decimals, or blank (none). */
+export const PROOF_THRESHOLD_PATTERN = LIMIT_PATTERN;
 
 /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
 export const POLICY_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -245,6 +251,19 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/cap`,
+          { value, from },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** Sets the proof threshold ("" none); rejects (and changes nothing) when refused. */
+  async setProofThreshold(sheetId: string, user: string, value: string, from = ''): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/proof-threshold`,
           { value, from },
           { headers: headers(user) },
         ),

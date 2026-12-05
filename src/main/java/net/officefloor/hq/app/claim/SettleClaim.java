@@ -15,6 +15,8 @@ import net.officefloor.plugin.variable.Val;
  * claim as it now is goes on.
  * A claim deferred past the sheet's today cannot be settled: that is refused and nothing changes.
  * The user who opened the claim may not settle it (four eyes): that is refused and nothing changes.
+ * A claim with no proofs whose due is above the sheet's proof threshold in force on its date cannot be settled:
+ * that is refused (before the clerk limit is considered) and nothing changes.
  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
  * sheet's clerk limit (a due of n/a is within any limit; no limit allows any); above it the claim goes to
  * PENDING instead, with no due fixed, to await a steward's approval.
@@ -39,6 +41,9 @@ public class SettleClaim {
                     + " and cannot be settled before then.");
         }
         Long due = SettlingDue.of(claim, repository, people, rates, settings, sheets);
+        if (claim.status() == ClaimStatus.OPEN) {
+            ProofCheck.check(claim, due, settings, "settled");
+        }
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
                 && !"steward".equals(settings.role(claim.sheetId(), user))) {
             Long limit = settings.clerkLimit(claim.sheetId());

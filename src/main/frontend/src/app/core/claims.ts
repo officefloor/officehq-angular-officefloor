@@ -31,6 +31,8 @@ export interface Claim {
   log: string[];
   /** yyyy-mm-dd: the date the claim is deferred until; "" when it was never deferred. */
   deferredUntil: string;
+  /** How many proofs the claim has: one above the proof threshold needs one to be settled or approved. */
+  proofs: number;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -337,6 +339,21 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/defer`,
         { until },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+  }
+
+  /**
+   * Adds a proof to a claim (not a SETTLED or VOID one, nor one in a closed period); rejects (and changes nothing)
+   * when refused.
+   */
+  async addProof(sheetId: string, user: string, id: string): Promise<void> {
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/proof`,
+        null,
         { headers: headers(user) },
       ),
     );

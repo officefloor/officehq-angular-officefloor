@@ -108,6 +108,24 @@ public class SettingsRepository {
         record(sheetId, "clerk-limit", from, cents);
     }
 
+    /** The sheet's proof threshold in cents in force on its today; null when there is none. */
+    public Long proofThreshold(String sheetId) {
+        return valueOrNone(sheetId, "proof-threshold", today(sheetId));
+    }
+
+    /**
+     * The sheet's proof threshold in cents in force on a date: a claim of that date whose due is above it cannot
+     * be settled or approved while it has no proofs; null when there is none.
+     */
+    public Long proofThreshold(String sheetId, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "proof-threshold", date);
+    }
+
+    /** Records the sheet's proof threshold in cents (null: none) from a date. */
+    public void setProofThreshold(String sheetId, java.time.LocalDate from, Long cents) {
+        record(sheetId, "proof-threshold", from, cents);
+    }
+
     /** The sheet's cap in cents in force on its today: a person's due-total is at most it; null when there is none. */
     public Long cap(String sheetId) {
         return valueOrNone(sheetId, "cap", today(sheetId));

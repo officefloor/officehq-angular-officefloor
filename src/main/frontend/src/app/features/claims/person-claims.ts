@@ -73,9 +73,12 @@ import { Settings } from '../../core/settings';
           — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>
-          @if (isDeferred(c)) {<span> until </span>}<span data-testid="claim-deferred-until">{{ isDeferred(c) ? c.deferredUntil : '' }}</span>
+          @if (c.deferredUntil) {<span> until </span>}<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+          — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
+          <button type="button" data-testid="claim-proof" (click)="addProof(c)"
+            [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
@@ -237,6 +240,19 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || `The claim could not be changed (${action}).`);
+    }
+  }
+
+  /** Adds a proof to a claim; a refusal shows the error on its row. */
+  protected async addProof(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    try {
+      await this.store.addProof(sheet.id, this.session.user() ?? '', c.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'A proof could not be added to the claim.');
     }
   }
 
