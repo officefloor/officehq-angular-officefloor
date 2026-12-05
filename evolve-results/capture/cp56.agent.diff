@@ -1,0 +1,224 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 76305d020..ac6b8e88a 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -96,15 +96,29 @@ export function overdue(c: Claim, today: string): boolean {
+ }
+ 
+ /**
+- * A claim's late charge in cents on its figure (null for none): when it is overdue, the late percent (in
+- * hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like due; else 0.
++ * A claim's late charge in cents on its figure (null for none): when it is overdue, for each full 30 days it is
++ * overdue, the late percent (in hundredths of a percent) in force on that boundary date (its due-by plus 30, 60,
++ * 90 ... days) of the figure, rounded like due, added up; a boundary whose percent is 0.00 adds nothing; else 0.
+  * It is never bound by a statement: it follows the sheet's today. A settled claim has it frozen in its due.
+  */
+-export function lateCharge(c: Claim, fig: number | null, today: string, latePctBp: number, halfUp: boolean): number {
+-  if (fig === null || isCorrection(c) || latePctBp === 0 || !overdue(c, today)) return 0;
+-  const days = (Date.parse(today + 'T00:00:00Z') - Date.parse(c.dueBy + 'T00:00:00Z')) / 86_400_000;
++export function lateCharge(
++  c: Claim,
++  fig: number | null,
++  today: string,
++  latePctOn: (date: string) => number,
++  halfUp: boolean,
++): number {
++  if (fig === null || isCorrection(c) || !overdue(c, today)) return 0;
++  const dueBy = Date.parse(c.dueBy + 'T00:00:00Z');
++  const days = (Date.parse(today + 'T00:00:00Z') - dueBy) / 86_400_000;
+   const periods = Math.floor(days / 30);
+-  return periods === 0 ? 0 : dueCents(fig * periods, latePctBp, halfUp);
++  let total = 0;
++  for (let k = 1; k <= periods; k++) {
++    const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
++    const bp = latePctOn(boundary);
++    if (bp !== 0) total += dueCents(fig, bp, halfUp);
++  }
++  return total;
+ }
+ 
+ /** A claim's due in cents: its figure (null for none) with its late charge on top. */
+@@ -112,10 +126,10 @@ export function dueWithCharge(
+   c: Claim,
+   fig: number | null,
+   today: string,
+-  latePctBp: number,
++  latePctOn: (date: string) => number,
+   halfUp: boolean,
+ ): number | null {
+-  return fig === null ? null : fig + lateCharge(c, fig, today, latePctBp, halfUp);
++  return fig === null ? null : fig + lateCharge(c, fig, today, latePctOn, halfUp);
+ }
+ 
+ /** A correction is a claim with a negative amount: it has no floor and no late charge. */
+diff --git a/src/main/frontend/src/app/core/figures.ts b/src/main/frontend/src/app/core/figures.ts
+index fc7ca110e..bce77f251 100644
+--- a/src/main/frontend/src/app/core/figures.ts
++++ b/src/main/frontend/src/app/core/figures.ts
+@@ -39,7 +39,7 @@ export class Figures {
+         count++;
+         const halfUp = this.claims.roundsHalfUp(c, policy);
+         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp));
+-        total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
++        total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
+       }
+       out.set(p.id, { count, total });
+     }
+@@ -100,7 +100,7 @@ export class Figures {
+       // ended), keeps the person's due-total from being n/a
+       if (live !== null && (grade !== gradeOn(p, today) || c.date <= today)) frozen = true;
+       const fig = figure(c, () => live);
+-      total += dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp) ?? 0;
++      total += dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp) ?? 0;
+     }
+     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
+     return total;
+@@ -130,7 +130,7 @@ export class Figures {
+             c,
+             figure(c, () => this.rates.due(cents(c.amount), gradeOn(person, c.date), c.date, halfUp)),
+             today,
+-            this.settings.latePctBp(c.date),
++            (d: string) => this.settings.latePctBp(d),
+             halfUp,
+           ) ?? 0);
+       const dues = out.get(person.id)!;
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 9253ea8a1..d2e69b2f2 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -18,7 +18,7 @@ export interface SheetSettings {
+   terms: string;
+   /** The terms each grade has of its own, in days, by grade; a grade left out uses the sheet's terms. */
+   gradeTerms: Record<string, string>;
+-  /** The late percent with two decimals: an overdue claim gains it of its figure for every full 30 days. */
++  /** The late percent with two decimals: an overdue claim gains the one in force on each full 30-day boundary of its figure. */
+   latePct: string;
+   /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
+   policyDate: string;
+@@ -213,7 +213,7 @@ export class Settings {
+     );
+   }
+ 
+-  /** The late percent in hundredths of a percent in force on a date (a claim's is the one on its date); 0.00 before any. */
++  /** The late percent in hundredths of a percent in force on a date (a late charge uses the one on each 30-day boundary date); 0.00 before any. */
+   latePctBp(date: string): number {
+     return hundredths(this.valueOn('late-pct', date) || DEFAULT_LATE_PCT);
+   }
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 7b15244da..827943a14 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -189,7 +189,7 @@ export class PersonClaims {
+     const today = this.session.sheet()?.today ?? '';
+     const halfUp = this.store.roundsHalfUp(c, this.settings.policyDate(today));
+     const fig = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date, halfUp) : null));
+-    const d = dueWithCharge(c, fig, today, this.settings.latePctBp(c.date), halfUp);
++    const d = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), halfUp);
+     return d === null ? 'n/a' : money(d);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 8f5c6eab8..0b51dfc9f 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -170,7 +170,7 @@ import {
+             (input)="setGradeTermsFrom(g, value($event))"
+           />
+         }
+-        <label for="setting-late-pct">Late percent (an overdue claim gains it of its figure every full 30 days; blank: 0.00)</label>
++        <label for="setting-late-pct">Late percent (an overdue claim gains the one in force on each 30-day boundary of its figure; blank: 0.00)</label>
+         <input
+           id="setting-late-pct"
+           inputmode="decimal"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 7f0cf49a6..feba503c0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -91,23 +91,32 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+     }
+ 
+     /**
+-     * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, the
+-     * late percent (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded like
+-     * due; else 0. It is never bound by a statement: it follows the sheet's today.
++     * The claim's late charge in cents on its figure ({@code figure}, null for none): when it is overdue, for
++     * each full 30 days it is overdue, the late percent (hundredths of a percent) in force on that boundary date
++     * (its due-by plus 30, 60, 90 ... days, from {@code latePctOn}) of the figure, rounded like due, added up; a
++     * boundary whose percent is 0.00 adds nothing; else 0. It is never bound by a statement: it follows the
++     * sheet's today.
+      */
+-    public long lateChargeCents(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
+-        if (figure == null || isCorrection() || latePctBasisPoints == 0 || !overdue(today)) return 0;
++    public long lateChargeCents(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
++            boolean halfUp) {
++        if (figure == null || isCorrection() || !overdue(today)) return 0;
+         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
+-        return periods == 0 ? 0 : dueCents(figure * periods, latePctBasisPoints, halfUp);
++        long total = 0;
++        for (long k = 1; k <= periods; k++) {
++            long bp = latePctOn.applyAsLong(dueBy.plusDays(30 * k));
++            if (bp != 0) total += dueCents(figure, bp, halfUp);
++        }
++        return total;
+     }
+ 
+     /**
+      * The claim's due in cents: its figure ({@code figure}, null for none) and, when it is OPEN, its late charge
+      * on top (a settled claim's due already has it frozen in).
+      */
+-    public Long dueWithCharge(Long figure, LocalDate today, long latePctBasisPoints, boolean halfUp) {
++    public Long dueWithCharge(Long figure, LocalDate today, java.util.function.ToLongFunction<LocalDate> latePctOn,
++            boolean halfUp) {
+         if (figure == null) return null;
+-        return figure + lateChargeCents(figure, today, latePctBasisPoints, halfUp);
++        return figure + lateChargeCents(figure, today, latePctOn, halfUp);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+index 52c1407d4..d0d80088c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettlingDue.java
+@@ -26,6 +26,6 @@ final class SettlingDue {
+                 .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId(), claim.date()), halfUp))
+                 .orElse(null);
+         return claim.dueWithCharge(claim.figure(live), today,
+-                settings.latePct(claim.sheetId(), claim.date()), halfUp);
++                d -> settings.latePct(claim.sheetId(), d), halfUp);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 64925434c..1245e5c3f 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -67,7 +67,7 @@ public class Rollup {
+                 boolean halfUp = c.roundsHalfUp(claimList, policy);
+                 Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                         .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+-                Long figure = c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
++                Long figure = c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
+                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
+                 due += figure == null ? 0 : figure;
+                 if (c.overdue(today)) overdue += figure == null ? 0 : figure;
+@@ -122,7 +122,7 @@ public class Rollup {
+             Long live = Rate.inForce(rateList, p.gradeOn(c.date()), c.date())
+                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(sheetId, c.date()), halfUp)).orElse(null);
+             Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
+-                    : c.dueWithCharge(c.figure(live), today, settings.latePct(sheetId, c.date()), halfUp);
++                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), halfUp);
+             out.merge(p.id(), figure == null ? 0 : figure, Long::sum);
+         }
+         return out;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 7c36322d8..ad18b1d90 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -40,7 +40,7 @@ public class TakeStatement {
+                     .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), settings.floor(person.sheetId(), c.date()), halfUp)).orElse(null);
+             Long figure = c.figure(live);
+             if (c.keepsFigure() || person.figuredAtEarlierGrade(c, live, today)) kept = true;
+-            Long due = c.dueWithCharge(figure, today, settings.latePct(person.sheetId(), c.date()), halfUp);
++            Long due = c.dueWithCharge(figure, today, d -> settings.latePct(person.sheetId(), d), halfUp);
+             total += due == null ? 0 : due;
+             counted++;
+             claims.setStated(c.id(), true, figure);
