@@ -47,7 +47,9 @@ public class TakeStatement {
             counted++;
             claims.setStated(c.id(), true, figure);
         }
-        Long dueTotal = !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total;
+        Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
+                !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total,
+                settings.cap(person.sheetId()));
         people.recordStatement(person.id(), dueTotal, today);
         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, counted);
     }

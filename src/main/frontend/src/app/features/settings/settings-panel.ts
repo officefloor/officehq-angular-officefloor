@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { GRADES } from '../../core/people';
 import { Session } from '../../core/session';
 import {
+  CAP_PATTERN,
   FLOOR_PATTERN,
   LATE_PCT_PATTERN,
   LIMIT_PATTERN,
@@ -59,6 +60,13 @@ import {
         <span data-testid="setting-period-numbering-from-current">{{ settings.current().periodNumberingFrom }}</span>
         @if (!settings.current().periodNumberingFrom) {
           <span>(off)</span>
+        }
+      </p>
+      <p>
+        Cap:
+        <span data-testid="setting-cap-current">{{ settings.current().cap }}</span>
+        @if (!settings.current().cap) {
+          <span>(none)</span>
         }
       </p>
       <form (submit)="saveSettings($event)">
@@ -128,6 +136,14 @@ import {
           [value]="periodNumberingFrom()"
           (input)="periodNumberingFrom.set(value($event)); periodNumberingFromTouched.set(true); settingsError.set('')"
         />
+        <label for="setting-cap">Cap (a person's due-total is at most it; blank: none)</label>
+        <input
+          id="setting-cap"
+          inputmode="decimal"
+          data-testid="setting-cap"
+          [value]="cap()"
+          (input)="cap.set(value($event)); capTouched.set(true); settingsError.set('')"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError()) {
@@ -192,6 +208,8 @@ export class SettingsPanel {
   protected readonly policyDateTouched = signal(false);
   protected readonly periodNumberingFrom = signal('');
   protected readonly periodNumberingFromTouched = signal(false);
+  protected readonly cap = signal('');
+  protected readonly capTouched = signal(false);
   protected readonly settingsError = signal('');
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -227,9 +245,17 @@ export class SettingsPanel {
     const savePolicyDate = this.policyDateTouched();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const savePeriodNumberingFrom = this.periodNumberingFromTouched();
+    const cap = this.cap().trim();
+    const saveCap = this.capTouched();
     const saveLimit =
       this.limitTouched() ||
-      (!saveFloor && !saveTerms && gradeTerms.length === 0 && !saveLatePct && !savePolicyDate && !savePeriodNumberingFrom);
+      (!saveFloor &&
+        !saveTerms &&
+        gradeTerms.length === 0 &&
+        !saveLatePct &&
+        !savePolicyDate &&
+        !savePeriodNumberingFrom &&
+        !saveCap);
     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
@@ -256,6 +282,10 @@ export class SettingsPanel {
     }
     if (savePeriodNumberingFrom && !POLICY_DATE_PATTERN.test(periodNumberingFrom)) {
       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
+    if (saveCap && !CAP_PATTERN.test(cap)) {
+      this.settingsError.set('The cap must be an amount of 0.00 or more, with up to two decimals, or blank.');
       return;
     }
     this.busy.set(true);
@@ -291,6 +321,10 @@ export class SettingsPanel {
       if (savePeriodNumberingFrom) {
         await this.settings.setPeriodNumberingFrom(sheet.id, user, periodNumberingFrom);
         this.periodNumberingFromTouched.set(false);
+      }
+      if (saveCap) {
+        await this.settings.setCap(sheet.id, user, cap);
+        this.capTouched.set(false);
       }
     } catch (err) {
       this.settingsError.set(reason(err) || 'The settings could not be saved.');

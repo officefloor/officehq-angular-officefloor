@@ -24,6 +24,8 @@ export interface SheetSettings {
   policyDate: string;
   /** The date period numbering is on from (yyyy-mm-dd); "" when off. */
   periodNumberingFrom: string;
+  /** The cap with two decimals: a person's due-total is at most it; "" for none. */
+  cap: string;
 }
 
 /** The roles a user name can have. */
@@ -59,7 +61,11 @@ const EMPTY: SheetSettings = {
   latePct: DEFAULT_LATE_PCT,
   policyDate: '',
   periodNumberingFrom: '',
+  cap: '',
 };
+
+/** The cap: an amount of 0.00 or more with up to two decimals, or blank (none). */
+export const CAP_PATTERN = LIMIT_PATTERN;
 
 /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
 export const POLICY_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -193,6 +199,27 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/period-numbering-from`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The cap in cents; null when there is none. */
+  readonly capCents = computed(() => {
+    const cap = this.current().cap;
+    if (!cap) return null;
+    const [whole, frac = ''] = cap.split('.');
+    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  });
+
+  /** Sets the cap ("" none); rejects (and changes nothing) when refused. */
+  async setCap(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/cap`,
           { value },
           { headers: headers(user) },
         ),

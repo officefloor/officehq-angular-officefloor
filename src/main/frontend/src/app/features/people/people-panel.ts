@@ -179,6 +179,7 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
             </button>
             — patrons <span data-testid="person-patrons">{{ patronNames(p) }}</span>
             — backing <span data-testid="person-backing">{{ money(backing(p)) }}</span>
+            — excess <span data-testid="person-excess">{{ money(figures.personExcess(p)) }}</span>
             <label [for]="'patron-select-' + p.id">Add patron</label>
             <select
               [id]="'patron-select-' + p.id"
@@ -219,7 +220,7 @@ export class PeoplePanel {
   protected readonly claims = inject(Claims);
   protected readonly money = money;
   private readonly rates = inject(Rates);
-  private readonly figures = inject(Figures);
+  protected readonly figures = inject(Figures);
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;

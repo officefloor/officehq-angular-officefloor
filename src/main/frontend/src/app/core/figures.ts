@@ -71,8 +71,23 @@ export class Figures {
    * no figure adds nothing). 0 with nothing
    * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
    * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
+   * At most the sheet's cap, when it has one (an n/a due-total is not capped).
    */
   personDue(p: Person): number | null {
+    const sum = this.personSum(p);
+    const cap = this.settings.capCents();
+    return sum === null || cap === null ? sum : Math.min(sum, cap);
+  }
+
+  /** A person's excess in cents: by how much the sum of their figures is above the sheet's cap; 0 when not (or n/a, or no cap). */
+  personExcess(p: Person): number {
+    const sum = this.personSum(p);
+    const cap = this.settings.capCents();
+    return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
+  }
+
+  /** The sum of a person's figures in cents before the cap (see personDue); null when n/a. */
+  personSum(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
     const latePct = this.settings.latePctBp();
     const policy = this.settings.policyDate(today);

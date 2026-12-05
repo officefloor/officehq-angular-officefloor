@@ -60,6 +60,21 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET clerk_limit_cents = ? WHERE id = ?", cents, sheetId);
     }
 
+    /** The sheet's cap in cents: a person's due-total is at most it; null when there is none. */
+    public Long cap(String sheetId) {
+        List<Long> found = jdbc.query("SELECT cap_cents FROM sheet WHERE id = ?",
+                (rs, i) -> {
+                    long v = rs.getLong(1);
+                    return rs.wasNull() ? null : v;
+                }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's cap in cents (null: none). */
+    public void setCap(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET cap_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
     /** The sheet's floor in cents: a claim's live due is at least it (1.00 when the sheet does not exist yet). */
     public long floor(String sheetId) {
         List<Long> found = jdbc.queryForList("SELECT floor_cents FROM sheet WHERE id = ?", Long.class, sheetId);

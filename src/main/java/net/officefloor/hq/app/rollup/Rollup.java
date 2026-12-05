@@ -51,6 +51,7 @@ public class Rollup {
         long floor = settings.floor(sheetId);
         long latePct = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
+        Long cap = settings.cap(sheetId);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
@@ -69,7 +70,8 @@ public class Rollup {
                 if (c.keepsFigure() || p.figuredAtEarlierGrade(c, live, today)) kept = true;
                 due += figure == null ? 0 : figure;
             }
-            Long personDue = !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due;
+            Long personDue = net.officefloor.hq.app.setting.Cap.capped(
+                    !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : due, cap);
             byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue));
             claimedTotal += claimed;
             dueTotal += personDue == null ? 0 : personDue;

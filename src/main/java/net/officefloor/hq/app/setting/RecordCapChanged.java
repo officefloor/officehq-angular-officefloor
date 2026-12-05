@@ -1,0 +1,16 @@
+package net.officefloor.hq.app.setting;
+
+import jakarta.servlet.http.HttpServletRequest;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.plugin.variable.Val;
+
+/** Audits the cap just saved (SETTING_CHANGED key=cap, value blank for none); the sheet goes on to audit the figures it moved. */
+public class RecordCapChanged {
+    public Sheet record(@Val Cap cap, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
+        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
+                "key=cap", "value=" + SettingsRepository.money(cap.cents())));
+        return sheet;
+    }
+}
