@@ -7,6 +7,7 @@ import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
 import { VoidReasons } from '../../core/void-reasons';
+import { Templates } from '../../core/templates';
 
 // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
 @Component({
@@ -64,6 +65,21 @@ import { VoidReasons } from '../../core/void-reasons';
         <button type="button" data-testid="claim-form-cancel" (click)="cancel()">Cancel</button>
       }
     </form>
+    <div>
+      <label [for]="'claim-template-' + personId()">Template</label>
+      <select
+        [id]="'claim-template-' + personId()"
+        data-testid="claim-template-select"
+        (change)="template.set(value($event)); error.set('')"
+      >
+        <option value="" [selected]="!template()">Choose a template</option>
+        @for (t of templates.list(); track t.name) {
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()"
+        [attr.aria-label]="'Add a claim from the template for ' + personName()">Add from template</button>
+    </div>
     @if (error()) {
       <p role="alert" data-testid="claim-form-error">{{ error() }}</p>
     }
@@ -270,6 +286,9 @@ export class PersonClaims {
   /** The void reason chosen for voiding a claim, by claim id. */
   protected readonly voidReason = signal<Record<string, string>>({});
   protected readonly voidReasons = inject(VoidReasons);
+  protected readonly templates = inject(Templates);
+  /** The template chosen to add a claim from ("" for none). */
+  protected readonly template = signal('');
   /** Whether the editor this user left open (the claim they hold locked) was looked for since the sheet loaded. */
   private restored = false;
 
@@ -635,6 +654,31 @@ export class PersonClaims {
     this.ref.set('');
     this.tags.set('');
     this.error.set('');
+  }
+
+  /**
+   * Adds a DRAFT claim from the chosen template: its amount and note as they are now, dated like a claim with no
+   * date, by every rule of the claim form. A refusal shows on the claim form's error.
+   */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const name = this.template();
+    if (!name) {
+      this.error.set('Choose a template to add a claim from.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.templates.addClaim(sheet.id, this.session.user() ?? '', this.personId(), name);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.error.set(reason || 'The claim could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

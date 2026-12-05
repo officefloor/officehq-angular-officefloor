@@ -1,0 +1,55 @@
+# Add a DRAFT claim to a person from a claim template: the template's amount and note as they are now, dated like
+# a claim with no date, by every rule of the claim form. A template not on the sheet is a 400 before anything is written.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: choose
+choose:
+  class: net.officefloor.hq.app.template.ValidateTemplateChoice
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: template
+template:
+  class: net.officefloor.hq.app.template.ClaimFromTemplate
+  govern: [ transaction ]
+  next: person
+person:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
+  govern: [ transaction ]
+  next: retired
+retired:
+  class: net.officefloor.hq.app.claim.CheckNewClaimRetirement
+  govern: [ transaction ]
+  next: correction
+correction:
+  class: net.officefloor.hq.app.claim.CheckNewClaimCorrection
+  govern: [ transaction ]
+  next: ref
+ref:
+  class: net.officefloor.hq.app.claim.CheckNewClaimRef
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordClaimRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimCreated
+  govern: [ transaction ]

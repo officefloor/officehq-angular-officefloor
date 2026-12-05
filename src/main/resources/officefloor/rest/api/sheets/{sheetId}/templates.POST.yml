@@ -1,0 +1,23 @@
+# Save a claim template. Validate first so a blank name or an amount the claim form refuses is a 400 before
+# anything is written; saving a name again replaces that template.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.template.ValidateTemplate
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.template.SaveTemplate
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.template.RecordTemplateSaved
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.template.RespondWithTemplateSaved
+  govern: [ transaction ]

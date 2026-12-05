@@ -1,0 +1,4 @@
+# The sheet's claim templates, by name (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.template.RespondWithTemplates
+  govern: [ readonly-transaction ]
