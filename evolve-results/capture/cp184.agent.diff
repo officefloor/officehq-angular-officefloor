@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 123cad764..7296368de 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -290,6 +290,23 @@ export class Claims {
+     return this.list().filter((c) => counts(c) && !deferred(c, today) && !this.leftOut(c, today));
+   });
+ 
++  /**
++   * The claims that count toward claimed and the claimed-total: OPEN, PENDING and SETTLED, held or not (a hold
++   * leaves only the due figures), but not one left out as retired (see retiredOut), nor one deferred past the
++   * sheet's today.
++   */
++  private readonly claimedCounted = computed(() => {
++    const today = this.today();
++    return this.list().filter((c) => counts(c) && !deferred(c, today) && !this.retiredOut(c, today));
++  });
++
++  /** Whether a claim is left out as retired: open now, not bound by a statement, and its person's retirement date is reached on the sheet's today. */
++  private retiredOut(c: Claim, today: string): boolean {
++    if (!isOpen(c) || c.stated) return false;
++    const person = this.people.list().find((p) => p.id === c.personId);
++    return !!person?.retiredFrom && !!today && today >= person.retiredFrom;
++  }
++
+   /**
+    * Whether a claim is left out of the live totals as held or retired: open now, not bound by a statement, and
+    * held itself, or dated within one of its person's holds or its person's retirement date is reached on the sheet's today.
+@@ -316,10 +333,10 @@ export class Claims {
+     return !this.leftOut(c, today);
+   }
+ 
+-  /** Each person's claimed (counted claims only, leaving out claims that correct another), in cents, by person id. */
++  /** Each person's claimed (held claims count; leaving out claims that correct another), in cents, by person id. */
+   readonly claimedByPerson = computed(() => {
+     const out = new Map<string, number>();
+-    for (const c of this.counted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
++    for (const c of this.claimedCounted()) if (!c.corrects) out.set(c.personId, (out.get(c.personId) ?? 0) + cents(c.amount));
+     return out;
+   });
+ 
+@@ -330,8 +347,8 @@ export class Claims {
+     return out;
+   });
+ 
+-  /** Everyone's claimed (counted claims only, leaving out claims that correct another) added up, in cents. */
+-  readonly total = computed(() => this.counted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
++  /** Everyone's claimed (held claims count; leaving out claims that correct another) added up, in cents. */
++  readonly total = computed(() => this.claimedCounted().reduce((s, c) => (c.corrects ? s : s + cents(c.amount)), 0));
+ 
+   /**
+    * Whether a claim's live figures (the rate step and the late charge) round half up: the date that
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 2fd07e5a3..7ce22a71b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -16,7 +16,7 @@ import java.time.LocalDate;
+  * and its external reference (null when none), and its tags (lower-cased, sorted, comma separated; null when none),
+  * and its added mark (null: its own id; see {@link #addedMark()}), and whether a steward has waived its late charge
+  * (a waived claim bears no late charge from then on, whatever its overdue state), and whether it is held (a held
+- * claim, while OPEN or PENDING and not bound by a statement, counts in no live total, as a held person's claims).
++ * claim, while OPEN or PENDING and not bound by a statement, still counts in claimed but in no due figure, as a held person's claims).
+  */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+         ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index fd965fbbb..2dc1649fc 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -132,6 +132,15 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+         return c.status().isOpen() && !c.stated() && (c.held() || heldOn(c.date()) || retiredOn(today));
+     }
+ 
++    /**
++     * Whether this claim of theirs counts in their claimed (and the claimed-total): a hold does not take it out —
++     * it counts unless it is deferred past the sheet's {@code today}, or unstated, open and their retirement date is
++     * reached on {@code today}.
++     */
++    public boolean countsClaimed(net.officefloor.hq.app.claim.Claim c, LocalDate today) {
++        return c.counts() && !c.deferredOn(today) && !(c.status().isOpen() && !c.stated() && retiredOn(today));
++    }
++
+     /**
+      * Whether this claim of theirs counts in the live totals: it counts, unless it is left out as held or retired
+      * (see {@link #leftOut}), or it is deferred past the sheet's {@code today}.
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index a91b75f47..d132e2e99 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims dated within one of their holds, or all of them once their retirement date is reached, count in none), and audits what a change moved: one ROLLUP line per
++ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a person's unstated OPEN and PENDING claims held, or dated within one of their holds, still count in their claimed but in no due figure; all of them once their retirement date is reached count in none), and audits what a change moved: one ROLLUP line per
+  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
+  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
+  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
+@@ -64,8 +64,9 @@ public class Rollup {
+             long overdue = 0;
+             boolean kept = false;
+             for (Claim c : claimList) {
+-                if (c.personId() != p.id() || !p.countsLive(c, today)) continue;
++                if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
+                 if (!c.correctsAnother()) claimed += c.amountCents();
++                if (!p.countsLive(c, today)) continue;
+                 boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
+                 Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
+                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
