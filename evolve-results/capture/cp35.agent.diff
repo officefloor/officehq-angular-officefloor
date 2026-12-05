@@ -1,0 +1,585 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 3ae81f543..ad5c92132 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -20,6 +20,8 @@ export interface SheetSettings {
+   latePct: string;
+   /** The rounding policy date (yyyy-mm-dd); "" when blank: the sheet's today. */
+   policyDate: string;
++  /** The date period numbering is on from (yyyy-mm-dd); "" when off. */
++  periodNumberingFrom: string;
+ }
+ 
+ /** The roles a user name can have. */
+@@ -53,6 +55,7 @@ const EMPTY: SheetSettings = {
+   terms: DEFAULT_TERMS,
+   latePct: DEFAULT_LATE_PCT,
+   policyDate: '',
++  periodNumberingFrom: '',
+ };
+ 
+ /** A policy date: yyyy-mm-dd, or blank (the sheet's today). */
+@@ -166,6 +169,19 @@ export class Settings {
+     );
+   }
+ 
++  /** Sets the date period numbering is on from ("" off); rejects (and changes nothing) when refused. */
++  async setPeriodNumberingFrom(sheetId: string, user: string, value: string): Promise<void> {
++    this.current.set(
++      await firstValueFrom(
++        this.http.put<SheetSettings>(
++          `/api/sheets/${encodeURIComponent(sheetId)}/settings/period-numbering-from`,
++          { value },
++          { headers: headers(user) },
++        ),
++      ),
++    );
++  }
++
+   /** Assigns a role to a user name; rejects (and changes nothing) when refused. */
+   async setRole(sheetId: string, user: string, name: string, role: string): Promise<void> {
+     this.current.set(
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0cb2745f5..85053faf4 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -38,7 +38,6 @@ import { Settings } from '../../core/settings';
+       <label [for]="'claim-corrects-' + personId()">Corrects claim no.</label>
+       <input
+         [id]="'claim-corrects-' + personId()"
+-        inputmode="numeric"
+         data-testid="claim-form-corrects"
+         [value]="corrects()"
+         (input)="corrects.set(value($event)); error.set('')"
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index c5be8e7b9..a8d8c9d2d 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -44,6 +44,13 @@ import {
+           <span>(the sheet's today)</span>
+         }
+       </p>
++      <p>
++        Period numbering from:
++        <span data-testid="setting-period-numbering-from-current">{{ settings.current().periodNumberingFrom }}</span>
++        @if (!settings.current().periodNumberingFrom) {
++          <span>(off)</span>
++        }
++      </p>
+       <form (submit)="saveSettings($event)">
+         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
+         <input
+@@ -88,6 +95,16 @@ import {
+           [value]="policyDate()"
+           (input)="policyDate.set(value($event)); policyDateTouched.set(true); settingsError.set('')"
+         />
++        <label for="setting-period-numbering-from"
++          >Period numbering from (from this date, a claim opened is numbered within its period; blank: off)</label
++        >
++        <input
++          id="setting-period-numbering-from"
++          type="date"
++          data-testid="setting-period-numbering-from"
++          [value]="periodNumberingFrom()"
++          (input)="periodNumberingFrom.set(value($event)); periodNumberingFromTouched.set(true); settingsError.set('')"
++        />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+       </form>
+       @if (settingsError()) {
+@@ -147,6 +164,8 @@ export class SettingsPanel {
+   protected readonly latePctTouched = signal(false);
+   protected readonly policyDate = signal('');
+   protected readonly policyDateTouched = signal(false);
++  protected readonly periodNumberingFrom = signal('');
++  protected readonly periodNumberingFromTouched = signal(false);
+   protected readonly settingsError = signal('');
+   protected readonly roleUser = signal('');
+   protected readonly role = signal('');
+@@ -174,7 +193,10 @@ export class SettingsPanel {
+     const saveTerms = this.termsTouched();
+     const saveLatePct = this.latePctTouched();
+     const savePolicyDate = this.policyDateTouched();
+-    const saveLimit = this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate);
++    const periodNumberingFrom = this.periodNumberingFrom().trim();
++    const savePeriodNumberingFrom = this.periodNumberingFromTouched();
++    const saveLimit =
++      this.limitTouched() || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumberingFrom);
+     if (saveLimit && !LIMIT_PATTERN.test(limit)) {
+       this.settingsError.set('The clerk limit must be an amount of 0.00 or more, with up to two decimals, or blank.');
+       return;
+@@ -195,6 +217,10 @@ export class SettingsPanel {
+       this.settingsError.set('The policy date must be a date (yyyy-mm-dd), or blank.');
+       return;
+     }
++    if (savePeriodNumberingFrom && !POLICY_DATE_PATTERN.test(periodNumberingFrom)) {
++      this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank.');
++      return;
++    }
+     this.busy.set(true);
+     try {
+       const user = this.session.user() ?? '';
+@@ -218,6 +244,10 @@ export class SettingsPanel {
+         await this.settings.setPolicyDate(sheet.id, user, policyDate);
+         this.policyDateTouched.set(false);
+       }
++      if (savePeriodNumberingFrom) {
++        await this.settings.setPeriodNumberingFrom(sheet.id, user, periodNumberingFrom);
++        this.periodNumberingFromTouched.set(false);
++      }
+     } catch (err) {
+       this.settingsError.set(reason(err) || 'The settings could not be saved.');
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 306357456..cf2f16080 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -10,8 +10,8 @@ import java.time.LocalDate;
+  * negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim).
+  */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+-        ClaimStatus status, Long number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
+-        Long corrects) {
++        ClaimStatus status, String number, Long settledDueCents, String openedBy, boolean stated, Long statedDueCents,
++        String corrects) {
+ 
+     /** The same claim in another status. */
+     public Claim withStatus(ClaimStatus next) {
+@@ -19,7 +19,7 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+     }
+ 
+     /** The same claim with another number (null for none). */
+-    public Claim withNumber(Long next) {
++    public Claim withNumber(String next) {
+         return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy, stated, statedDueCents, corrects);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimFieldsCheck.java b/src/main/java/net/officefloor/hq/app/claim/ClaimFieldsCheck.java
+index f83a3a2ad..38ace9d89 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimFieldsCheck.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimFieldsCheck.java
+@@ -19,7 +19,7 @@ public final class ClaimFieldsCheck {
+     private ClaimFieldsCheck() {
+     }
+ 
+-    private static final Pattern NUMBER = Pattern.compile("\\d{1,18}");
++    private static final Pattern NUMBER = Pattern.compile("\\S{1,600}");
+ 
+     /** The claim's fields once checked (naming no claim it corrects); throws when one breaks a rule. */
+     public static ValidClaim check(String rawAmount, String rawDate, String rawNote) throws InvalidClaimException {
+@@ -43,7 +43,7 @@ public final class ClaimFieldsCheck {
+         String fraction = m.group(3) == null ? "0" : (m.group(3) + "0").substring(0, 2);
+         long cents = Long.parseLong(m.group(2)) * 100 + Long.parseLong(fraction);
+         if (!m.group(1).isEmpty()) cents = -cents;
+-        Long correctsNumber = null;
++        String correctsNumber = null;
+         if (cents < 0) {
+             if (corrects.isEmpty()) {
+                 throw new InvalidClaimException("A negative amount is a correction: name the number of the settled claim it corrects.");
+@@ -51,7 +51,7 @@ public final class ClaimFieldsCheck {
+             if (!NUMBER.matcher(corrects).matches()) {
+                 throw new InvalidClaimException("The claim corrected must be given by its number.");
+             }
+-            correctsNumber = Long.parseLong(corrects);
++            correctsNumber = corrects;
+         }
+         LocalDate parsed = null;
+         if (!date.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 0ce30fdc7..56234060c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by, stated, stated_due_cents, corrects_number";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_label, settled_due_cents, opened_by, stated, stated_due_cents, corrects_label";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -26,10 +26,10 @@ public class ClaimRepository {
+     private static Claim map(ResultSet rs, int i) throws SQLException {
+         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
+                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
+-                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
++                ClaimStatus.valueOf(rs.getString("status")), rs.getString("claim_label"),
+                 rs.getObject("settled_due_cents", Long.class),
+                 rs.getString("opened_by"), rs.getBoolean("stated"), rs.getObject("stated_due_cents", Long.class),
+-                rs.getObject("corrects_number", Long.class));
++                rs.getString("corrects_label"));
+     }
+ 
+     /** The sheet's claims, newest first. */
+@@ -46,18 +46,18 @@ public class ClaimRepository {
+     }
+ 
+     /** Adds a claim to a person on the sheet. */
+-    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, Long corrects) {
++    public Claim insert(String sheetId, long personId, long amountCents, LocalDate date, String note, String corrects) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_number) VALUES (?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, corrects_label) VALUES (?, ?, ?, ?, ?, ?)",
+                     new String[] {"id"});
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+             ps.setLong(3, amountCents);
+             ps.setDate(4, Date.valueOf(date));
+             ps.setString(5, note);
+-            ps.setObject(6, corrects, java.sql.Types.BIGINT);
++            ps.setString(6, corrects);
+             return ps;
+         }, keys);
+         return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
+@@ -65,7 +65,7 @@ public class ClaimRepository {
+ 
+     /** Changes a claim's amount, date, note and the number it corrects. */
+     public void update(Claim c) {
+-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ?",
++        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_label = ? WHERE id = ?",
+                 c.amountCents(), Date.valueOf(c.date()), c.note(), c.corrects(), c.id());
+     }
+ 
+@@ -79,11 +79,30 @@ public class ClaimRepository {
+      * row stays locked until the transaction ends, so claims opened at the same moment get distinct
+      * numbers with no gaps.
+      */
+-    public long assignNextNumber(String sheetId, long id) {
++    public String assignNextNumber(String sheetId, long id) {
+         Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+                 + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+-        jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, id);
+-        return number;
++        String label = String.valueOf(number);
++        jdbc.update("UPDATE claim SET claim_number = ?, claim_label = ? WHERE id = ?", number, label, id);
++        return label;
++    }
++
++    /**
++     * Gives the claim the next number of a sequence of its own within the sheet ({@code seqKey}), shown as
++     * {@code <prefix>-<n>} counting from 1. The sheet's row is locked first, so claims opened at the same
++     * moment get distinct numbers with no gaps; the sheet-wide sequence is left as it was.
++     */
++    public String assignNextNumberIn(String sheetId, long id, String seqKey, String prefix) {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        List<Long> last = jdbc.queryForList(
++                "SELECT last_number FROM claim_number_sequence WHERE sheet_id = ? AND seq_key = ?",
++                Long.class, sheetId, seqKey);
++        long next = (last.isEmpty() ? 0 : last.get(0)) + 1;
++        jdbc.update("MERGE INTO claim_number_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key)"
++                + " VALUES (?, ?, ?)", sheetId, seqKey, next);
++        String label = prefix + "-" + next;
++        jdbc.update("UPDATE claim SET claim_label = ? WHERE id = ?", label, id);
++        return label;
+     }
+ 
+     /** Fixes the due a claim had when it was settled (null to keep it live). */
+@@ -97,8 +116,8 @@ public class ClaimRepository {
+     }
+ 
+     /** The claim on the sheet with this number, or null. */
+-    public Claim findByNumber(String sheetId, long number) {
+-        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_number = ?",
++    public Claim findByNumber(String sheetId, String number) {
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND claim_label = ?",
+                 ClaimRepository::map, sheetId, number);
+         return found.isEmpty() ? null : found.get(0);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 73bb68b2d..4acc0f922 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -14,10 +14,10 @@ public record ClaimResponse(String id, String personId, String amount, String da
+         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
+                 Claim.money(c.amountCents()),
+                 c.date().toString(), c.note(), c.status().name(),
+-                c.number() == null ? "" : String.valueOf(c.number()),
++                c.number() == null ? "" : c.number(),
+                 c.settledDueCents() == null ? "" : Claim.money(c.settledDueCents()),
+                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
+                 !c.stated() ? "" : c.statedDueCents() == null ? "n/a" : Claim.money(c.statedDueCents()),
+-                c.corrects() == null ? "" : String.valueOf(c.corrects()));
++                c.corrects() == null ? "" : c.corrects());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 27cb9910d..1d4032000 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -1,23 +1,49 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
+ import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Moves the claim to OPEN, refusing it when its status does not allow, gives it the sheet's next number and
+- * records the signed-in user as the one who opened it; the claim as it now is goes on.
++ * Moves the claim to OPEN, refusing it when its status does not allow, gives it its number and records the
++ * signed-in user as the one who opened it; the claim as it now is goes on.
+  */
+ public class OpenClaim {
+-    public Claim apply(@Val Claim claim, ClaimRepository repository, HttpServletRequest request)
++    public Claim apply(@Val Claim claim, ClaimRepository repository, SheetRepository sheets,
++            SettingsRepository settings, PeriodRepository periods, HttpServletRequest request)
+             throws InvalidClaimStatusException {
+-        return open(claim, repository, AuditLine.user(request));
++        return open(claim, repository, AuditLine.user(request), sheets, settings, periods);
+     }
+ 
+     /** Opens the claim for the user, numbering it; refused (nothing written) when its status does not allow. */
+-    static Claim open(Claim claim, ClaimRepository repository, String user) throws InvalidClaimStatusException {
++    static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
++            SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
+         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
+         repository.setOpenedBy(opened.id(), user);
+-        return opened.withNumber(repository.assignNextNumber(opened.sheetId(), opened.id())).withOpenedBy(user);
++        return opened.withNumber(number(opened, repository, sheets, settings, periods)).withOpenedBy(user);
++    }
++
++    /**
++     * Numbers the claim just opened. While the sheet's period numbering is on (a from-date set) and its today
++     * is on or after that date, the claim takes the next number within the period its date falls in
++     * ({@code <period name>-<n>}), or X-{@code <n>} when it falls in none; otherwise the sheet's next number.
++     */
++    private static String number(Claim claim, ClaimRepository repository, SheetRepository sheets,
++            SettingsRepository settings, PeriodRepository periods) {
++        String sheetId = claim.sheetId();
++        LocalDate from = settings.periodNumberingFrom(sheetId);
++        if (from == null || sheets.today(sheetId).isBefore(from)) {
++            return repository.assignNextNumber(sheetId, claim.id());
++        }
++        Period period = periods.list(sheetId).stream().filter(p -> p.contains(claim.date())).findFirst()
++                .orElse(null);
++        return period == null
++                ? repository.assignNextNumberIn(sheetId, claim.id(), "X", "X")
++                : repository.assignNextNumberIn(sheetId, claim.id(), "P" + period.id(), period.name());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+index 549abff21..b378875cc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenSelectedClaims.java
+@@ -11,6 +11,8 @@ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rollup.Figures;
+ import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class OpenSelectedClaims {
+     public BulkOpenResponse open(@Val BulkOpenRequest body, @PathVariable("sheetId") String sheetId,
+             ClaimRepository claims, PersonRepository people, PeriodRepository periods, Rollup rollup,
+-            Audit audit, HttpServletRequest request) {
++            Audit audit, HttpServletRequest request, SheetRepository sheets, SettingsRepository settings) {
+         String sheet = sheetId.trim();
+         String user = AuditLine.user(request);
+         Set<Long> selected = new HashSet<>();
+@@ -45,7 +47,7 @@ public class OpenSelectedClaims {
+                 try {
+                     ClosedPeriodGuard.check(sheet, c.date(), periods);
+                     Figures before = rollup.figures(sheet);
+-                    Claim now = OpenClaim.open(c, claims, user);
++                    Claim now = OpenClaim.open(c, claims, user, sheets, settings, periods);
+                     ClaimAudit.record(audit, "CLAIM_OPENED", now, user, people);
+                     rollup.record(sheet, user, before);
+                     opened++;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidClaim.java
+index 54af6e5fc..225be3a42 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidClaim.java
+@@ -6,7 +6,7 @@ import java.time.LocalDate;
+  * A claim's fields once read and checked: the amount in cents (negative for a correction), the date (null = the
+  * sheet's today), the note and, for a correction, the number of the claim it corrects (else null).
+  */
+-public record ValidClaim(long amountCents, LocalDate date, String note, Long corrects) {
++public record ValidClaim(long amountCents, LocalDate date, String note, String corrects) {
+ 
+     /** The date given, or the sheet's today when none was. */
+     public LocalDate dateOr(LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/PeriodNumberingFrom.java b/src/main/java/net/officefloor/hq/app/setting/PeriodNumberingFrom.java
+new file mode 100644
+index 000000000..1358610e8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/PeriodNumberingFrom.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++
++/** The period numbering from-date once read and checked; null for blank (off). */
++public record PeriodNumberingFrom(LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordPeriodNumberingFromChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordPeriodNumberingFromChanged.java
+new file mode 100644
+index 000000000..232f3fc8a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordPeriodNumberingFromChanged.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the period numbering from-date just saved (SETTING_CHANGED key=period-numbering-from value=<date>, blank when off). */
++public class RecordPeriodNumberingFromChanged {
++    public void record(@Val PeriodNumberingFrom from, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("SETTING_CHANGED", sheet.id(), AuditLine.user(request),
++                "key=period-numbering-from", "value=" + (from.date() == null ? "" : from.date().toString())));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SavePeriodNumberingFrom.java b/src/main/java/net/officefloor/hq/app/setting/SavePeriodNumberingFrom.java
+new file mode 100644
+index 000000000..d2b135627
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SavePeriodNumberingFrom.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the date the sheet's period numbering is on from (blank: off). */
++public class SavePeriodNumberingFrom {
++    public void save(@Val PeriodNumberingFrom from, @Val Sheet sheet, SettingsRepository repository) {
++        repository.setPeriodNumberingFrom(sheet.id(), from.date());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 5c1df8054..28e666ae4 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -115,6 +115,19 @@ public class SettingsRepository {
+                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
+     }
+ 
++    /** The date the sheet's period numbering is on from; null when it is off. */
++    public java.time.LocalDate periodNumberingFrom(String sheetId) {
++        List<java.time.LocalDate> found = jdbc.query("SELECT period_numbering_from FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Sets the date the sheet's period numbering is on from (null: off). */
++    public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
++        jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?",
++                date == null ? null : java.sql.Date.valueOf(date), sheetId);
++    }
++
+     /** Cents as money with two decimals ("" for none). */
+     public static String money(Long cents) {
+         if (cents == null) return "";
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index f922f4caa..189935b6d 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -8,12 +8,13 @@ import java.util.List;
+  * (two decimals) and the policy date (yyyy-mm-dd; "" when blank, the sheet's today).
+  */
+ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
+-        String latePct, String policyDate) {
++        String latePct, String policyDate, String periodNumberingFrom) {
+     public static SettingsResponse of(String sheetId, SettingsRepository repository) {
+         return new SettingsResponse(SettingsRepository.money(repository.clerkLimit(sheetId)),
+                 repository.roles(sheetId), SettingsRepository.money(repository.floor(sheetId)),
+                 String.valueOf(repository.terms(sheetId)), SettingsRepository.money(repository.latePct(sheetId)),
+-                policyDateText(repository.policyDateSet(sheetId)));
++                policyDateText(repository.policyDateSet(sheetId)),
++                policyDateText(repository.periodNumberingFrom(sheetId)));
+     }
+ 
+     private static String policyDateText(java.time.LocalDate date) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidatePeriodNumberingFrom.java b/src/main/java/net/officefloor/hq/app/setting/ValidatePeriodNumberingFrom.java
+new file mode 100644
+index 000000000..35800e645
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidatePeriodNumberingFrom.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the period numbering from-date; refuses one that is not a real yyyy-mm-dd date (blank: off). */
++public class ValidatePeriodNumberingFrom {
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody SettingRequest request, Out<PeriodNumberingFrom> body) throws InvalidSettingException {
++        String value = request == null || request.value() == null ? "" : request.value().trim();
++        if (value.isEmpty()) {
++            body.set(new PeriodNumberingFrom(null));
++            return;
++        }
++        try {
++            body.set(new PeriodNumberingFrom(LocalDate.parse(value, ISO)));
++        } catch (DateTimeParseException e) {
++            throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank.");
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V26__period_numbering.sql b/src/main/resources/db/migration/V26__period_numbering.sql
+new file mode 100644
+index 000000000..1a48788dc
+--- /dev/null
++++ b/src/main/resources/db/migration/V26__period_numbering.sql
+@@ -0,0 +1,17 @@
++-- Period numbering: from period_numbering_from (NULL: off) on the sheet's today, a claim opened is numbered
++-- within the period its date falls in (<period name>-<n>), or X-<n> when it falls in none, each from 1.
++-- A claim's shown number is now text (claim_label); claim_number stays the sheet-wide sequence's number
++-- (NULL for a claim numbered within a period). A correction names the claim it corrects by that text.
++ALTER TABLE sheet ADD COLUMN period_numbering_from DATE;
++ALTER TABLE claim ADD COLUMN claim_label VARCHAR(600);
++UPDATE claim SET claim_label = CAST(claim_number AS VARCHAR) WHERE claim_number IS NOT NULL;
++ALTER TABLE claim ADD COLUMN corrects_label VARCHAR(600);
++UPDATE claim SET corrects_label = CAST(corrects_number AS VARCHAR) WHERE corrects_number IS NOT NULL;
++ALTER TABLE claim DROP COLUMN corrects_number;
++-- The last number each per-period sequence gave out: seq_key is 'P<period id>', or 'X' for no period.
++CREATE TABLE claim_number_sequence (
++    sheet_id    VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    seq_key     VARCHAR(100) NOT NULL,
++    last_number BIGINT       NOT NULL,
++    PRIMARY KEY (sheet_id, seq_key)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml
+new file mode 100644
+index 000000000..0f185673e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings/period-numbering-from.PUT.yml
+@@ -0,0 +1,19 @@
++# Set the date the sheet's period numbering is on from (blank: off). Validate first so a bad value is a 400 before anything is written.
++validate:
++  class: net.officefloor.hq.app.setting.ValidatePeriodNumberingFrom
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SavePeriodNumberingFrom
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordPeriodNumberingFromChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
++  govern: [ transaction ]
