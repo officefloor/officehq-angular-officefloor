@@ -1,0 +1,24 @@
+# Make, for every plan on the sheet in the order they were added, a DRAFT claim for every plan date up to its end
+# and the sheet's today that has none yet, by the claim form's rules (a refused date is skipped and tried next time).
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.plan.GeneratePlanClaims
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.plan.RecordPlanGenerateRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlanGenerate
+  govern: [ transaction ]

@@ -1,0 +1,4 @@
+# The sheet's plans, in the order they were added, each with how many claims it has made so far.
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlans
+  govern: [ readonly-transaction ]

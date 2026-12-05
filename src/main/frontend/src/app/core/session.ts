@@ -8,6 +8,7 @@ import { Holidays } from './holidays';
 import { VoidReasons } from './void-reasons';
 import { Pools } from './pools';
 import { Templates } from './templates';
+import { Plans } from './plans';
 import { Periods } from './periods';
 import { Rates } from './rates';
 import { Settings } from './settings';
@@ -32,6 +33,7 @@ export class Session {
   private readonly voidReasons = inject(VoidReasons);
   private readonly pools = inject(Pools);
   private readonly templates = inject(Templates);
+  private readonly plans = inject(Plans);
   private readonly settings = inject(Settings);
   private readonly asOf = inject(AsOf);
 
@@ -70,6 +72,7 @@ export class Session {
     this.voidReasons.list.set([]);
     this.pools.list.set([]);
     this.templates.list.set([]);
+    this.plans.list.set([]);
     this.settings.reset();
   }
 
@@ -79,7 +82,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -91,6 +94,7 @@ export class Session {
       this.templates.fetch(sheet.id, this.user() ?? ''),
       this.pools.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
+      this.plans.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
@@ -106,6 +110,7 @@ export class Session {
     this.holidays.list.set(holidays);
     this.voidReasons.list.set(voidReasons);
     this.templates.list.set(templates);
+    this.plans.list.set(plans);
     this.pools.list.set(pools);
     this.settings.current.set(settings);
   }

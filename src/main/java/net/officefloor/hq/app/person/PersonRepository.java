@@ -362,13 +362,14 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("UPDATE plan SET person_id = ? WHERE person_id = ?", t, f);
         jdbc.update("DELETE FROM person WHERE id = ?", f);
         jdbc.update("INSERT INTO person_alias (person_id, sheet_id, alias) VALUES (?, ?, ?)", t, from.sheetId(), from.name());
         jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
     }
 
     /**
-     * Moves the person to another sheet (their claims moved separately): their grades, terms, contact and aliases
+     * Moves the person to another sheet (their claims moved separately): their grades, terms, contact, aliases and plans
      * go with them; their patron links (both ways), pool memberships, closed-period figures, statements, holds and
      * watches are dropped, and their statement count starts again at 0; they keep the sheet they came from.
      */
@@ -381,6 +382,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
+        jdbc.update("UPDATE plan SET sheet_id = ? WHERE person_id = ?", toSheetId, id);
         Long end = jdbc.queryForObject("SELECT COALESCE(MAX(list_position), 0) + 1 FROM person WHERE sheet_id = ?",
                 Long.class, toSheetId);
         jdbc.update("UPDATE person SET origin_sheet_id = sheet_id, sheet_id = ?, statement_count = 0, stated_total_cents = NULL,"
@@ -392,7 +394,7 @@ public class PersonRepository {
      * moved to them): the arriving name and aliases become the other's aliases on that sheet, as a merge does (only
      * one exactly the other's name or one of their aliases is not repeated); everything else the arriving
      * person had (patron links, pool memberships, closed-period figures, statements, holds, retirements, watches,
-     * grades and contact) is dropped, and they leave their sheet.
+     * grades, contact and plans) is dropped, and they leave their sheet.
      */
     public void mergeArriving(Person from, Person into) {
         long f = from.id();
@@ -412,6 +414,8 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_retirement WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)", f);
+        jdbc.update("DELETE FROM plan WHERE person_id = ?", f);
         jdbc.update("DELETE FROM person WHERE id = ?", f);
         for (String alias : arriving) {
             String trimmed = alias.trim();

@@ -1,0 +1,71 @@
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Claims } from './claims';
+
+/** A person's plan: an amount, a start, every N days and an end, with how many claims it has made so far. */
+export interface Plan {
+  id: string;
+  personId: string;
+  amount: string;
+  start: string;
+  every: number;
+  end: string;
+  generated: number;
+}
+
+/** The plan form's fields as typed. */
+export interface PlanFields {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
+/**
+ * The sheet's plans, in the order they were added. Generating makes a DRAFT claim for every plan date (the start,
+ * then every N days, up to the end and the sheet's today) that has none yet, by the claim form's rules.
+ */
+@Injectable({ providedIn: 'root' })
+export class Plans {
+  private readonly http = inject(HttpClient);
+  private readonly claims = inject(Claims);
+
+  /** The plans, in the order they were added. */
+  readonly list = signal<Plan[]>([]);
+
+  /** Reads a sheet's plans from the store (without showing them). */
+  async fetch(sheetId: string, user: string): Promise<Plan[]> {
+    return firstValueFrom(
+      this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheetId)}/plans`, { headers: headers(user) }),
+    );
+  }
+
+  /** Adds a plan to a person; rejects (and changes nothing) when refused. */
+  async add(sheetId: string, user: string, personId: string, f: PlanFields): Promise<void> {
+    const plan = await firstValueFrom(
+      this.http.post<Plan>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(personId)}/plans`,
+        f,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => [...l, plan]);
+  }
+
+  /** Makes the claims every plan is due; shows them and the plans' counts, and gives back how many were made. */
+  async generate(sheetId: string, user: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ made: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/generate`, null, {
+        headers: headers(user),
+      }),
+    );
+    const [plans] = await Promise.all([this.fetch(sheetId, user), this.claims.reload(sheetId, user)]);
+    this.list.set(plans);
+    return result.made;
+  }
+}
+
+function headers(user: string): HttpHeaders {
+  return new HttpHeaders({ 'X-User': user });
+}

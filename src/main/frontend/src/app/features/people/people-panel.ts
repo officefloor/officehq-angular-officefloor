@@ -10,6 +10,8 @@ import { Settings } from '../../core/settings';
 import { Pools } from '../../core/pools';
 import { PoolCuts } from '../../core/pool-cuts';
 import { PersonClaims } from '../claims/person-claims';
+import { PersonPlans } from '../plans/person-plans';
+import { GeneratePlansBox } from '../plans/generate-plans-box';
 import { QuickAddBar } from '../quick-add/quick-add-bar';
 import { PasteClaimsBox } from '../paste-claims/paste-claims-box';
 import { ImportPeopleBox } from '../import-people/import-people-box';
@@ -17,7 +19,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
-  imports: [PersonClaims, QuickAddBar, PasteClaimsBox, ImportPeopleBox],
+  imports: [PersonClaims, PersonPlans, GeneratePlansBox, QuickAddBar, PasteClaimsBox, ImportPeopleBox],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -108,6 +110,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
       }
       <app-quick-add-bar />
       <app-paste-claims-box />
+      <app-generate-plans-box />
       <app-import-people-box />
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
@@ -490,6 +493,7 @@ import { ImportPeopleBox } from '../import-people/import-people-box';
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="person-error">{{ message }}</p>
             }
+            <app-person-plans [personId]="p.id" [personName]="p.name" />
             <app-person-claims [personId]="p.id" [personName]="p.name" [grades]="p.grades" />
           </li>
         }

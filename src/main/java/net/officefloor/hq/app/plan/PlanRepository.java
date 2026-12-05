@@ -1,0 +1,75 @@
+package net.officefloor.hq.app.plan;
+
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** Stores each sheet's plans, in the order they were added, and the dates each has made a claim for. */
+@Repository
+public class PlanRepository {
+
+    private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount_cents, p.start_date,"
+            + " p.every_days, p.end_date, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
+
+    private final JdbcTemplate jdbc;
+
+    public PlanRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private List<Plan> query(String where, Object... args) {
+        return jdbc.query(SELECT + " " + where, (rs, i) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
+                rs.getLong(4), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(), rs.getInt(8)),
+                args);
+    }
+
+    /** The sheet's plans, in the order they were added. */
+    public List<Plan> list(String sheetId) {
+        return query("WHERE p.sheet_id = ? ORDER BY p.id", sheetId);
+    }
+
+    /** The plan by id, or null. */
+    public Plan find(long id) {
+        List<Plan> found = query("WHERE p.id = ?", id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Adds a plan to a person on the sheet. */
+    public Plan insert(String sheetId, long personId, ValidPlan plan) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount_cents,"
+                    + " start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)", new String[] {"id"});
+            ps.setString(1, sheetId);
+            ps.setLong(2, personId);
+            ps.setLong(3, plan.amountCents());
+            ps.setDate(4, Date.valueOf(plan.start()));
+            ps.setInt(5, plan.every());
+            ps.setDate(6, Date.valueOf(plan.end()));
+            return ps;
+        }, keys);
+        return find(keys.getKey().longValue());
+    }
+
+    /** Locks the sheet so two generations never make the same plan date twice. */
+    public void lockSheet(String sheetId) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
+    }
+
+    /** The dates the plan has already made a claim for. */
+    public java.util.Set<LocalDate> madeDates(long planId) {
+        return new java.util.HashSet<>(jdbc.query("SELECT claim_date FROM plan_claim WHERE plan_id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), planId));
+    }
+
+    /** Records that the plan made the claim for the date. */
+    public void made(long planId, LocalDate date, long claimId) {
+        jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId,
+                Date.valueOf(date), claimId);
+    }
+}

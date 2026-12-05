@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 /**
  * Copies a sheet to a new, never used id: its today, settings, roles, delegations, permissions, rates, holidays,
  * void reasons, templates, used tags, people (grades, terms, contacts, aliases, holds, retirements, patrons in the
- * order named), pools and members, periods (all open, nothing fixed) and claims (status, frozen figures, dates,
+ * order named, plans with the dates they have made claims for), pools and members, periods (all open, nothing fixed) and claims (status, frozen figures, dates,
  * notes, tags, references, logs and comments). Statements are not copied: every person starts with none and every
  * claim unbound. Each claim that had a number is numbered afresh by the clone's own numbering, in the order the
  * originals were opened (the sheet's today when each was first opened, then the order they were added to the
@@ -131,6 +131,7 @@ public class SheetCloneRepository {
         // claims: person by person in list order, each person's in the order they are listed (oldest first)
         record Copied(long newId, String label, LocalDate openedOn) {}
         List<Copied> copied = new ArrayList<>();
+        Map<Long, Long> claimIds = new HashMap<>();
         long listOrder = 0;
         record Original(long id, long person, String label, LocalDate openedOn) {}
         List<Original> originals = jdbc.query("SELECT c.id, c.person_id, c.claim_label, c.claim_date,"
@@ -163,6 +164,20 @@ public class SheetCloneRepository {
                         + " SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE id = ?", to, newId, comment);
             }
             copied.add(new Copied(newId, o.label(), o.openedOn()));
+            claimIds.put(o.id(), newId);
+        }
+
+        // plans, in the order they were added, with the dates they have made claims for (the copied claims)
+        for (Long id : ids("SELECT id FROM plan WHERE sheet_id = ? ORDER BY id", from)) {
+            Long person = people.get(owner("plan", id));
+            if (person == null) continue;
+            long newPlan = insertCopy("INSERT INTO plan (sheet_id, person_id, amount_cents, start_date, every_days, end_date)"
+                    + " SELECT ?, ?, amount_cents, start_date, every_days, end_date FROM plan WHERE id = ?", to, person, id);
+            jdbc.query("SELECT claim_date, claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date", rs -> {
+                Long claim = claimIds.get(rs.getLong(2));
+                jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", newPlan,
+                        rs.getDate(1), claim == null ? 0L : claim);
+            }, id);
         }
 
         // numbers given afresh by the clone's own numbering, in the order the originals were opened

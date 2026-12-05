@@ -1,0 +1,109 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Plans } from '../../core/plans';
+import { Session } from '../../core/session';
+
+// One person's plans: a form that adds one (an amount, a start, every N days and an end) and the list, in the
+// order they were added, each with how many claims it has made so far.
+@Component({
+  selector: 'app-person-plans',
+  template: `
+    <form (submit)="submit($event)" [attr.aria-label]="'Plan for ' + personName()">
+      <label [for]="'plan-amount-' + personId()">Plan amount</label>
+      <input
+        [id]="'plan-amount-' + personId()"
+        inputmode="decimal"
+        data-testid="plan-form-amount"
+        [value]="amount()"
+        (input)="amount.set(value($event)); error.set('')"
+      />
+      <label [for]="'plan-start-' + personId()">Start</label>
+      <input
+        [id]="'plan-start-' + personId()"
+        type="date"
+        data-testid="plan-form-start"
+        [value]="start()"
+        (input)="start.set(value($event)); error.set('')"
+      />
+      <label [for]="'plan-every-' + personId()">Every (days)</label>
+      <input
+        [id]="'plan-every-' + personId()"
+        inputmode="numeric"
+        data-testid="plan-form-every"
+        [value]="every()"
+        (input)="every.set(value($event)); error.set('')"
+      />
+      <label [for]="'plan-end-' + personId()">End</label>
+      <input
+        [id]="'plan-end-' + personId()"
+        type="date"
+        data-testid="plan-form-end"
+        [value]="end()"
+        (input)="end.set(value($event)); error.set('')"
+      />
+      <button type="submit" data-testid="plan-form-submit" [attr.aria-busy]="busy()">Add plan</button>
+    </form>
+    @if (error()) {
+      <p role="alert" data-testid="plan-error">{{ error() }}</p>
+    }
+    @if (mine().length > 0) {
+      <ul [attr.aria-label]="'Plans for ' + personName()">
+        @for (pl of mine(); track pl.id) {
+          <li [attr.data-testid]="'plan-row-' + pl.id">
+            <span data-testid="plan-amount">{{ pl.amount }}</span>
+            from <span data-testid="plan-start">{{ pl.start }}</span>
+            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            to <span data-testid="plan-end">{{ pl.end }}</span>
+            — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+          </li>
+        }
+      </ul>
+    }
+  `,
+})
+export class PersonPlans {
+  private readonly plans = inject(Plans);
+  private readonly session = inject(Session);
+
+  readonly personId = input.required<string>();
+  readonly personName = input.required<string>();
+
+  protected readonly mine = computed(() => this.plans.list().filter((p) => p.personId === this.personId()));
+  protected readonly amount = signal('');
+  protected readonly start = signal('');
+  protected readonly every = signal('');
+  protected readonly end = signal('');
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.busy.set(true);
+    try {
+      await this.plans.add(sheet.id, this.session.user() ?? '', this.personId(), {
+        amount: this.amount(),
+        start: this.start(),
+        every: this.every(),
+        end: this.end(),
+      });
+      this.amount.set('');
+      this.start.set('');
+      this.every.set('');
+      this.end.set('');
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.error.set(reason || 'The plan could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
