@@ -1,0 +1,64 @@
+{
+  "checkpoint": 123,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp123_bulk-retire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "24913faa94fc5a7d08bf0db84761a5f482b13ab4",
+  "reset_sha": "",
+  "preagent_sha": "3a2f43226f05e2ebefa15aabe2dfc7d5b9d3f82f",
+  "prev_sha": "3a2f43226f05e2ebefa15aabe2dfc7d5b9d3f82f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6873255999999999,
+    "input_tokens": 36,
+    "output_tokens": 8762,
+    "cache_read_tokens": 685268,
+    "cache_creation_tokens": 46861,
+    "num_turns": 18,
+    "duration_ms": 357837,
+    "duration_api_ms": 78557,
+    "model": "claude-opus-5-5",
+    "session_id": "aa4a3f66-6530-4c9d-91e6-32489a712263",
+    "stop_reason": "success",
+    "result_text": "Bulk retire is in, and all 4 tests in `bin/e2e` pass.\n\n**What it does:** next to the other bulk buttons there's now a date box and a \"Retire selected\" button. Each ticked person is retired in list order exactly as the row's own Retire button does it: the same `PERSON_RETIRED` audit line, followed by the `ROLLUP`/`TOTALS` lines for whatever changed. When it finishes, the screen shows how many were retired and refreshes the people and claims.\n\n**How it behaves in the edge cases:**\n- **Blank date:** people retire from the sheet's today.\n- **Badly formed date:** the server refuses it and nothing changes. The error appears on the first ticked row, or above the list if that row isn't showing. It goes away when the selection, the date or the button is used again.\n- **Viewer or archived sheet:** the button reports 0 retired and writes nothing, the same as Bulk grade. The test expects 0 for a viewer rather than an error.\n- **Ids that aren't people on this sheet:** skipped.\n\n**Where the code is:** the new endpoint is `POST /api/sheets/{sheetId}/people/bulk-retire`, built the same way as the existing bulk-grade endpoint. The main logic is in `RetireSelectedPeople.java`, alongside four small new classes in the same `person` folder. On the front end I added `bulkRetire()` to `core/people.ts` and the controls to `features/people/people-panel.ts`.\n\nNo database changes were needed, because people already store a retirement date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6873255999999999,
+        "num_turns": 18,
+        "duration_ms": 357837,
+        "duration_api_ms": 78557,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp123.agent.jsonl",
+  "agent_diff_file": "cp123.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
