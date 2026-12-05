@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
+import { LOCALES, UserLocale } from '../../core/user-locale';
 import { AuditViewer } from '../audit/audit-viewer';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
@@ -24,6 +25,24 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
     <app-header-bar />
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+      <form (submit)="saveLocale($event)">
+        <p>Locale <strong data-testid="user-locale-current">{{ locale.current() }}</strong></p>
+        <label for="user-locale">Show figures for locale</label>
+        <select
+          id="user-locale"
+          data-testid="user-locale"
+          [value]="localeInput() || locale.current()"
+          (change)="localeInput.set(value($event)); localeError.set('')"
+        >
+          @for (l of locales; track l) {
+            <option [value]="l" [selected]="l === (localeInput() || locale.current())">{{ l }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="user-locale-save">Save locale</button>
+        @if (localeError()) {
+          <p role="alert" data-testid="user-locale-error">{{ localeError() }}</p>
+        }
+      </form>
       <form (submit)="load($event)">
         <label for="sheet-id">Sheet id</label>
         <input
@@ -121,6 +140,11 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
 export class Home {
   protected readonly session = inject(Session);
   protected readonly settings = inject(Settings);
+  protected readonly locale = inject(UserLocale);
+  protected readonly locales = LOCALES;
+  /** The locale chosen in the select ("" until one is chosen: the user's saved locale). */
+  protected readonly localeInput = signal('');
+  protected readonly localeError = signal('');
   protected readonly name = signal('');
   protected readonly sheetId = signal('');
   protected readonly error = signal('');
@@ -145,6 +169,18 @@ export class Home {
   protected signIn(e: Event): void {
     e.preventDefault();
     if (this.name().trim()) this.session.signIn(this.name());
+  }
+
+  /** Saves the signed-in user's locale (theirs on every sheet; no audit line). */
+  protected async saveLocale(e: Event): Promise<void> {
+    e.preventDefault();
+    this.localeError.set('');
+    try {
+      await this.locale.save(this.session.user() ?? '', this.localeInput() || this.locale.current());
+      this.localeInput.set('');
+    } catch (err) {
+      this.localeError.set(this.reason(err) || 'The locale could not be saved.');
+    }
   }
 
   protected async load(e: Event): Promise<void> {

@@ -1,12 +1,13 @@
 import { Component, inject } from '@angular/core';
 import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { LocaleFigures } from './features/locale/locale-figures';
 
 // Minimal base shell. It renders the nav bar and the routed page. The nav comes from the ROUTER'S
 // OWN CONFIG — every route carrying `data.section` becomes a link — so the shell holds no list of
 // pages and is not edited when one is added. Every observable element carries a stable data-testid.
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink],
+  imports: [LocaleFigures, RouterOutlet, RouterLink],
   template: `
     <div data-testid="app-root">
       <nav data-testid="app-nav">
@@ -18,7 +19,7 @@ import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
           >
         }
       </nav>
-      <main data-testid="app-home">
+      <main data-testid="app-home" appLocaleFigures>
         <router-outlet />
       </main>
     </div>

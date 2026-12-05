@@ -1,0 +1,4 @@
+# The user's locale (en when never chosen).
+respond:
+  class: net.officefloor.hq.app.locale.RespondWithLocale
+  govern: [ readonly-transaction ]

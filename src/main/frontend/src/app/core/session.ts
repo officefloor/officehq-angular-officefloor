@@ -12,6 +12,7 @@ import { Plans } from './plans';
 import { Periods } from './periods';
 import { Rates } from './rates';
 import { Settings } from './settings';
+import { UserLocale } from './user-locale';
 
 export interface Sheet {
   id: string;
@@ -36,6 +37,7 @@ export class Session {
   private readonly plans = inject(Plans);
   private readonly settings = inject(Settings);
   private readonly asOf = inject(AsOf);
+  private readonly locale = inject(UserLocale);
 
   readonly user = signal<string | null>(null);
   /** The active sheet as the store holds it, with its own today. */
@@ -74,6 +76,8 @@ export class Session {
     this.templates.list.set([]);
     this.plans.list.set([]);
     this.settings.reset();
+    this.locale.current.set('en');
+    void this.locale.load(name).catch(() => undefined);
   }
 
   /** Re-reads the sheet from the store; a sheet never loaded before starts empty. */
@@ -95,6 +99,7 @@ export class Session {
       this.pools.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetchInherited(sheet.id, this.user() ?? ''),
       this.plans.fetch(sheet.id, this.user() ?? ''),
+      this.locale.load(this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
