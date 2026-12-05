@@ -8,7 +8,7 @@ import { Session } from '../../core/session';
 import { ImportRatesBox } from '../import-rates/import-rates-box';
 
 // The sheet's rates: per grade the one in force on the sheet's today, a form that sets a rate
-// (optionally from a date and through a date), and every rate with its from- and to-date.
+// (optionally from a date and through a date), and every rate with its from- and to-date and version count.
 @Component({
   selector: 'app-rates-panel',
   imports: [ImportRatesBox],
@@ -104,6 +104,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
             @if (r.to) {
               through <span data-testid="rate-to">{{ r.to }}</span>
             }
+            (version <span data-testid="rate-version">{{ r.version }}</span>)
           </li>
         }
       </ul>

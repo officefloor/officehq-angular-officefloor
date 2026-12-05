@@ -6,9 +6,16 @@ import java.util.Optional;
 
 /**
  * A grade's rate on a sheet: a percent with two decimals, kept in hundredths of a percent, in force from
- * its from-date (null: from the beginning of time) through its to-date (null: with no end).
+ * its from-date (null: from the beginning of time) through its to-date (null: with no end). It is the newest
+ * of the grade and from-date's versions, numbered from 1 (0 when read from a snapshot taken before versions).
  */
-public record Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) implements java.io.Serializable {
+public record Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to, int version)
+        implements java.io.Serializable {
+
+    /** A rate as its first version. */
+    public Rate(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
+        this(sheetId, grade, basisPoints, from, to, 1);
+    }
 
     /** The percent with two decimals, e.g. "12.50". */
     public String pct() {

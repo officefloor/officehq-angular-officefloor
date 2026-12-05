@@ -11,6 +11,8 @@ export interface Rate {
   from: string;
   /** The date (yyyy-mm-dd) the rate applies through; "" with no end. */
   to: string;
+  /** How many versions the grade and from-date's rate has; this one, the newest, is in force. */
+  version: number;
 }
 
 /** A from-date: blank (from the beginning of time) or yyyy-mm-dd. */

@@ -6,7 +6,7 @@ import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Stores each sheet's rates for each grade, one per from-date. */
+/** Stores each sheet's rates for each grade, one per from-date, keeping the older versions each replaced. */
 @Repository
 public class RateRepository {
 
@@ -18,28 +18,40 @@ public class RateRepository {
 
     /** The sheet's rates, by grade then from-date (the one from the beginning of time first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date FROM rate WHERE sheet_id = ?"
+        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?"
                 + " ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");
                     return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp"),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate());
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
+                            rs.getInt("version"));
                 },
                 sheetId);
     }
 
-    /** Sets (or replaces) a grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end) on the sheet. */
+    /**
+     * Sets a grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end) on
+     * the sheet. When the grade already has a rate from that date, the one it replaces is kept as an older version
+     * and the new one becomes the next version (the one in force).
+     */
     public Rate set(String sheetId, String grade, long basisPoints, LocalDate from, LocalDate to) {
-        if (from == null) {
-            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NULL", sheetId, grade);
-        } else {
-            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date = ?", sheetId, grade,
-                    Date.valueOf(from));
+        String match = from == null ? " AND from_date IS NULL" : " AND from_date = ?";
+        Object[] key = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, Date.valueOf(from) };
+        List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ?" + match
+                + " FOR UPDATE", Integer.class, key);
+        int version = 1;
+        if (!current.isEmpty()) {
+            version = current.get(0) + 1;
+            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date)"
+                    + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date FROM rate"
+                    + " WHERE sheet_id = ? AND grade = ?" + match, key);
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ?" + match, key);
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
-                sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from), to == null ? null : Date.valueOf(to));
-        return new Rate(sheetId, grade, basisPoints, from, to);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from), to == null ? null : Date.valueOf(to),
+                version);
+        return new Rate(sheetId, grade, basisPoints, from, to, version);
     }
 
     /** How many levels of parent sheets a grade with no rate of its own falls back to. */
