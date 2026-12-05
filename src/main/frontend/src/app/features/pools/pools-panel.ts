@@ -36,6 +36,7 @@ function percent(c: number): string {
           <p role="alert" data-testid="pool-form-error">{{ error() }}</p>
         }
       </form>
+      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
       <ul>
         @for (p of rows(); track p.pool.name) {
           <li [attr.data-testid]="'pool-row-' + p.pool.name">
@@ -128,6 +129,33 @@ export class PoolsPanel {
     });
   });
 
+  /**
+   * Downloads the pools as CSV: a header line, then one line per member — pools in the order added, members in the
+   * order added — a member pool as pool:<name>, the cut as its row shows it (empty when none).
+   */
+  protected exportCsv(): void {
+    const lines = [['pool', 'member', 'share', 'cut']];
+    for (const p of this.rows()) {
+      for (const m of p.pool.members) {
+        lines.push([
+          p.pool.name,
+          m.memberPool !== null ? `pool:${m.memberPool}` : m.name,
+          m.share,
+          p.cuts[this.key(m)] ?? '',
+        ]);
+      }
+    }
+    const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pools-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   protected key(m: PoolMember): string {
     return memberKey(m);
   }
@@ -212,4 +240,9 @@ export class PoolsPanel {
       this.busy.set(false);
     }
   }
+}
+
+/** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a quote or a line break. */
+function csvValue(v: string): string {
+  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
