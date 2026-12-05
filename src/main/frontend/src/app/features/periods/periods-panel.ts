@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
+import { Openings } from '../../core/openings';
 import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 import { Settings } from '../../core/settings';
@@ -96,6 +97,25 @@ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
         />
         <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
       </form>
+      <form (submit)="rollover($event)">
+        <label for="rollover-year">Roll over fiscal year</label>
+        <input
+          id="rollover-year"
+          inputmode="numeric"
+          data-testid="rollover-year"
+          [value]="rollYear()"
+          (input)="rollYear.set(value($event)); rollError.set('')"
+        />
+        <button type="submit" data-testid="rollover">Roll year over</button>
+        <span aria-live="polite">
+          @if (rolled() !== null) {
+            Made <span data-testid="rollover-made">{{ rolled() }}</span>
+          }
+        </span>
+      </form>
+      @if (rollError()) {
+        <p role="alert" data-testid="rollover-error">{{ rollError() }}</p>
+      }
       @if (genError()) {
         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
       }
@@ -155,6 +175,12 @@ export class PeriodsPanel {
   protected readonly generating = signal(false);
   protected readonly fyYear = signal('');
   protected readonly quarterYear = signal('');
+  private readonly openings = inject(Openings);
+  protected readonly rollYear = signal('');
+  protected readonly rollError = signal('');
+  /** How many periods the last rollover made; null while one runs or before any. */
+  protected readonly rolled = signal<number | null>(null);
+  protected readonly rolling = signal(false);
 
   /** Each period's live due-total in cents, by period id. */
   protected readonly dueTotals = inject(Figures).periodDues;
@@ -261,6 +287,33 @@ export class PeriodsPanel {
       this.genError.set(reason || 'The fiscal year could not be generated.');
     } finally {
       this.generating.set(false);
+    }
+  }
+
+  /** Rolls the fiscal year over (a steward only); shows how many periods were made. */
+  protected async rollover(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.rolling()) return;
+    this.rollError.set('');
+    this.rolled.set(null);
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const year = this.rollYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.rollError.set('The fiscal year must be a year (yyyy).');
+      return;
+    }
+    const user = this.session.user() ?? '';
+    this.rolling.set(true);
+    try {
+      const made = await this.periods.rollover(sheet.id, user, year);
+      this.openings.list.set(await this.openings.fetch(sheet.id, user));
+      this.rolled.set(made);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rollError.set(reason || 'The year could not be rolled over.');
+    } finally {
+      this.rolling.set(false);
     }
   }
 

@@ -93,6 +93,23 @@ export class Periods {
     return result.made;
   }
 
+  /**
+   * Rolls a fiscal year over (a steward only): generates the next fiscal year's periods and carries each person's
+   * open figure into its first period; resolves to how many periods were made; rejects (and changes nothing) when refused.
+   */
+  async rollover(sheetId: string, user: string, year: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/rollover`,
+        { year },
+        { headers: headers(user) },
+      ),
+    );
+    const ids = new Set(result.periods.map((p) => p.id));
+    this.list.update((l) => [...l.filter((p) => !ids.has(p.id)), ...result.periods]);
+    return result.made;
+  }
+
   /** Generates a year's four calendar quarters (yyyy-Q1..yyyy-Q4) as the period form adds them; resolves to how many were made; rejects (and changes nothing) when refused. */
   async generateQuarters(sheetId: string, user: string, year: string): Promise<number> {
     const result = await firstValueFrom(

@@ -1,0 +1,20 @@
+# Roll a fiscal year over (a steward only): generate the next fiscal year's periods as the fiscal year generator
+# does, carry each person's open figure at the end of the old year into the new year's first period (OPENING_SET),
+# then audit ROLLOVER. A year with no periods, or a bad year, is refused.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.period.ValidateGenerateFiscalYear
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: roll
+roll:
+  class: net.officefloor.hq.app.period.RollOverYear
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratedPeriods
+  govern: [ transaction ]
