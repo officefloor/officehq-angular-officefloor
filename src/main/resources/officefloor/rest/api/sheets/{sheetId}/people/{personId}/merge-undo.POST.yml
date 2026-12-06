@@ -1,0 +1,30 @@
+# On the person a merge went into, the steward who made the last merge into them undoes it on the same sheet-today:
+# the merged person is back at the end of the list with the claims that came from them and their own aliases;
+# patron and pool changes stay. Audits PERSON_MERGE_UNDONE name= from= then the rollup lines. Refused (400, nothing
+# written) for anyone else, a person with no merge to undo, or any later sheet-today.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.UndoPersonMerge
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonMergeUndone
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordPersonRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

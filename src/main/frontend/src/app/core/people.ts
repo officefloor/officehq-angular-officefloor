@@ -400,6 +400,21 @@ export class People {
   }
 
   /**
+   * Undoes the last merge into the person (the steward who made it, on the sheet-today it was made); rejects (and
+   * changes nothing) when refused. Shows the people as they now are, the merged person back at the end.
+   */
+  async undoMerge(sheetId: string, user: string, id: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/merge-undo`,
+        {},
+        { headers: headers(user) },
+      ),
+    );
+    this.list.set(await this.fetch(sheetId, user));
+  }
+
+  /**
    * Transfers the person to another sheet by id (a steward only); rejects (and changes nothing) when refused.
    * Shows the people as they now are, the transferred person gone.
    */

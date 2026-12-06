@@ -720,6 +720,15 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             >
               Merge
             </button>
+            <button
+              type="button"
+              data-testid="person-merge-undo"
+              [attr.aria-label]="'Undo the last merge into ' + p.name"
+              [attr.aria-busy]="merging()[p.id] ?? false"
+              (click)="undoMerge(p)"
+            >
+              Undo merge
+            </button>
             <label [for]="'transfer-to-' + p.id">Transfer to sheet</label>
             <input
               [id]="'transfer-to-' + p.id"
@@ -1431,6 +1440,33 @@ export class PeoplePanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(p.id, reason || 'The person could not be merged.');
+    } finally {
+      this.merging.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
+  /**
+   * Undoes the last merge into the person; the merged person's row comes back, and the people, claims and pools
+   * show as the store now has them. A refusal shows the error on the row.
+   */
+  protected async undoMerge(p: Person): Promise<void> {
+    if (this.merging()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.merging.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.undoMerge(sheet.id, user, p.id);
+      try {
+        await this.claims.reload(sheet.id, user);
+        this.pools.list.set(await this.pools.fetch(sheet.id, user));
+      } catch {
+        // the undo was made; the claims and pools show it on the next load
+      }
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The merge could not be undone.');
     } finally {
       this.merging.update((m) => ({ ...m, [p.id]: false }));
     }

@@ -13,11 +13,13 @@ import net.officefloor.plugin.variable.Val;
  * patron names the other instead, and their pool memberships move to the other (shares added when already a
  * member); their statement count is added to the other's, whose last statement stays theirs (or, having
  * none, becomes the person's); their holds, watchers and contact are dropped and they leave the sheet. Refused, changing
- * nothing, for a user who is not a steward, the person themselves, someone not on the sheet, or either retired.
+ * nothing, for a user who is not a steward, the person themselves, someone not on the sheet, or either retired. The merge is kept so its
+ * steward can undo it on the same sheet-today ({@link UndoPersonMerge}).
  */
 public class MergePerson {
     public PersonMerged apply(@Val ValidMerge request, @Val Person person, HttpServletRequest http,
-            SettingsRepository settings, PersonRepository repository, ClaimRepository claims)
+            SettingsRepository settings, PersonRepository repository, ClaimRepository claims,
+            PersonMergeRepository merges, net.officefloor.hq.app.sheet.SheetRepository sheets)
             throws InvalidPersonException {
         if (!"steward".equals(settings.role(person.sheetId(), AuditLine.user(http)))) {
             throw new InvalidPersonException("Only a steward can merge people.");
@@ -37,8 +39,10 @@ public class MergePerson {
         }
         repository.lock(Math.min(person.id(), into.id()));
         repository.lock(Math.max(person.id(), into.id()));
+        long kept = merges.keep(person, into, AuditLine.user(http), sheets.today(person.sheetId()));
         claims.moveAll(person.sheetId(), person.id(), into.id());
         repository.merge(person, into);
+        merges.noteNameAlias(kept, person.sheetId(), into.id(), person.name());
         return new PersonMerged(person, repository.find(person.sheetId(), into.id()));
     }
 }
