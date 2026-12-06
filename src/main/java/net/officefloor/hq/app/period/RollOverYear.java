@@ -20,11 +20,11 @@ import net.officefloor.plugin.variable.Val;
  * belongs to the fiscal year its from-date falls in). Generates the next fiscal year's twelve monthly periods as the
  * fiscal year generator does; then, for each person (in list order) with an open figure at the end of the old year's
  * last period (see {@link Rollup#openAtEndByPerson}), adds it to their carried figure for the new year's first period
- * (OPENING_SET); then audits ROLLOVER fy=FY&lt;old year&gt; periods=&lt;made&gt;. The periods made go on.
+ * (OPENING_SET) when this rollover made that period; then audits ROLLOVER fy=FY&lt;old year&gt; periods=&lt;made&gt;. The periods made go on. The rollover is recorded so its maker can undo it the same sheet-today.
  */
 public class RollOverYear {
     public List<Period> roll(@Val FiscalYear year, @Val Sheet sheet, SettingsRepository settings,
-            PeriodRepository periods, PersonRepository people, OpeningRepository openings, Rollup rollup,
+            PeriodRepository periods, PersonRepository people, OpeningRepository openings, Rollup rollup, RolloverRepository rollovers,
             HttpServletRequest http, Audit audit) throws InvalidPeriodException {
         String user = AuditLine.user(http);
         if (!"steward".equals(settings.role(sheet.id(), user))) {
@@ -47,18 +47,24 @@ public class RollOverYear {
         List<Period> made = new GeneratePeriods().generate(new ValidGeneratePeriods(newFrom, newTo), sheet, periods,
                 http, audit);
 
-        Period first = periods.list(sheet.id()).stream()
+        Period firstFound = periods.list(sheet.id()).stream()
                 .filter(p -> !p.from().isBefore(newFrom) && !p.from().isAfter(newTo))
                 .min((a, b) -> a.from().compareTo(b.from())).orElse(null);
+        // Only into a first period this rollover made: one already there was carried into before, not again.
+        Period first = firstFound != null && made.stream().anyMatch(p -> p.id() == firstFound.id()) ? firstFound
+                : null;
+        List<Long> openingIds = new java.util.ArrayList<>();
         if (first != null) {
             for (Person person : people.list(sheet.id())) {
                 long cents = open.getOrDefault(person.id(), 0L);
                 if (cents <= 0) continue;
-                openings.add(sheet.id(), person.id(), first.id(), cents);
+                openingIds.add(openings.addReturningId(sheet.id(), person.id(), first.id(), cents));
                 audit.record(AuditLine.of("OPENING_SET", sheet.id(), user, "name=" + person.name(),
                         "period=" + first.name(), "amount=" + Claim.money(cents)));
             }
         }
+        rollovers.add(sheet.id(), user, sheet.todayDate(), year.year(), made.stream().map(Period::id).toList(),
+                openingIds);
         audit.record(AuditLine.of("ROLLOVER", sheet.id(), user, "fy=FY" + year.year(), "periods=" + made.size()));
         return made;
     }

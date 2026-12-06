@@ -1,0 +1,16 @@
+# Undo the sheet's last rollover (the steward who made it, on the same sheet-today): remove the periods it generated
+# and take back the opening balances it set, then audit ROLLOVER_UNDONE. Anything else is refused.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: undo
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratedPeriods
+  govern: [ transaction ]

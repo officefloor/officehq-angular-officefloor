@@ -24,6 +24,22 @@ public class OpeningRepository {
                 sheetId, personId, periodId, cents);
     }
 
+    /** Adds an amount (cents) to the person's opening for the period, returning the id of the row added. */
+    public long addReturningId(String sheetId, long personId, long periodId, long cents) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO opening (sheet_id, person_id, period_id, amount_cents) VALUES (?, ?, ?, ?)",
+                    new String[] { "id" });
+            ps.setString(1, sheetId);
+            ps.setLong(2, personId);
+            ps.setLong(3, periodId);
+            ps.setLong(4, cents);
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
     /** Every person's opening for every period on the sheet. */
     public List<Opening> list(String sheetId) {
         return jdbc.query("SELECT person_id, period_id, SUM(amount_cents) FROM opening WHERE sheet_id = ?"

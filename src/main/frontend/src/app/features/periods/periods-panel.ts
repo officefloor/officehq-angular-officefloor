@@ -108,6 +108,7 @@ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
           (input)="rollYear.set(value($event)); rollError.set('')"
         />
         <button type="submit" data-testid="rollover">Roll year over</button>
+        <button type="button" data-testid="rollover-undo" (click)="rolloverUndo()">Undo last rollover</button>
         <span aria-live="polite">
           @if (rolled() !== null) {
             Made <span data-testid="rollover-made">{{ rolled() }}</span>
@@ -326,6 +327,26 @@ export class PeriodsPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.rollError.set(reason || 'The year could not be rolled over.');
+    } finally {
+      this.rolling.set(false);
+    }
+  }
+
+  /** Undoes the last rollover (its steward, the same sheet-today); a refusal shows the rollover error. */
+  protected async rolloverUndo(): Promise<void> {
+    if (this.rolling()) return;
+    this.rollError.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.rolling.set(true);
+    try {
+      await this.periods.rolloverUndo(sheet.id, user);
+      this.openings.list.set(await this.openings.fetch(sheet.id, user));
+      this.rolled.set(null);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rollError.set(reason || 'The rollover could not be undone.');
     } finally {
       this.rolling.set(false);
     }
