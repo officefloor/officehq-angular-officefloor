@@ -327,6 +327,12 @@ public class PersonRepository {
                 id, java.sql.Date.valueOf(from), grade);
     }
 
+    /** Rewrites every grade record of the person on one grade to another, whatever its from-date (a retroactive grade merge). */
+    public void regrade(long id, String from, String into) {
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?", into, id, from);
+        jdbc.update("UPDATE person SET grade = ? WHERE id = ? AND grade = ?", into, id, from);
+    }
+
     /** Locks the person's row until the transaction ends, so two statements for them run one after the other. */
     public void lock(long id) {
         jdbc.queryForList("SELECT id FROM person WHERE id = ? FOR UPDATE", id);
