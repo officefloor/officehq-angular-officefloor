@@ -1,0 +1,141 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PlannedClaimEdit.java b/src/main/java/net/officefloor/hq/app/claim/PlannedClaimEdit.java
+new file mode 100644
+index 000000000..e89ca28d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/PlannedClaimEdit.java
+@@ -0,0 +1,45 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++
++/**
++ * Changes the amount of a claim a plan made exactly as the claim form edits it (its date, note, reference and tags
++ * kept): left as it is (false) when it is not a DRAFT, already has that amount, has lines, is locked to another user,
++ * has its due-by in a closed period or is dated after its person's retirement; otherwise stored with the user as its
++ * last editor and audited (CLAIM_EDITED).
++ */
++public final class PlannedClaimEdit {
++    private PlannedClaimEdit() {
++    }
++
++    public static boolean changeAmount(Claim claim, long amountCents, String user, ClaimRepository repository,
++            ClaimLines lines, ClaimLocks locks, PeriodRepository periods, PersonRepository people, Audit audit) {
++        if (claim == null || claim.status() != ClaimStatus.DRAFT || claim.amountCents() == amountCents) {
++            return false;
++        }
++        if (lines.has(claim.id())) {
++            return false;
++        }
++        String holder = locks.lockedBy(claim.sheetId(), claim.id());
++        if (holder != null && !holder.equals(user)) {
++            return false;
++        }
++        try {
++            ClosedPeriodGuard.check(claim.sheetId(), claim.dueBy(), periods);
++            RetirementGuard.check(people.find(claim.sheetId(), claim.personId()), claim.date());
++        } catch (ClaimInClosedPeriodException | ClaimAfterRetirementException e) {
++            return false;
++        }
++        Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), amountCents, claim.date(),
++                claim.note(), claim.status(), claim.number(), claim.settledDueCents(), claim.openedBy(),
++                claim.stated(), claim.statedDueCents(), claim.corrects(), claim.dueBy(), claim.deferredUntil(),
++                claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(),
++                claim.mark());
++        repository.update(updated);
++        repository.setEditedBy(claim.id(), user);
++        ClaimAudit.record(audit, "CLAIM_EDITED", updated, user, people);
++        return true;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ChangePlanDrafts.java b/src/main/java/net/officefloor/hq/app/plan/ChangePlanDrafts.java
+new file mode 100644
+index 000000000..63e81974c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ChangePlanDrafts.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.plan;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimLines;
++import net.officefloor.hq.app.claim.ClaimLocks;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.PlannedClaimEdit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rollup.Figures;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++
++/**
++ * Gives the plan's new amount to the claims it generated that are still DRAFT, oldest date first, each as the claim
++ * form would edit it (CLAIM_EDITED, then the figures it moved); a claim the form would refuse, or in any other status,
++ * keeps its amount. The plan goes on.
++ */
++public class ChangePlanDrafts {
++    public Plan change(@Parameter Plan plan, PlanRepository plans, ClaimRepository claims, ClaimLines lines,
++            ClaimLocks locks, PeriodRepository periods, PersonRepository people, Rollup rollup, Audit audit,
++            HttpServletRequest request, SettingsRepository settings, SheetRepository sheets) {
++        String user = AuditLine.user(request);
++        String on = plan.claimSheetId();
++        if (!on.equals(plan.sheetId()) && (settings.isViewer(on, user) || sheets.isArchived(on))) {
++            return plan; // as generating: a descendant the user may not change is left as it is
++        }
++        for (long claimId : plans.madeClaimIds(plan.id())) {
++            Claim claim = claims.find(on, claimId);
++            if (claim == null) continue;
++            Figures before = rollup.figures(on);
++            if (PlannedClaimEdit.changeAmount(claim, plan.amountCents(), user, claims, lines, locks, periods, people,
++                    audit)) {
++                rollup.record(on, user, before);
++            }
++        }
++        return plan;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index 7e1cb601b..01d7ab10d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -110,6 +110,12 @@ public class PlanRepository {
+                 (rs, i) -> rs.getDate(1).toLocalDate(), planId));
+     }
+ 
++    /** The ids of the claims the plan has made, by date. */
++    public List<Long> madeClaimIds(long planId) {
++        return jdbc.query("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date",
++                (rs, i) -> rs.getLong(1), planId);
++    }
++
+     /** Records that the plan made the claim for the date. */
+     public void made(long planId, LocalDate date, long claimId) {
+         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId,
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+index 2d40bca13..6ada31d18 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+@@ -1,5 +1,6 @@
+ # Change a plan's amount on the sheet's today (PLAN_CHANGED name= start= amount=). Claims generated from then on take
+-# the new amount; those already generated keep theirs. A bad amount is refused (400), as is a viewer or an archived
++# the new amount; those already generated that are still DRAFT take it too, each as the claim form would edit it
++# (CLAIM_EDITED); claims in any other status keep theirs. A bad amount is refused (400), as is a viewer or an archived
+ # sheet.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
+@@ -22,6 +23,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.plan.RecordPlanChanged
+   govern: [ transaction ]
++  next: drafts
++drafts:
++  class: net.officefloor.hq.app.plan.ChangePlanDrafts
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.plan.RespondWithPlan
