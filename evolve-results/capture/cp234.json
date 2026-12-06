@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4b6d08492a5da7ea2ea87576948c4ac5a1b78b6d",
+  "reset_sha": "",
+  "preagent_sha": "0e06e944586475afc454406d9bb240221b0cfeeb",
+  "prev_sha": "0e06e944586475afc454406d9bb240221b0cfeeb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4441718,
+    "input_tokens": 30,
+    "output_tokens": 4350,
+    "cache_read_tokens": 455259,
+    "cache_creation_tokens": 33250,
+    "num_turns": 15,
+    "duration_ms": 261783,
+    "duration_api_ms": 48402,
+    "model": "claude-opus-5-5",
+    "session_id": "40923160-8d50-4b04-88be-c22f8999debb",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export tree people (CSV)\" button (`data-testid=\"export-tree\"`) to the people panel. It downloads a file that starts with the header line `sheet,name,grade,due-total`. Then it lists this sheet's people in list order, followed by the people of the other sheets in the tree, sorted by sheet id. `bin/e2e` passes all 4 tests.\n\n- **How it works:** the \"Search the tree\" feature already collected people from every sheet in the tree, so I made that collection reusable in `core/tree-search.ts` rather than writing it again. Search and the new export now share it. Each person's grade is the one in force on their own sheet's today. Their due-total matches what that sheet shows, with `n/a` when there isn't one.\n- **No server or data changes:** the export uses the existing endpoint that lists a sheet's tree.\n- **Error display:** if the export fails, an `export-tree-error` message appears, and it clears when the button is pressed again. The test doesn't check this; I added it to follow the app's rule that a failed action shows an error.\n\nThe button and its handler are in `features/people/people-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4441718,
+        "num_turns": 15,
+        "duration_ms": 261783,
+        "duration_api_ms": 48402,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

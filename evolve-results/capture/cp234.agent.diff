@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/app/core/tree-search.ts b/src/main/frontend/src/app/core/tree-search.ts
+index 7acf43044..d5e5e9876 100644
+--- a/src/main/frontend/src/app/core/tree-search.ts
++++ b/src/main/frontend/src/app/core/tree-search.ts
+@@ -6,7 +6,9 @@ import { Preview } from './preview';
+ import { Claims, money } from './claims';
+ import { Figures } from './figures';
+ import { Holidays } from './holidays';
+-import { People, Person, nameWithGrade } from './people';
++import { People, Person, gradeOn, nameWithGrade } from './people';
++
++type Row<T> = (sheetId: string, p: Person, today: string, due: number | null) => T[];
+ import { Periods } from './periods';
+ import { Pools } from './pools';
+ import { Rates } from './rates';
+@@ -41,24 +43,39 @@ export class TreeSearch {
+   private readonly backend = inject(HttpBackend);
+ 
+   async search(text: string): Promise<string[]> {
++    return this.collect((sheetId, p, today, due) =>
++      matches(p, text) ? [line(sheetId, p, today, due)] : [],
++    );
++  }
++
++  /**
++   * The people of the whole tree as CSV rows [sheet, name, grade, due-total]: the active sheet's first in list order,
++   * then the other sheets' by sheet id, each with its grade in force on that sheet's today and due-total as shown.
++   */
++  async exportRows(): Promise<string[][]> {
++    return this.collect((sheetId, p, today, due) => [
++      [sheetId, p.name, gradeOn(p, today), due === null ? 'n/a' : money(due)],
++    ]);
++  }
++
++  /** Maps every person of the tree — this sheet first, then the others by sheet id — through the row function. */
++  private async collect<T>(row: Row<T>): Promise<T[]> {
+     const sheet = this.session.sheet();
+     if (!sheet) return [];
+     const user = this.session.user() ?? '';
+-    const lines = this.people
+-      .list()
+-      .filter((p) => matches(p, text))
+-      .map((p) => line(sheet.id, p, sheet.today ?? '', this.figures.personDue(p)));
++    const today = sheet.today ?? '';
++    const lines = this.people.list().flatMap((p) => row(sheet.id, p, today, this.figures.personDue(p)));
+     const ids = await firstValueFrom(
+       new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree`, {
+         headers: new HttpHeaders({ 'X-User': user }),
+       }),
+     );
+-    const others = await Promise.all(ids.map((id) => this.linesOf(id, user, text)));
++    const others = await Promise.all(ids.map((id) => this.linesOf(id, user, row)));
+     return [...lines, ...others.flat()];
+   }
+ 
+-  /** The matching people of another sheet, read live by the same services on a copy of their own. */
+-  private async linesOf(id: string, user: string, text: string): Promise<string[]> {
++  /** The rows of another sheet's people, read live by the same services on a copy of their own. */
++  private async linesOf<T>(id: string, user: string, row: Row<T>): Promise<T[]> {
+     const child = createEnvironmentInjector(
+       [
+         { provide: HttpClient, useValue: new HttpClient(this.backend) },
+@@ -94,8 +111,7 @@ export class TreeSearch {
+       return child
+         .get(People)
+         .list()
+-        .filter((p) => matches(p, text))
+-        .map((p) => line(id, p, today, figures.personDue(p)));
++        .flatMap((p) => row(id, p, today, figures.personDue(p)));
+     } finally {
+       child.destroy();
+     }
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index d89f017d9..35be5eb9f 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -7,6 +7,7 @@ import { Figures } from '../../core/figures';
+ import { Periods } from '../../core/periods';
+ import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
++import { TreeSearch } from '../../core/tree-search';
+ import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
+ import { Settings } from '../../core/settings';
+ import { Crews } from '../../core/crews';
+@@ -155,6 +156,10 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+         <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export periods (CSV)</button>
++        <button type="button" data-testid="export-tree" (click)="exportTreeCsv()">Export tree people (CSV)</button>
++        @if (treeError()) {
++          <span role="alert" data-testid="export-tree-error">{{ treeError() }}</span>
++        }
+       </p>
+       <p>
+         <input
+@@ -738,6 +743,7 @@ export class PeoplePanel {
+   private readonly settings = inject(Settings);
+   private readonly crews = inject(Crews);
+   private readonly session = inject(Session);
++  private readonly treeSearch = inject(TreeSearch);
+   protected readonly grades = inject(Grades).codes;
+   protected readonly columns = inject(UserColumns);
+   protected readonly columnChoices = COLUMNS;
+@@ -1760,6 +1766,19 @@ export class PeoplePanel {
+     this.download(lines, `periods-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+   }
+ 
++  protected readonly treeError = signal('');
++
++  /** Downloads the people of the whole tree as CSV: this sheet first in list order, then the other sheets by id. */
++  protected async exportTreeCsv(): Promise<void> {
++    this.treeError.set('');
++    try {
++      const rows = await this.treeSearch.exportRows();
++      this.download([['sheet', 'name', 'grade', 'due-total'], ...rows], `tree-${this.session.sheet()?.id ?? 'sheet'}.csv`);
++    } catch {
++      this.treeError.set('The tree could not be exported.');
++    }
++  }
++
+   /** Saves the lines as a CSV file (values quoted as csvValue, each line ended by a line feed). */
+   private download(lines: string[][], name: string): void {
+     const text = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
