@@ -168,6 +168,36 @@ public class Rollup {
     }
 
     /**
+     * Each claim's due in cents as shown now, by claim id, for the claims that count (OPEN, PENDING and SETTLED) of
+     * a person still on the sheet: its settled due, else its stated figure, else its live due at its person's grade's
+     * rate in force on its date, with its late charge on the sheet's today on top (0 when it has no figure).
+     */
+    public Map<Long, Long> countingDueByClaim(String sheetId) {
+        List<Rate> rateList = rates.effective(sheetId);
+        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
+        LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
+        LocalDate policy = settings.policyDate(sheetId, today);
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) byId.put(p.id(), p);
+        Map<Long, Long> out = new LinkedHashMap<>();
+        List<Claim> claimList = claims.list(sheetId);
+        for (Claim c : claimList) {
+            if (!c.counts()) continue;
+            Person p = byId.get(c.personId());
+            if (p == null) continue;
+            boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
+            Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
+            Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
+                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp,
+                            p.graceOn(settings, c.date()));
+            out.put(c.id(), figure == null ? 0 : figure);
+        }
+        return out;
+    }
+
+    /**
      * The due-total in cents for the dates from..to (inclusive): the sum of everyone's (see
      * {@link #periodDueByPerson}).
      */
