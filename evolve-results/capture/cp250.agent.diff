@@ -1,0 +1,175 @@
+diff --git a/src/main/frontend/src/app/core/policy-versions.ts b/src/main/frontend/src/app/core/policy-versions.ts
+index 1dbfe5c99..db4df1354 100644
+--- a/src/main/frontend/src/app/core/policy-versions.ts
++++ b/src/main/frontend/src/app/core/policy-versions.ts
+@@ -2,13 +2,14 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
+ import { Injectable, inject } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ 
+-/** A policy version: its number, from-date ("start" when none), the setting it changed, its value and claim count. */
++/** A policy version: its number, from-date ("start" when none), the setting it changed, its value, claim count and the due-total of those of its claims that count. */
+ export interface PolicyVersion {
+   version: number;
+   from: string;
+   key: string;
+   value: string;
+   claims: number;
++  dueTotal: string;
+ }
+ 
+ /** Reads a sheet's policy versions, oldest first. */
+diff --git a/src/main/frontend/src/app/features/policy/policy-panel.ts b/src/main/frontend/src/app/features/policy/policy-panel.ts
+index 35c397bbe..3b5aa19d1 100644
+--- a/src/main/frontend/src/app/features/policy/policy-panel.ts
++++ b/src/main/frontend/src/app/features/policy/policy-panel.ts
+@@ -2,13 +2,15 @@ import { Component, inject, signal } from '@angular/core';
+ import { PolicyVersions } from '../../core/policy-versions';
+ import { Session } from '../../core/session';
+ 
+-// The sheet's policy versions: a show button and one "<version> <from> <key>=<value> <claims>" line per version.
++// The sheet's policy versions: a show button and one "<version> <from> <key>=<value> <claims>" line per version,
++// and an export button downloading them as CSV (version,from,key,value,claims,due-total).
+ @Component({
+   selector: 'app-policy-panel',
+   template: `
+     <section aria-labelledby="policy-heading">
+       <h2 id="policy-heading">Policy versions</h2>
+       <button type="button" data-testid="policy-show" (click)="show()">Show policy versions</button>
++      <button type="button" data-testid="export-policy" (click)="exportCsv()">Export policy versions (CSV)</button>
+       @if (error()) {
+         <p role="alert" data-testid="policy-error">{{ error() }}</p>
+       }
+@@ -43,4 +45,33 @@ export class PolicyPanel {
+       if (mine === this.seq) this.error.set('The policy versions could not be read.');
+     }
+   }
++
++  /** Downloads the policy versions as CSV: a header line, then one line per version. */
++  protected async exportCsv(): Promise<void> {
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    try {
++      const versions = await this.versions.fetch(sheet.id, this.session.user() ?? '');
++      const rows = [['version', 'from', 'key', 'value', 'claims', 'due-total']].concat(
++        versions.map((v) => [String(v.version), v.from, v.key, v.value, String(v.claims), v.dueTotal]),
++      );
++      const text = rows.map((r) => r.map(csvValue).join(',') + '\n').join('');
++      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
++      const a = document.createElement('a');
++      a.href = url;
++      a.download = `policy-${sheet.id}.csv`;
++      document.body.appendChild(a);
++      a.click();
++      a.remove();
++      setTimeout(() => URL.revokeObjectURL(url), 1000);
++    } catch {
++      this.error.set('The policy versions could not be read.');
++    }
++  }
++}
++
++/** A CSV field, quoted when it holds a comma, quote or line break. */
++function csvValue(v: string): string {
++  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index a7febcefd..8a5cb8c72 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -167,6 +167,36 @@ public class Rollup {
+         return sum - max - min;
+     }
+ 
++    /**
++     * Each claim's due in cents as shown now, by claim id, for the claims that count (OPEN, PENDING and SETTLED) of
++     * a person still on the sheet: its settled due, else its stated figure, else its live due at its person's grade's
++     * rate in force on its date, with its late charge on the sheet's today on top (0 when it has no figure).
++     */
++    public Map<Long, Long> countingDueByClaim(String sheetId) {
++        List<Rate> rateList = rates.effective(sheetId);
++        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
++        LocalDate today = todays.isEmpty() ? LocalDate.now() : todays.get(0);
++        LocalDate policy = settings.policyDate(sheetId, today);
++        Map<Long, Person> byId = new LinkedHashMap<>();
++        for (Person p : people.list(sheetId)) byId.put(p.id(), p);
++        Map<Long, Long> out = new LinkedHashMap<>();
++        List<Claim> claimList = claims.list(sheetId);
++        for (Claim c : claimList) {
++            if (!c.counts()) continue;
++            Person p = byId.get(c.personId());
++            if (p == null) continue;
++            boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
++            Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
++                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
++            Long figure = c.settledDueCents() != null ? Long.valueOf(c.settledDueCents())
++                    : c.dueWithCharge(c.figure(live), today, d -> settings.latePct(sheetId, d), settings.floor(sheetId, c.date()), halfUp,
++                            p.graceOn(settings, c.date()));
++            out.put(c.id(), figure == null ? 0 : figure);
++        }
++        return out;
++    }
++
+     /**
+      * The due-total in cents for the dates from..to (inclusive): the sum of everyone's (see
+      * {@link #periodDueByPerson}).
+diff --git a/src/main/java/net/officefloor/hq/app/setting/PolicyVersionResponse.java b/src/main/java/net/officefloor/hq/app/setting/PolicyVersionResponse.java
+index e2fcad1ad..0a45c9187 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/PolicyVersionResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/PolicyVersionResponse.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.setting;
+ 
+ /**
+  * A policy version as shown: its number, its from-date (or "start" when it has none), the setting it changed, the
+- * value it set, and how many of the sheet's claims have it as their policy version.
++ * value it set, how many of the sheet's claims have it as their policy version, and the due (money) of those of them that count, added up.
+  */
+-public record PolicyVersionResponse(int version, String from, String key, String value, int claims) {
++public record PolicyVersionResponse(int version, String from, String key, String value, int claims, String dueTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithPolicyVersions.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithPolicyVersions.java
+index 59a3456f1..b9bd738d8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RespondWithPolicyVersions.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithPolicyVersions.java
+@@ -2,16 +2,21 @@ package net.officefloor.hq.app.setting;
+ 
+ import java.time.LocalDate;
+ import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Responds with the sheet's policy versions, oldest first, each with the count of claims whose policy version it
+- * is (a claim's policy version: the number of versions in force on its date).
++ * is (a claim's policy version: the number of versions in force on its date), and the due of those of them that
++ * count (OPEN, PENDING and SETTLED), as shown now, added up.
+  */
+ public class RespondWithPolicyVersions {
+     public void respond(@PathVariable("sheetId") String sheetId, SettingsRepository repository,
+-            ObjectResponse<List<PolicyVersionResponse>> response) {
++            ClaimRepository claimRepository, Rollup rollup, ObjectResponse<List<PolicyVersionResponse>> response) {
+         String sheet = sheetId.trim();
+         List<SettingsRepository.PolicyVersion> versions = repository.policyVersionList(sheet);
+         List<String> froms = versions.stream().map(SettingsRepository.PolicyVersion::from).toList();
+@@ -19,9 +24,15 @@ public class RespondWithPolicyVersions {
+         for (LocalDate date : repository.claimDates(sheet)) {
+             counts[SettingsRepository.policyVersionOn(froms, date)]++;
+         }
++        long[] dues = new long[versions.size() + 1];
++        Map<Long, Long> dueByClaim = rollup.countingDueByClaim(sheet);
++        for (Claim c : claimRepository.list(sheet)) {
++            Long due = dueByClaim.get(c.id());
++            if (due != null) dues[SettingsRepository.policyVersionOn(froms, c.date())] += due;
++        }
+         response.send(versions.stream()
+                 .map(v -> new PolicyVersionResponse(v.version(), v.from().isEmpty() ? "start" : v.from(), v.key(),
+-                        v.value(), counts[v.version()]))
++                        v.value(), counts[v.version()], Claim.money(dues[v.version()])))
+                 .toList());
+     }
+ }
