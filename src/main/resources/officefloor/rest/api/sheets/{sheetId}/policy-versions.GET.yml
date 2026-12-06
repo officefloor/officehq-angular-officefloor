@@ -1,0 +1,4 @@
+# The sheet's policy versions, oldest first, each with the count of claims whose policy version it is.
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithPolicyVersions
+  govern: [ readonly-transaction ]

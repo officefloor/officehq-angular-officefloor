@@ -5,6 +5,7 @@ import { Settings } from '../../core/settings';
 import { LOCALES, UserLocale } from '../../core/user-locale';
 import { AuditViewer } from '../audit/audit-viewer';
 import { ActivityPanel } from '../audit/activity-panel';
+import { PolicyPanel } from '../policy/policy-panel';
 import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
@@ -26,7 +27,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, GradesPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+  imports: [ActivityPanel, PolicyPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, GradesPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -148,6 +149,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
         <app-crews-panel />
         <app-audit-viewer />
         <app-activity-panel />
+        <app-policy-panel />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

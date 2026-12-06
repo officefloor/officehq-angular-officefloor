@@ -169,7 +169,7 @@ public class SettingsRepository {
     private void record(String sheetId, String key, java.time.LocalDate from, Long value) {
         jdbc.update("MERGE INTO setting_value (sheet_id, setting_key, from_date, value_num) KEY (sheet_id, setting_key, from_date)"
                 + " VALUES (?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value);
-        version(sheetId, key, from);
+        version(sheetId, key, from, value);
     }
 
     /** The settings versioned together as the sheet's policy. */
@@ -177,10 +177,42 @@ public class SettingsRepository {
             java.util.Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
 
     /** Records a new policy version: a change to a policy setting from a date (null: none, in force always). */
-    private void version(String sheetId, String key, java.time.LocalDate from) {
+    private void version(String sheetId, String key, java.time.LocalDate from, Long value) {
         if (!POLICY_KEYS.contains(key)) return;
-        jdbc.update("INSERT INTO policy_version (sheet_id, setting_key, from_date) VALUES (?, ?, ?)", sheetId, key,
-                from == null ? null : java.sql.Date.valueOf(from));
+        jdbc.update("INSERT INTO policy_version (sheet_id, setting_key, from_date, value_text) VALUES (?, ?, ?, ?)",
+                sheetId, key, from == null ? null : java.sql.Date.valueOf(from), policyValueText(key, value));
+    }
+
+    /** A policy setting's value as shown: money for amounts and percents, days for terms, the rounding mode. */
+    static String policyValueText(String key, Long value) {
+        if (value == null) return "";
+        return switch (key) {
+            case "terms" -> String.valueOf(value);
+            case "rounding" -> roundingText(value);
+            default -> money(value);
+        };
+    }
+
+    /** A policy version: its number (from 1), its from-date ("" for none), the setting it changed and its value. */
+    public record PolicyVersion(int version, String from, String key, String value) {
+    }
+
+    /** The date of each of the sheet's claims. */
+    public List<java.time.LocalDate> claimDates(String sheetId) {
+        return jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
+    }
+
+    /** The sheet's policy versions, version 1 first. */
+    public List<PolicyVersion> policyVersionList(String sheetId) {
+        List<PolicyVersion> out = new java.util.ArrayList<>();
+        jdbc.query("SELECT from_date, setting_key, value_text FROM policy_version WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    java.sql.Date from = rs.getDate(1);
+                    out.add(new PolicyVersion(out.size() + 1, from == null ? "" : from.toLocalDate().toString(),
+                            rs.getString(2), rs.getString(3)));
+                }, sheetId);
+        return out;
     }
 
     /** The from-date (yyyy-mm-dd; "" for none) of each of the sheet's policy versions, version 1 first. */
