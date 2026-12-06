@@ -35,10 +35,13 @@ public class Rollup {
     private final JdbcTemplate jdbc;
     private final Audit audit;
     private final ClaimShares shares;
+    private final net.officefloor.hq.app.pool.PoolCuts poolCuts;
 
     public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingsRepository settings, JdbcTemplate jdbc, Audit audit, ClaimShares shares) {
+            SettingsRepository settings, JdbcTemplate jdbc, Audit audit, ClaimShares shares,
+            net.officefloor.hq.app.pool.PoolCuts poolCuts) {
         this.shares = shares;
+        this.poolCuts = poolCuts;
         this.settings = settings;
         this.people = people;
         this.claims = claims;
@@ -56,6 +59,7 @@ public class Rollup {
         List<Rate> rateList = rates.effective(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         Long cap = settings.cap(sheetId);
+        Map<Long, Long> cutBy = cap == null ? Map.of() : poolCuts.byPerson(sheetId, today);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheetId);
         List<Person> personList = people.list(sheetId);
@@ -117,7 +121,8 @@ public class Rollup {
             long[] sum = sums.get(p.id());
             boolean kept = keeps.getOrDefault(p.id(), false);
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
-                    !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : sum[0], cap);
+                    !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : sum[0],
+                    net.officefloor.hq.app.setting.Cap.less(cap, cutBy.getOrDefault(p.id(), 0L)));
             long claimed = claimedBy.get(p.id());
             long overdue = overdueBy.get(p.id());
             byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue, overdue, sum[1], overdueCountBy.get(p.id())));

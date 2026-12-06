@@ -74,12 +74,23 @@ public class OpenClaim {
     /** Opens the claim for the user (a claim is numbered only when settled or approved); refused (nothing written) when its status does not allow. */
     static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
             SettingsRepository settings, PeriodRepository periods) throws InvalidClaimStatusException {
+        return open(claim, repository, user, sheets, settings, periods, true);
+    }
+
+    /**
+     * Opens the claim as {@link #open(Claim, ClaimRepository, String, SheetRepository, SettingsRepository, PeriodRepository)}
+     * does; without {@code countsAgainstMax} (the part split off an OPEN claim) the sheet's maximum of open claims per
+     * person is not checked.
+     */
+    static Claim open(Claim claim, ClaimRepository repository, String user, SheetRepository sheets,
+            SettingsRepository settings, PeriodRepository periods, boolean countsAgainstMax)
+            throws InvalidClaimStatusException {
         if (!settings.allowed(claim.sheetId(), user, "open")) {
             throw new InvalidClaimStatusException("Your role may not open a claim.");
         }
         if (claim.status().canBecome(ClaimStatus.OPEN)) {
             checkCap(claim, repository, periods);
-            checkMaxOpen(claim, repository, settings, periods);
+            if (countsAgainstMax) checkMaxOpen(claim, repository, settings, periods);
         }
         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
         repository.setOpenedBy(opened.id(), user);

@@ -39,7 +39,7 @@ export class SnapshotCompareBox {
     return this.people.list().map((p) => {
       const then = this.snapshotOn(p, c.from);
       const now = c.to ? this.snapshotOn(p, c.to) : this.dueNow(p);
-      return [p.name, then, now].join(' ').trim().replace(/\s+/g, ' ');
+      return [p.name, then, now].join(' ').trim();
     });
   });
 

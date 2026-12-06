@@ -15,7 +15,7 @@ import net.officefloor.plugin.variable.Val;
  * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and note,
  * no number (it takes one when settled), opened by the signed-in user and due by its date plus the terms in force on it, is listed under
  * the person, split from the original's number, carrying the original's tags, a late entry when the original is (a split is judged by the original
- * claim alone). Refused, changing nothing, for a claim that is not OPEN or is
+ * claim alone; the split-off part does not count against the sheet's maximum of open claims per person). Refused, changing nothing, for a claim that is not OPEN or is
  * deferred, an amount out of range, or a user whose role may not open a claim. The split goes on.
  */
 public class SplitClaim {
@@ -53,7 +53,7 @@ public class SplitClaim {
         LocalDate dueBy = holidays.dueBy(claim.sheetId(), date, terms);
         Claim added = repository.insert(claim.sheetId(), claim.personId(), part, date, claim.note(), null, dueBy,
                 claim.lateEntry(), terms);
-        Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods);
+        Claim opened = OpenClaim.open(added, repository, user, sheets, settings, periods, false);
         repository.setSplitFrom(opened.id(), claim.number());
         if (claim.tags() != null) repository.setTags(opened, claim.tags());
         return new ClaimSplit(original, new Claim(opened.id(), opened.sheetId(), opened.personId(),

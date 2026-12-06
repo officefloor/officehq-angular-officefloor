@@ -8,6 +8,10 @@ validate:
 sheet:
   class: net.officefloor.hq.app.sheet.LoadSheet
   govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
   next: save
 save:
   class: net.officefloor.hq.app.setting.SavePot
@@ -15,6 +19,10 @@ save:
   next: audit
 audit:
   class: net.officefloor.hq.app.setting.RecordPotChanged
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordSheetRollup
   govern: [ transaction ]
   next: respond
 respond:

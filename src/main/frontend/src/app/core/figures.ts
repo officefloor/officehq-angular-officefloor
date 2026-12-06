@@ -4,6 +4,7 @@ import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFig
 import { GRADES, Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Openings } from './openings';
+import { PoolCuts } from './pool-cuts';
 import { Rates, dueCents } from './rates';
 import { Session } from './session';
 import { Settings } from './settings';
@@ -37,6 +38,7 @@ export class Figures {
   private readonly settings = inject(Settings);
   private readonly session = inject(Session);
   private readonly crews = inject(Crews);
+  private readonly poolCuts = inject(PoolCuts);
 
   /**
    * Whether a claim's live figures round half up: by the rounding mode in force on its date when there is one,
@@ -232,7 +234,7 @@ export class Figures {
    * no figure adds nothing). 0 with nothing
    * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
    * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
-   * At most the sheet's cap, when it has one (an n/a due-total is not capped).
+   * At most the sheet's cap less their cut total (not below 0), when it has one (an n/a due-total is not capped).
    */
   /** Each crew's due-total in cents, by crew name: the lead's and the members' due-totals added up, n/a skipped. */
   readonly crewDues = computed(() => {
@@ -295,14 +297,22 @@ export class Figures {
   personDue(p: Person): number | null {
     const sum = this.personSum(p);
     const cap = this.settings.capCents();
-    return sum === null || cap === null ? sum : Math.min(sum, cap);
+    return sum === null || cap === null ? sum : Math.min(sum, Math.max(0, cap - this.personCut(p)));
   }
 
-  /** A person's excess in cents: by how much the sum of their figures is above the sheet's cap; 0 when not (or n/a, or no cap). */
+  /**
+   * A person's excess in cents: by how much the sum of their figures plus their cut total is above the sheet's cap;
+   * 0 when not (or n/a, or no cap).
+   */
   personExcess(p: Person): number {
     const sum = this.personSum(p);
     const cap = this.settings.capCents();
-    return sum === null || cap === null ? 0 : Math.max(0, sum - cap);
+    return sum === null || cap === null ? 0 : Math.max(0, sum + this.personCut(p) - cap);
+  }
+
+  /** A person's cut total in cents (see PoolCuts). */
+  private personCut(p: Person): number {
+    return Number(this.poolCuts.byPerson().get(p.id) ?? 0n);
   }
 
   /** The sum of a person's figures in cents before the cap (see personDue); null when n/a. */
