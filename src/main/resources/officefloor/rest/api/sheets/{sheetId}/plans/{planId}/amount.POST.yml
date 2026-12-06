@@ -1,5 +1,6 @@
 # Change a plan's amount on the sheet's today (PLAN_CHANGED name= start= amount=). Claims generated from then on take
-# the new amount; those already generated keep theirs. A bad amount is refused (400), as is a viewer or an archived
+# the new amount; those already generated that are still DRAFT take it too, each as the claim form would edit it
+# (CLAIM_EDITED); claims in any other status keep theirs. A bad amount is refused (400), as is a viewer or an archived
 # sheet.
 viewer:
   class: net.officefloor.hq.app.setting.ViewerGuard
@@ -21,6 +22,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.plan.RecordPlanChanged
+  govern: [ transaction ]
+  next: drafts
+drafts:
+  class: net.officefloor.hq.app.plan.ChangePlanDrafts
   govern: [ transaction ]
   next: respond
 respond:

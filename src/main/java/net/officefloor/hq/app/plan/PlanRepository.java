@@ -110,6 +110,12 @@ public class PlanRepository {
                 (rs, i) -> rs.getDate(1).toLocalDate(), planId));
     }
 
+    /** The ids of the claims the plan has made, by date. */
+    public List<Long> madeClaimIds(long planId) {
+        return jdbc.query("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date",
+                (rs, i) -> rs.getLong(1), planId);
+    }
+
     /** Records that the plan made the claim for the date. */
     public void made(long planId, LocalDate date, long claimId) {
         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId,
