@@ -12,7 +12,8 @@ import { Settings } from '../../core/settings';
 // overdue-total, and how many REVIEW claims are assigned to them for review, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
 // due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
 // many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
-// they stood then, for the role the user had then.
+// they stood then, for the role the user had then. Every user also sees the due-totals of the people they watch,
+// added up (0.00 when watching no one).
 @Component({
   selector: 'app-header-bar',
   template: `
@@ -51,6 +52,10 @@ import { Settings } from '../../core/settings';
         <div>
           <dt>My reviews</dt>
           <dd data-testid="my-reviews-count">{{ myReviews() }}</dd>
+        </div>
+        <div>
+          <dt>Watched due total</dt>
+          <dd data-testid="watched-due-total">{{ money(watchedDue()) }}</dd>
         </div>
       </dl>
       <dl class="counters" aria-label="Consolidated with descendant sheets">
@@ -131,6 +136,14 @@ export class HeaderBar {
     const due = me ? this.figures.crewLeadDue(me) : null;
     return due === null ? '' : money(due);
   });
+
+  /** The due-totals (in cents) of the people the signed-in user watches, added up, skipping n/a ones; 0 when watching no one. */
+  protected readonly watchedDue = computed(() =>
+    this.people
+      .list()
+      .filter((p) => p.watched)
+      .reduce((s, p) => s + (this.figures.personDue(p) ?? 0), 0),
+  );
 
   /**
    * Whether the signed-in user acts as a steward on the sheet's today (the as-of date when one is set): their own
