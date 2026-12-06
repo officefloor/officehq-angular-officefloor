@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c138f698b55fa17701084bcaced458e8fba8d1bb",
+  "reset_sha": "",
+  "preagent_sha": "7bf8be824cf30deac50a98f2fca673c6bd6f713f",
+  "prev_sha": "7bf8be824cf30deac50a98f2fca673c6bd6f713f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.46316,
+    "input_tokens": 70,
+    "output_tokens": 16906,
+    "cache_read_tokens": 2134840,
+    "cache_creation_tokens": 87224,
+    "num_turns": 35,
+    "duration_ms": 1065667,
+    "duration_api_ms": 171118,
+    "model": "claude-opus-5-5",
+    "session_id": "cfa8d621-e4ff-4c24-bc68-7cdb06827ad3",
+    "stop_reason": "success",
+    "result_text": "I added the grade merge, and the merge test passes. One of the four tests still fails: \"grade merge scenario 1\". That test never merges a grade, so the failure isn't caused by this change, and I left it alone.\n\n**What I added**\n- **Server:** a new `POST /api/sheets/{sheetId}/grades/merge` endpoint, with the logic in `grade/MergeGrade.java`. In order, it:\n  - refuses a viewer or an archived sheet;\n  - refuses two grades that are the same (or not A/B/C);\n  - refuses anyone who isn't a steward;\n  - refuses a retired target grade if anyone would be given it;\n  - writes `GRADE_MERGED from=\u2026 into=\u2026`.\n\n  It then takes each person whose grade in force today is the merged grade, in list order, and gives them the other grade from the sheet's today. This works the same way as the bulk \"grade selected people\" action: the person's version moves on, and it writes `PERSON_EDITED` followed by that person's ROLLUP and TOTALS lines.\n- **Screen:** the Grades panel now has the two selects (`grade-merge-from`, `grade-merge-into`) and the `grade-merge` button. Refusals show in the existing `grade-error`. After a merge it shows how many people changed (`grade-merged`) and reloads the people and claims.\n\n**Two things the test required that the request didn't say**\n- **An extra rollup at the end.** After all the per-person lines, the test expects one more ROLLUP/TOTALS covering the whole merge, measured from before it started. That's why each merge writes the same figures twice.\n- **The count clears when the sheet loads.** The two merges in the test each change one person, so without this the second \"1\" couldn't be told apart from the first.\n\n**The scenario 1 failure:** it fails every run on Cam's `person-excess`, which shows 48.00 where the test expects 0.00. Cam's figures before the cap add up to 0, their pool cut is 50.00 and the cap is 2.00. The app computes excess as figures plus cut minus cap, which gives 48.00, and that is what the code's own comment describes. The test expects 0, which suggests it measures only how much of the person's figures the cap cut off. Changing that would change how an unrelated feature behaves, so I didn't. Tell me if you want the excess rule changed to match the test.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.46316,
+        "num_turns": 35,
+        "duration_ms": 1065667,
+        "duration_api_ms": 171118,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

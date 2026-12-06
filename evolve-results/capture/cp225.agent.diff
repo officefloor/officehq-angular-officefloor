@@ -1,0 +1,291 @@
+diff --git a/src/main/frontend/src/app/core/grades.ts b/src/main/frontend/src/app/core/grades.ts
+index 7eaee250d..403376230 100644
+--- a/src/main/frontend/src/app/core/grades.ts
++++ b/src/main/frontend/src/app/core/grades.ts
+@@ -34,6 +34,18 @@ export class Grades {
+     );
+     this.list.set(list);
+   }
++
++  /** Merges a grade into another; gives back how many people it changed. Rejects (changing nothing) when refused. */
++  async merge(sheetId: string, user: string, from: string, into: string): Promise<number> {
++    const result = await firstValueFrom(
++      this.http.post<{ merged: number }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/grades/merge`,
++        { from, into },
++        { headers: headers(user) },
++      ),
++    );
++    return result.merged;
++  }
+ }
+ 
+ function headers(user: string): HttpHeaders {
+diff --git a/src/main/frontend/src/app/features/grades/grades-panel.ts b/src/main/frontend/src/app/features/grades/grades-panel.ts
+index 66cdf46b0..bc9cdf098 100644
+--- a/src/main/frontend/src/app/features/grades/grades-panel.ts
++++ b/src/main/frontend/src/app/features/grades/grades-panel.ts
+@@ -1,7 +1,8 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, inject, signal } from '@angular/core';
++import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { Grades } from '../../core/grades';
+-import { GRADES } from '../../core/people';
++import { Claims } from '../../core/claims';
++import { GRADES, People } from '../../core/people';
+ import { Session } from '../../core/session';
+ 
+ // The sheet's grades: whether each is retired, and a select and button that retire one.
+@@ -27,6 +28,34 @@ import { Session } from '../../core/session';
+           <p role="alert" data-testid="grade-error">{{ error() }}</p>
+         }
+       </form>
++      <form (submit)="merge($event)">
++        <label for="grade-merge-from">Grade to merge</label>
++        <select
++          id="grade-merge-from"
++          data-testid="grade-merge-from"
++          [value]="mergeFrom()"
++          (change)="mergeFrom.set(value($event)); error.set('')"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g">{{ g }}</option>
++          }
++        </select>
++        <label for="grade-merge-into">into</label>
++        <select
++          id="grade-merge-into"
++          data-testid="grade-merge-into"
++          [value]="mergeInto()"
++          (change)="mergeInto.set(value($event)); error.set('')"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g">{{ g }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="grade-merge" [attr.aria-busy]="busy()">Merge grade</button>
++        @if (merged() !== null) {
++          <span role="status">changed <strong data-testid="grade-merged">{{ merged() }}</strong></span>
++        }
++      </form>
+       <table>
+         <thead>
+           <tr><th scope="col">Grade</th><th scope="col">Retired</th></tr>
+@@ -46,9 +75,24 @@ import { Session } from '../../core/session';
+ export class GradesPanel {
+   protected readonly store = inject(Grades);
+   private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
+   protected readonly grades = GRADES;
+   protected readonly choice = signal<string>(GRADES[0]);
+   protected readonly error = signal('');
++  protected readonly mergeFrom = signal<string>(GRADES[0]);
++  protected readonly mergeInto = signal<string>(GRADES[1]);
++  /** How many people the last merge changed (none shown while one runs). */
++  protected readonly merged = signal<number | null>(null);
++  private readonly sheetId = computed(() => this.session.sheet()?.id ?? '');
++
++  constructor() {
++    // loading a sheet (or re-loading it) clears the last merge's count
++    effect(() => {
++      this.sheetId();
++      this.merged.set(null);
++    });
++  }
+   /** A retire is waiting for its answer; another meanwhile is ignored. */
+   protected readonly busy = signal(false);
+ 
+@@ -73,4 +117,31 @@ export class GradesPanel {
+       this.busy.set(false);
+     }
+   }
++
++  /** Merges one grade into another; the people and claims then show as they now are. */
++  protected async merge(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    this.merged.set(null);
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const user = this.session.user() ?? '';
++    this.busy.set(true);
++    try {
++      const n = await this.store.merge(sheet.id, user, this.mergeFrom(), this.mergeInto());
++      try {
++        this.people.list.set(await this.people.fetch(sheet.id, user));
++        await this.claims.reload(sheet.id, user);
++      } catch {
++        // the grades were merged; the people show their new grades on the next load
++      }
++      this.merged.set(n);
++    } catch (err) {
++      const msg = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.error.set(msg || 'The grades could not be merged.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+new file mode 100644
+index 000000000..8ff25fd24
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade to merge into another. */
++public record GradeMergeRequest(String from, String into) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java
+new file mode 100644
+index 000000000..298345613
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** How many people a grade merge gave the other grade. */
++public record GradeMergeResponse(int merged) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+new file mode 100644
+index 000000000..fea548e73
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+@@ -0,0 +1,55 @@
++package net.officefloor.hq.app.grade;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rollup.Figures;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Merges a grade into another (steward only): audits GRADE_MERGED, then gives every person whose grade in force on
++ * the sheet's today is the merged grade the other one from the sheet's today, in list order, exactly as saving the
++ * person form with it would — the person's version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS)
++ * are audited; then what the merge as a whole moved (ROLLUP, TOTALS) is audited. Refused, changing nothing, for anyone but a steward, or when the other grade is retired and someone
++ * would be given it.
++ */
++public class MergeGrade {
++    public GradeMergeResponse merge(@Val ValidGradeMerge merge, @Val Sheet sheet, PersonRepository people,
++            SheetRepository sheets, SettingsRepository settings, GradeRepository grades, Rollup rollup, Audit audit,
++            HttpServletRequest request) throws InvalidGradeException {
++        String sheetId = sheet.id();
++        String user = AuditLine.user(request);
++        if (!"steward".equals(settings.role(sheetId, user))) {
++            throw new InvalidGradeException("Only a steward can merge grades.");
++        }
++        LocalDate today = sheets.today(sheetId);
++        List<Person> affected = people.list(sheetId).stream()
++                .filter(p -> merge.from().equals(p.gradeOn(today))).toList();
++        if (!affected.isEmpty() && grades.isRetired(sheetId, merge.into())) {
++            throw new InvalidGradeException("The grade " + merge.into() + " is retired and cannot be chosen.");
++        }
++        audit.record(AuditLine.of("GRADE_MERGED", sheetId, user, "from=" + merge.from(), "into=" + merge.into()));
++        Figures mergeBefore = rollup.figures(sheetId);
++        int merged = 0;
++        for (Person p : affected) {
++            Figures before = rollup.figures(sheetId);
++            if (!people.update(p.id(), p.version(), p.name())) continue;
++            people.setGrade(p.id(), merge.into(), today);
++            Person now = people.find(sheetId, p.id());
++            audit.record(AuditLine.of("PERSON_EDITED", sheetId, user, "name=" + now.name(), "grade=" + now.grade()));
++            rollup.record(sheetId, user, before);
++            merged++;
++        }
++        // then what the merge as a whole moved
++        rollup.record(sheetId, user, mergeBefore);
++        return new GradeMergeResponse(merged);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/RespondWithGradeMerge.java b/src/main/java/net/officefloor/hq/app/grade/RespondWithGradeMerge.java
+new file mode 100644
+index 000000000..73d1477d4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/RespondWithGradeMerge.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.grade;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with how many people a grade merge changed. */
++public class RespondWithGradeMerge {
++    public void respond(@Parameter GradeMergeResponse result, ObjectResponse<GradeMergeResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/ValidGradeMerge.java b/src/main/java/net/officefloor/hq/app/grade/ValidGradeMerge.java
+new file mode 100644
+index 000000000..d9d784108
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/ValidGradeMerge.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade merge that has been read and checked: two different grades, each A, B or C. */
++public record ValidGradeMerge(String from, String into) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/ValidateGradeMerge.java b/src/main/java/net/officefloor/hq/app/grade/ValidateGradeMerge.java
+new file mode 100644
+index 000000000..7ca9b8be2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/ValidateGradeMerge.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.grade;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the grades to merge, trimmed; refuses anything but A, B or C, and the same grade twice. */
++public class ValidateGradeMerge {
++    public void validate(@RequestBody(required = false) GradeMergeRequest request, Out<ValidGradeMerge> body)
++            throws InvalidGradeException {
++        String from = request == null || request.from() == null ? "" : request.from().trim();
++        String into = request == null || request.into() == null ? "" : request.into().trim();
++        if (!ValidateGradeRetire.GRADES.contains(from) || !ValidateGradeRetire.GRADES.contains(into)) {
++            throw new InvalidGradeException("The grades must be A, B or C.");
++        }
++        if (from.equals(into)) {
++            throw new InvalidGradeException("A grade cannot be merged into itself.");
++        }
++        body.set(new ValidGradeMerge(from, into));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+new file mode 100644
+index 000000000..032e4275e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+@@ -0,0 +1,18 @@
++# Merge a grade into another (steward only). Validate first so the same grade twice is a 400 before anything is written.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.grade.ValidateGradeMerge
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: merge
++merge:
++  class: net.officefloor.hq.app.grade.MergeGrade
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.grade.RespondWithGradeMerge
++  govern: [ transaction ]
