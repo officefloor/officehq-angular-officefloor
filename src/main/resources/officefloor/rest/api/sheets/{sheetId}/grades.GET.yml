@@ -1,0 +1,4 @@
+# Every grade, in order, and whether it is retired on the sheet.
+respond:
+  class: net.officefloor.hq.app.grade.RespondWithGrades
+  govern: [ readonly-transaction ]

@@ -598,9 +598,14 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
     }
 
-    /** The grade a new person takes when none is given: the sheet's default grade, else A. */
+    /** The grade a new person takes when none is given: the sheet's default grade (A when none, or when it is retired). */
     public String defaultGradeOrA(String sheetId) {
         String grade = defaultGrade(sheetId);
+        if (!grade.isEmpty()) {
+            Integer retired = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM retired_grade WHERE sheet_id = ? AND grade = ?", Integer.class, sheetId, grade);
+            if (retired != null && retired > 0) return "A";
+        }
         return grade.isEmpty() ? "A" : grade;
     }
 

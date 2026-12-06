@@ -11,14 +11,15 @@ import net.officefloor.plugin.variable.Val;
  * their from-date, keeping (or, for the same from-date, replacing) the ones already recorded; with a blank from-date
  * terms other than those in force on the sheet's today are recorded (blank: cleared) from the beginning of time. Refuses a name another person
  * on the sheet, or anyone on a sheet of its tree, already uses (and any edit while one of their aliases clashes there), and refuses the edit when the person has been saved since the version the
- * form loaded; the person as it now is goes to the next step.
+ * form loaded, and refuses choosing a retired grade; the person as it now is goes to the next step.
  */
 public class ApplyPerson {
     /** Request attribute set when the edit recorded terms (whether or not they differ from those stored). */
     static final String TERMS_RECORDED = ApplyPerson.class.getName() + ".termsRecorded";
 
     public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
-            SheetRepository sheets, jakarta.servlet.http.HttpServletRequest http) throws InvalidPersonException, PersonConflictException {
+            SheetRepository sheets, jakarta.servlet.http.HttpServletRequest http,
+            net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException, PersonConflictException {
         long expected = request.version() == null ? person.version() : request.version();
         if (expected != person.version()) {
             throw conflict();
@@ -34,11 +35,15 @@ public class ApplyPerson {
         if (contactGiven) {
             DuplicatePersonNameCheck.checkContact(repository, person.sheetId(), request.contactValue(), person.id());
         }
+        LocalDate today = sheets.today(person.sheetId());
+        boolean blankFrom = request.gradeFrom() == null || request.gradeFrom().isEmpty();
+        if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
+            // choosing a grade: a retired one is refused (keeping the one in force, with no from-date, is not a choice)
+            net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, person.sheetId(), request.grade());
+        }
         if (!repository.update(person.id(), expected, request.name())) {
             throw conflict();
         }
-        LocalDate today = sheets.today(person.sheetId());
-        boolean blankFrom = request.gradeFrom() == null || request.gradeFrom().isEmpty();
         if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
             repository.setGrade(person.id(), request.grade(), blankFrom ? today : LocalDate.parse(request.gradeFrom()));
         }

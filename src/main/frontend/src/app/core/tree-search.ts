@@ -18,6 +18,7 @@ import { Session } from './session';
 import { Settings } from './settings';
 import { Templates } from './templates';
 import { VoidReasons } from './void-reasons';
+import { Grades } from './grades';
 
 /** Whether the person's name or one of their aliases contains the text, case ignored. */
 function matches(p: Person, text: string): boolean {
@@ -67,6 +68,7 @@ export class TreeSearch {
         Periods,
         Holidays,
         VoidReasons,
+        Grades,
         Pools,
         Templates,
         Settings,

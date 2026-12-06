@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Checks every imported line (name,grade,terms,contact; blank lines are skipped) with exactly the person form's
- * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A), terms a whole number of days, and a contact not used by anyone else on the sheet.
+ * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A; a retired grade is refused unless it is the grade an updated person already has), terms a whole number of days, and a contact not used by anyone else on the sheet.
  * A line whose name matches a person on the sheet (by name or alias, as names are compared) updates that person;
  * any other line adds one, so its name must not be used as a name or alias on the sheet's tree. A name (or person)
  * or contact given twice in the import is refused too.
@@ -21,7 +21,8 @@ import net.officefloor.plugin.variable.Val;
 public class CheckPeopleImport {
     public void check(@Val PeopleImportRequest request, @Val Sheet sheet, PersonRepository repository,
             SheetRepository sheets, net.officefloor.hq.app.setting.SettingsRepository settings,
-            Out<ImportedPeople> checked) throws InvalidPersonException {
+            Out<ImportedPeople> checked, net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException {
+        java.time.LocalDate today = sheets.today(sheet.id());
         List<ImportedPeople.Line> people = new ArrayList<>();
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
@@ -44,6 +45,9 @@ public class CheckPeopleImport {
                 if (existing == null) {
                     DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);
                     DuplicatePersonNameCheck.checkTree(repository, sheets, sheet.id(), person.name(), null);
+                }
+                if (existing == null || !person.grade().equals(existing.gradeOn(today))) {
+                    net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, sheet.id(), person.grade());
                 }
                 DuplicatePersonNameCheck.checkContact(repository, sheet.id(), person.contactValue(),
                         existing == null ? null : existing.id());

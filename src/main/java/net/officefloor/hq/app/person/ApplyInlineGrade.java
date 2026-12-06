@@ -11,7 +11,11 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ApplyInlineGrade {
     public Person apply(@Val InlineGradeRequest request, @Val Person person, PersonRepository repository,
-            SheetRepository sheets) throws InvalidPersonException, PersonConflictException {
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades)
+            throws InvalidPersonException, PersonConflictException {
+        if (!request.grade().equals(person.gradeOn(sheets.today(person.sheetId())))) {
+            net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, person.sheetId(), request.grade());
+        }
         // the same name checks the person form makes on a save
         DuplicatePersonNameCheck.check(repository, person.sheetId(), person.name(), person.id());
         DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), person.name(), person.id());

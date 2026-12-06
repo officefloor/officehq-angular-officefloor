@@ -18,6 +18,7 @@ import { Session } from './session';
 import { Settings } from './settings';
 import { Templates } from './templates';
 import { VoidReasons } from './void-reasons';
+import { Grades } from './grades';
 
 /**
  * One sheet's figures as its own screen shows them: each person's names (their name and aliases), each person's
@@ -196,6 +197,7 @@ export class Consolidated {
         Periods,
         Holidays,
         VoidReasons,
+        Grades,
         Pools,
         Templates,
         Settings,

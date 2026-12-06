@@ -17,12 +17,13 @@ import org.springframework.web.bind.annotation.PathVariable;
  * saving the person form with it would: the grade is recorded from its from-date (blank: the sheet's today) —
  * except that the grade in force on the sheet's today with a blank from-date records nothing — the person's
  * version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS) are audited. Ids not of a person on the
- * sheet are passed over. A viewer, or an archived sheet, changes no one: 0, nothing written, as the other bulk actions.
+ * sheet are passed over; choosing a retired grade for anyone is refused, changing no one. A viewer, or an archived sheet, changes no one: 0, nothing written, as the other bulk actions.
  */
 public class GradeSelectedPeople {
     public BulkGradeResponse grade(@Val BulkGradeRequest body, @PathVariable("sheetId") String sheetId,
             PersonRepository people, SheetRepository sheets, Rollup rollup, Audit audit, HttpServletRequest request,
-            net.officefloor.hq.app.setting.SettingsRepository settings) {
+            net.officefloor.hq.app.setting.SettingsRepository settings,
+            net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException {
         String sheet = sheetId.trim();
         String user = AuditLine.user(request);
         if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
@@ -39,6 +40,11 @@ public class GradeSelectedPeople {
         LocalDate today = sheets.today(sheet);
         boolean blankFrom = body.from().isEmpty();
         LocalDate from = blankFrom ? today : LocalDate.parse(body.from());
+        for (Person p : people.list(sheet)) {
+            if (selected.contains(p.id()) && !(blankFrom && body.grade().equals(p.gradeOn(today)))) {
+                net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, sheet, body.grade());
+            }
+        }
         int graded = 0;
         for (Person p : people.list(sheet)) {
             if (!selected.contains(p.id())) continue;

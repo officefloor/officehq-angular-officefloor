@@ -9,6 +9,7 @@ import { HeaderBar } from '../header/header-bar';
 import { PeoplePanel } from '../people/people-panel';
 import { HolidaysPanel } from '../holidays/holidays-panel';
 import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
+import { GradesPanel } from '../grades/grades-panel';
 import { PoolsPanel } from '../pools/pools-panel';
 import { CrewsPanel } from '../crews/crews-panel';
 import { TemplatesPanel } from '../templates/templates-panel';
@@ -25,7 +26,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, GradesPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
   template: `
     <app-header-bar />
     @if (session.user(); as user) {
@@ -116,6 +117,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
         <app-periods-panel />
         <app-holidays-panel />
         <app-void-reasons-panel />
+        <app-grades-panel />
         <app-templates-panel />
         <app-notes-panel />
         <app-summary-panel />

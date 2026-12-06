@@ -6,6 +6,7 @@ import { Claims } from './claims';
 import { People } from './people';
 import { Holidays } from './holidays';
 import { VoidReasons } from './void-reasons';
+import { Grades } from './grades';
 import { Pools } from './pools';
 import { PoolHistory } from './pool-history';
 import { Crews } from './crews';
@@ -40,6 +41,7 @@ export class Session {
   private readonly openings = inject(Openings);
   private readonly holidays = inject(Holidays);
   private readonly voidReasons = inject(VoidReasons);
+  private readonly grades = inject(Grades);
   private readonly pools = inject(Pools);
   private readonly poolHistory = inject(PoolHistory);
   private readonly crews = inject(Crews);
@@ -86,6 +88,7 @@ export class Session {
     this.openings.list.set([]);
     this.holidays.list.set([]);
     this.voidReasons.list.set([]);
+    this.grades.list.set([]);
     this.pools.list.set([]);
     this.poolHistory.list.set([]);
     this.crews.list.set([]);
@@ -105,7 +108,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes, , , poolHistory] = await Promise.all([
+    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes, , , poolHistory, grades] = await Promise.all([
       this.people.fetch(sheet.id, this.user() ?? ''),
       this.claims.fetch(sheet.id, this.user() ?? ''),
       this.rates.fetch(sheet.id, this.user() ?? ''),
@@ -124,6 +127,7 @@ export class Session {
       this.locale.load(this.user() ?? ''),
       this.columns.load(this.user() ?? ''),
       this.poolHistory.fetch(sheet.id, this.user() ?? ''),
+      this.grades.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
@@ -141,6 +145,7 @@ export class Session {
     this.openings.list.set(openings);
     this.holidays.list.set(holidays);
     this.voidReasons.list.set(voidReasons);
+    this.grades.list.set(grades);
     this.templates.list.set(templates);
     this.notes.list.set(notes);
     this.plans.list.set(plans);
