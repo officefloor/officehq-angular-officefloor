@@ -1,0 +1,66 @@
+{
+  "checkpoint": 177,
+  "checkpoint_id": "cp177_proof-kinds",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 8,
+  "branch": "evolve/202611221-ao/just-solve/chain8",
+  "commit_sha": "28280ed150cbbd1f832272a65f3e8d27f27d9a52",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-05T07:10:05",
+  "seconds": 248,
+  "build_log_file": "cp177.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp177_proof-kinds.spec.ts::proof kinds": true,
+      "cp177_proof-kinds.spec.ts::proof kinds scenario 1": true,
+      "cp177_proof-kinds.spec.ts::proof kinds scenario 2": true,
+      "cp177_proof-kinds.spec.ts::proof kinds scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp177_proof-kinds.spec.ts::proof kinds",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17317,
+        "failure": ""
+      },
+      {
+        "test_id": "cp177_proof-kinds.spec.ts::proof kinds scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 64237,
+        "failure": ""
+      },
+      {
+        "test_id": "cp177_proof-kinds.spec.ts::proof kinds scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 30055,
+        "failure": ""
+      },
+      {
+        "test_id": "cp177_proof-kinds.spec.ts::proof kinds scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 34999,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

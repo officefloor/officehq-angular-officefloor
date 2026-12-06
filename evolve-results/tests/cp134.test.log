@@ -1,0 +1,62 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp134-d99kdd94
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp134_sorting.spec.ts:6:7 › sorting › sorting (20.1s)
+  ✓  2 [chromium] › cp134_sorting.spec.ts:98:7 › sorting › sorting scenario 1 (1.1m)
+  ✓  3 [chromium] › cp134_sorting.spec.ts:556:7 › sorting › sorting scenario 2 (30.0s)
+  ✘  4 [chromium] › cp134_sorting.spec.ts:801:7 › sorting › sorting scenario 3 (29.6s)
+
+
+  1) [chromium] › cp134_sorting.spec.ts:801:7 › sorting › sorting scenario 3 ───────────────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-10').getByTestId('claim-deferred')
+    Expected string: [32m"yes"[39m
+    Received string: [31m"no"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-deferred')[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+    [2m  -   locator resolved to <span _ngcontent-ng-c1882901049="" data-testid="claim-deferred">no</span>[22m
+    [2m  -   unexpected value "no"[22m
+
+
+      1025 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-corrects")).toHaveText("");
+      1026 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-log-line")).toHaveText(["DRAFT by vic on 2026-04-05 due=4.00", "OPEN by vic on 2026-04-05 due=2.50", "VOID by vic on 2026-04-05 due=2.50"]);
+    > 1027 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-deferred")).toHaveText("yes");
+           |                                                                                            ^
+      1028 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-deferred-until")).toHaveText("2026-04-12");
+      1029 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-proofs")).toHaveText("0");
+      1030 |     await expect(pg_wes.getByTestId("claim-row-" + c_ada_0).getByTestId("claim-split-from")).toHaveText("");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp134_sorting.spec.ts:1027:92
+
+  Slow test file: [chromium] › cp134_sorting.spec.ts (2.5m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp134_sorting.spec.ts:801:7 › sorting › sorting scenario 3 ────────────────────────
+  3 passed (2.6m)
