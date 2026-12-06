@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5d04dd9ac548b6bcf83fe5fdfde1f55634570671",
+  "reset_sha": "",
+  "preagent_sha": "641dee48b7329951f9fcbbc66b76ecdc4204e75b",
+  "prev_sha": "641dee48b7329951f9fcbbc66b76ecdc4204e75b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6171155999999998,
+    "input_tokens": 76,
+    "output_tokens": 20205,
+    "cache_read_tokens": 2524598,
+    "cache_creation_tokens": 88474,
+    "num_turns": 38,
+    "duration_ms": 611124,
+    "duration_api_ms": 196294,
+    "model": "claude-opus-5-5",
+    "session_id": "135dece1-8be6-4540-b035-adeb8a84532d",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**The new rule:** a person's due-total is held to the cap less their cut total (never below 0.00). Their excess is due + cuts \u2212 cap (never below 0.00).\n\n**Server:**\n- The server had no way to work out pool cuts; only the screen did. I added `pool/PoolCuts.java`, which copies the screen's calculation, so the server and the screen give the same numbers.\n- `Rollup.figures` and the new `Cap.less` apply the rule. Those figures feed the ROLLUP and TOTALS audit lines.\n- Changing the pot or adding a pool member changes cuts, so it can now change due-totals. Both actions now write ROLLUP and TOTALS lines (`settings/pot.PUT.yml`, `pool-members.POST.yml`), as the test expects.\n\n**Front end:** `core/figures.ts` applies the same rule for the due-total and excess. Every screen that shows a due-total uses this code.\n\n**Two other fixes the test needed:**\n- **Snapshot compare** (`snapshot-compare-box.ts`): it squeezed repeated spaces into one, but the test expects `\"Cam  0.00\"` with two spaces for an empty field. It now only trims the ends, which is what its own comment says it does.\n- **Split** (`SplitClaim` / `OpenClaim`): splitting an open claim was refused once the person was at the sheet's \"max open claims\" limit, because opening the new part ran that check. The test expects the split to go through. The split-off part now skips that check but still respects period caps. This also applies to \"settle part\", which splits a claim the same way.\n\n**One thing I didn't change:** taking a statement still caps the total at the plain cap, without counting cuts. That code already worked out totals separately from the main figures (it leaves out shared-claim parts), and no test covers it. Say if you want cuts included there too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6171155999999998,
+        "num_turns": 38,
+        "duration_ms": 611124,
+        "duration_api_ms": 196294,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
