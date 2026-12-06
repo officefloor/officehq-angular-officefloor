@@ -87,6 +87,30 @@ public class RateRepository {
                 .findFirst().orElseThrow();
     }
 
+    /**
+     * Withdraws the newest version of a grade's rate from a from-date (null: from the beginning of time): the version
+     * before it, when there is one, is in force again; with none the rate is gone. Gives the withdrawn version, or
+     * null (changing nothing) when the grade has no rate from that date.
+     */
+    public Rate withdraw(String sheetId, String grade, LocalDate from) {
+        String match = from == null ? " AND from_date IS NULL" : " AND from_date = ?";
+        Object[] key = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, Date.valueOf(from) };
+        List<Rate> current = jdbc.query("SELECT sheet_id, grade, rate_bp, from_date, to_date, version, forward_after"
+                + " FROM rate WHERE sheet_id = ? AND grade = ?" + match + " FOR UPDATE", (rs, i) -> map(rs, null), key);
+        if (current.isEmpty()) return null;
+        jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ?" + match, key);
+        List<Long> previous = jdbc.queryForList("SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ?" + match
+                + " ORDER BY version DESC, id DESC LIMIT 1", Long.class, key);
+        if (!previous.isEmpty()) {
+            long id = previous.get(0);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date, to_date, version, forward_after)"
+                    + " SELECT sheet_id, grade, rate_bp, from_date, to_date, version, forward_after FROM rate_version"
+                    + " WHERE id = ?", id);
+            jdbc.update("DELETE FROM rate_version WHERE id = ?", id);
+        }
+        return current.get(0);
+    }
+
     /** How many levels of parent sheets a grade with no rate of its own falls back to. */
     public static final int PARENT_LEVELS = 3;
 

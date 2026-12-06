@@ -127,6 +127,14 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
               through <span data-testid="rate-to">{{ r.to }}</span>
             }
             (version <span data-testid="rate-version">{{ r.version }}</span>)
+            <button
+              type="button"
+              data-testid="rate-withdraw"
+              [attr.aria-label]="'Withdraw rate for grade ' + r.grade + ' from ' + (r.from || 'the start')"
+              (click)="withdraw(r.grade, r.from)"
+            >
+              Withdraw
+            </button>
           </li>
         }
       </ul>
@@ -193,6 +201,23 @@ export class RatesPanel {
     const r = this.figures.previewRate(this.previewGrade(), basisPoints(pct));
     // Shown on the next tick so a repeated press with the same result is told apart.
     setTimeout(() => this.previewResult.set({ count: r.count, diff: money(r.diff) }));
+  }
+
+  /** Withdraws the newest version of a rate (steward only); a refusal shows the rate form's error. */
+  protected async withdraw(grade: Grade, from: string): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.busy.set(true);
+    try {
+      await this.rates.withdraw(sheet.id, this.session.user() ?? '', grade, from);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.error.set(reason || 'The rate could not be withdrawn.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

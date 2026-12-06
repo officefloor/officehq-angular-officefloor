@@ -145,6 +145,22 @@ export class Rates {
   }
 
   /**
+   * Withdraws the newest version of a grade's rate from a from-date ("" from the start), steward only: the version
+   * before it applies again, or the rate is gone when there is none. Shows the rates as they now are; rejects (and
+   * changes nothing) when refused.
+   */
+  async withdraw(sheetId: string, user: string, grade: Grade, from: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Rate>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}/withdraw`,
+        { from },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.set(await this.fetch(sheetId, user));
+  }
+
+  /**
    * Imports lines of grade,rate,from,to: each set in order as the rate form sets one, all or none; rejects (and
    * changes nothing) when any line is refused. Shows the rates as they now are and gives back how many were set.
    */
