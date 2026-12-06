@@ -1,0 +1,39 @@
+diff --git a/src/main/java/net/officefloor/hq/app/period/RollOverYear.java b/src/main/java/net/officefloor/hq/app/period/RollOverYear.java
+index 8e5cf5df9..7cc0276ad 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RollOverYear.java
++++ b/src/main/java/net/officefloor/hq/app/period/RollOverYear.java
+@@ -20,12 +20,12 @@ import net.officefloor.plugin.variable.Val;
+  * belongs to the fiscal year its from-date falls in). Generates the next fiscal year's twelve monthly periods as the
+  * fiscal year generator does; then, for each person (in list order) with an open figure at the end of the old year's
+  * last period (see {@link Rollup#openAtEndByPerson}), adds it to their carried figure for the new year's first period
+- * (OPENING_SET) when this rollover made that period; then audits ROLLOVER fy=FY&lt;old year&gt; periods=&lt;made&gt;. The periods made go on. The rollover is recorded so its maker can undo it the same sheet-today.
++ * (OPENING_SET) when this rollover made that period; then audits ROLLOVER fy=FY&lt;old year&gt; periods=&lt;made&gt;. The periods made go on. Then soft-closes every still-open period of the old year in start-date order (PERIOD_SOFT_CLOSED each). The rollover is recorded so its maker can undo it the same sheet-today.
+  */
+ public class RollOverYear {
+     public List<Period> roll(@Val FiscalYear year, @Val Sheet sheet, SettingsRepository settings,
+             PeriodRepository periods, PersonRepository people, OpeningRepository openings, Rollup rollup, RolloverRepository rollovers,
+-            HttpServletRequest http, Audit audit) throws InvalidPeriodException {
++            net.officefloor.hq.app.pool.PoolFreeze freeze, HttpServletRequest http, Audit audit) throws InvalidPeriodException {
+         String user = AuditLine.user(http);
+         if (!"steward".equals(settings.role(sheet.id(), user))) {
+             throw new InvalidPeriodException("Only a steward may roll the year over.");
+@@ -66,6 +66,19 @@ public class RollOverYear {
+         rollovers.add(sheet.id(), user, sheet.todayDate(), year.year(), made.stream().map(Period::id).toList(),
+                 openingIds);
+         audit.record(AuditLine.of("ROLLOVER", sheet.id(), user, "fy=FY" + year.year(), "periods=" + made.size()));
++        // Then soft-close every still-open period of the old year, in start-date order, as a soft close would.
++        List<Period> stillOpen = periods.list(sheet.id()).stream()
++                .filter(p -> !p.from().isBefore(oldFrom) && !p.from().isAfter(oldTo) && !p.closed())
++                .sorted((a, b) -> a.from().compareTo(b.from())).toList();
++        for (Period p : stillOpen) {
++            Map<Long, Long> personTotals = rollup.periodDueByPerson(sheet.id(), p.from(), p.to());
++            Map<Long, Long> personCarried = rollup.periodCarriedByPerson(sheet.id(), p.from(), p.to());
++            net.officefloor.hq.app.pool.FrozenPools pools = freeze.now(sheet.id());
++            periods.softClose(p.id(), personTotals, personCarried, pools);
++            Period soft = p.softClosedWith(personTotals, personCarried, pools);
++            audit.record(AuditLine.of("PERIOD_SOFT_CLOSED", sheet.id(), user, "period=" + soft.name(),
++                    "total=" + Claim.money(soft.closedTotalCents())));
++        }
+         return made;
+     }
+ }
