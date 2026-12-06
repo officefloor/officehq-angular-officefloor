@@ -566,6 +566,11 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             @for (r of p.pastRetirements ?? []; track $index) {
               <span data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</span>
             }
+            <span data-testid="person-timeline">
+              @for (t of timelines().get(p.id) ?? []; track $index) {
+                <span data-testid="person-timeline-line">{{ t }}</span>
+              }
+            </span>
             @for (s of p.snapshots ?? []; track $index) {
               <span data-testid="person-snapshot-line">{{ s }}</span>
             }
@@ -785,6 +790,45 @@ export class PeoplePanel {
   private readonly treeSearch = inject(TreeSearch);
   protected readonly grades = inject(Grades).codes;
   protected readonly columns = inject(UserColumns);
+
+  /**
+   * Each person's timeline: one line per dated thing about them, by date; on one date their grade changes, then
+   * claims, then holds, then retirements, then unretirements; within those, by the line's text.
+   */
+  protected readonly timelines = computed(() => {
+    const byPerson = new Map<string, { date: string; rank: number; seq: number; text: string }[]>();
+    const entries = (id: string) => {
+      let list = byPerson.get(id);
+      if (!list) byPerson.set(id, (list = []));
+      return list;
+    };
+    for (const p of this.people.list()) {
+      const list = entries(p.id);
+      (p.grades ?? []).forEach((g, i) => {
+        if (g.from) list.push({ date: g.from, rank: 0, seq: i, text: `${g.from} grade ${g.grade}` });
+      });
+      (p.holds ?? []).forEach((h, i) =>
+        list.push({ date: h.from, rank: 2, seq: i, text: h.to ? `${h.from} hold to ${h.to}` : `${h.from} hold` }),
+      );
+      (p.pastRetirements ?? []).forEach((r, i) => {
+        list.push({ date: r.from, rank: 3, seq: i, text: `${r.from} retired` });
+        list.push({ date: r.to, rank: 4, seq: i, text: `${r.to} unretired` });
+      });
+      if (p.retired && p.retiredFrom) {
+        list.push({ date: p.retiredFrom, rank: 3, seq: Number.MAX_SAFE_INTEGER, text: `${p.retiredFrom} retired` });
+      }
+    }
+    for (const c of this.claims.list()) {
+      if (!byPerson.has(c.personId)) continue;
+      entries(c.personId).push({ date: c.date, rank: 1, seq: Number(c.id), text: `${c.date} claim ${c.amount} ${c.status}` });
+    }
+    const timelines = new Map<string, string[]>();
+    for (const [id, list] of byPerson) {
+      list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || (a.text < b.text ? -1 : a.text > b.text ? 1 : a.seq - b.seq)));
+      timelines.set(id, list.map((e) => e.text));
+    }
+    return timelines;
+  });
   protected readonly columnChoices = COLUMNS;
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');

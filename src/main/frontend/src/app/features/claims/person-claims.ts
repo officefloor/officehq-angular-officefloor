@@ -1104,7 +1104,12 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       const message = reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.');
-      // The refusal shows once, on the form; the editor stays open for the user to cancel.
+      // The refusal shows once, on the form. A refused save closes the editor (releasing its lock, nothing saved),
+      // so the form is back to adding a claim.
+      if (id && this.editing() === id) {
+        this.reset();
+        this.release(id);
+      }
       this.error.set(message);
     } finally {
       this.busy.set(false);
