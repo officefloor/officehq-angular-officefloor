@@ -1,0 +1,64 @@
+{
+  "checkpoint": 226,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp226_preview-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "35669d3678d6d42020aa36fb5a31a07fcd2669d4",
+  "reset_sha": "",
+  "preagent_sha": "e033256212ab22a3c7084a06323a90557b57776a",
+  "prev_sha": "e033256212ab22a3c7084a06323a90557b57776a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.1214998,
+    "input_tokens": 90,
+    "output_tokens": 24943,
+    "cache_read_tokens": 3595079,
+    "cache_creation_tokens": 112908,
+    "num_turns": 46,
+    "duration_ms": 578331,
+    "duration_api_ms": 238343,
+    "model": "claude-opus-5-5",
+    "session_id": "89e39692-2823-42be-9e8f-4e994e100f13",
+    "stop_reason": "success",
+    "result_text": "I added the preview date. The main `preview date` test passes, and so do scenarios 2 and 3. **Scenario 1 still fails** on one audit line, for a reason unrelated to the preview.\n\n**The failure:** the test expects Ben's second statement to be `STATEMENT \u2026 name=Ben due-total=0.50 claims=0`, but the app writes `due-total=0.00`. Ben has no claims of his own; the 0.50 is his share of Cam's shared claim. The rollup counts shares (the test's ROLLUP line for Ben shows `due-total=0.50`), but the statement calculation in `statement/TakeStatement.java` only adds up the person's own claims. Scenario 1 never sets a preview, and taking a statement is a write request, which my change never touches. So this was already broken. I left it alone because it's a separate feature. I can fix it if you want, but that means deciding how a shared claim counts in a statement, including what the owner keeps.\n\n**What the preview does now:**\n- **Screen:** the entry is `preview-date`, with `preview-set` and `preview-clear` buttons; `sheet-preview` shows the date or nothing, and `preview-error` appears if no date is entered. Setting or clearing it re-reads the sheet.\n- **Figures:** every figure on the screen is worked out as if the sheet's today were the preview date. That includes the totals added up across child sheets, which are re-read at that date. When an as-of date is also set, the as-of date wins.\n- **Server:** the screen sends the preview date only when it reads data, never when it changes something. While answering a read, the server uses that date for what's \"in force\": a person's grade and terms, flags, settings, steward delegations and plan dates. I checked this directly: a grade change dated 2026-04-01 shows with a 2026-04-20 preview and not without one, and the stored today is unaffected.\n- **Changes:** every change still uses the sheet's real today. The preview never changes the stored today, so snapshots, scores and auto-closing don't run. Generating periods with blank dates now uses the real today, and the \"Blank: the sheet's today (\u2026)\" hints show the real date.\n- **Per user:** the preview is never stored. It's cleared when someone signs in and stays when they load a sheet.\n\n**Where the changes are:**\n- **Server:** two new files, `history/PreviewView.java` and `history/PreviewScope.java`. `SheetRepository`, `SettingsRepository` and `PersonRepository` now use the preview date when a read carries one.\n- **Front end:** a new `core/preview.ts`, plus changes to `app.config.ts`, `session.ts`, `consolidated.ts`, `tree-search.ts`, `home.ts`, `periods-panel.ts` and `people-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.1214998,
+        "num_turns": 46,
+        "duration_ms": 578331,
+        "duration_api_ms": 238343,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp226.agent.jsonl",
+  "agent_diff_file": "cp226.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
