@@ -24,10 +24,11 @@ public class ClaimShares {
         this.jdbc = jdbc;
     }
 
-    /** Gives the person a share of the claim. */
+    /** Gives the person a share of the claim, on the sheet's today. */
     public void add(String sheetId, long claimId, long personId, long shareBp) {
-        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share_bp) VALUES (?, ?, ?, ?)",
-                sheetId, claimId, personId, shareBp);
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share_bp, on_date)"
+                + " VALUES (?, ?, ?, ?, (SELECT s.today FROM sheet s WHERE s.id = ?))",
+                sheetId, claimId, personId, shareBp, sheetId);
     }
 
     /** The claim's shares, in the order added. */
@@ -38,11 +39,19 @@ public class ClaimShares {
 
     /** Every claim's shares on the sheet, in the order added, by claim id. */
     public Map<Long, List<Share>> bySheet(String sheetId) {
+        return bySheet(sheetId, null);
+    }
+
+    /** Every claim's shares on the sheet given on or before {@code upTo} (null: all), in the order added, by claim id. */
+    public Map<Long, List<Share>> bySheet(String sheetId, java.time.LocalDate upTo) {
         Map<Long, List<Share>> out = new HashMap<>();
-        jdbc.query("SELECT claim_id, person_id, share_bp FROM claim_share WHERE sheet_id = ? ORDER BY id",
-                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
-                        .computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
-                        .add(new Share(rs.getLong(2), rs.getLong(3))),
+        jdbc.query("SELECT claim_id, person_id, share_bp, on_date FROM claim_share WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    java.sql.Date on = rs.getDate(4);
+                    if (upTo != null && on != null && on.toLocalDate().isAfter(upTo)) return;
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Share(rs.getLong(2), rs.getLong(3)));
+                },
                 sheetId);
         return out;
     }

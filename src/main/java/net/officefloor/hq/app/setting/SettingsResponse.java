@@ -24,7 +24,7 @@ import java.util.List;
  * grade has of its own in force on the sheet's today, by grade (two decimals; a grade with none is left out;
  * clerk-limit-<grade> is dated too), and the mid and high score thresholds (whole numbers, not dated; "" when blank),
  * and the score log switch (not dated; "on", or "" when off), and the maximum of OPEN or PENDING claims a person
- * may have (a whole number, not dated; "" for none).
+ * may have (a whole number, not dated; "" for none), and the pending SLA in days (not dated; "" for none).
  */
 public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, String floor, String terms,
         String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
@@ -35,14 +35,14 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
         java.util.Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog,
-        String maxOpen) {
+        String maxOpen, String pendingSla) {
 
     /** These settings showing a parent sheet (null: none). */
     public SettingsResponse withParent(String parentId) {
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parentId == null ? "" : parentId, fiscalStartMonth, alertThreshold,
-                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen);
+                rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen, pendingSla);
     }
 
     /** These settings showing the sheet's proof kinds (not dated, so an as-of view shows the sheet's own). */
@@ -50,7 +50,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
-                escalateAfter, reviewSla, kinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen);
+                escalateAfter, reviewSla, kinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen, pendingSla);
     }
 
     /** These settings showing a fiscal year start month (not dated, so an as-of view shows the sheet's own). */
@@ -58,7 +58,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, String.valueOf(month), alertThreshold, rounding, reviewThreshold,
-                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen);
+                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen, pendingSla);
     }
 
     /** These settings showing the sheet's default grade (not dated, so an as-of view shows the sheet's own). */
@@ -66,7 +66,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
-                escalateAfter, reviewSla, proofKinds, grade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen);
+                escalateAfter, reviewSla, proofKinds, grade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog, maxOpen, pendingSla);
     }
 
     /** These settings showing the sheet's score thresholds (not dated, so an as-of view shows the sheet's own). */
@@ -75,7 +75,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
                 escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit,
-                mid == null ? "" : String.valueOf(mid), high == null ? "" : String.valueOf(high), scoreLog, maxOpen);
+                mid == null ? "" : String.valueOf(mid), high == null ? "" : String.valueOf(high), scoreLog, maxOpen, pendingSla);
     }
 
     /** These settings showing the sheet's score log switch (not dated, so an as-of view shows the sheet's own). */
@@ -83,7 +83,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
         return new SettingsResponse(clerkLimit, roles, floor, terms, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
-                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, on ? "on" : "", maxOpen);
+                escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, on ? "on" : "", maxOpen, pendingSla);
     }
 
     /** These settings showing the sheet's maximum of open claims per person (not dated, so an as-of view shows the sheet's own). */
@@ -92,7 +92,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 gradeTerms, cap, dated, proofThreshold, permissions, graceDays, delegations, noteThreshold, entryDate,
                 gradeGrace, gradeProofThreshold, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold,
                 escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerkLimit, scoreMid, scoreHigh, scoreLog,
-                max == null ? "" : String.valueOf(max));
+                max == null ? "" : String.valueOf(max), pendingSla);
     }
 
     /** A value recorded for a dated key: in force from its from-date (yyyy-mm-dd); its value as shown ("" for none). */
@@ -122,7 +122,8 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 repository.scoreMid(sheetId) == null ? "" : String.valueOf(repository.scoreMid(sheetId)),
                 repository.scoreHigh(sheetId) == null ? "" : String.valueOf(repository.scoreHigh(sheetId)),
                 repository.scoreLog(sheetId) ? "on" : "",
-                repository.maxOpen(sheetId) == null ? "" : String.valueOf(repository.maxOpen(sheetId)));
+                repository.maxOpen(sheetId) == null ? "" : String.valueOf(repository.maxOpen(sheetId)),
+                repository.pendingSla(sheetId) == null ? "" : String.valueOf(repository.pendingSla(sheetId)));
     }
 
     /**
@@ -161,7 +162,7 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
                 then.delegations(), SettingsRepository.money(then.valueOn("note-threshold", date)),
                 policyDateText(then.entryDate()), gradeGrace, gradeProofThreshold, SettingsRepository.money(then.pot()), "", "", "",
                 SettingsRepository.roundingText(then.rounding(date)),
-                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "", "", gradeClerkLimit, "", "", "", "");
+                SettingsRepository.money(then.valueOn("review-threshold", date)), "", "", "", "", gradeClerkLimit, "", "", "", "", "");
     }
 
     private static java.util.Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {

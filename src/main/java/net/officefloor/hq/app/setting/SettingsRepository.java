@@ -531,6 +531,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET review_sla_days = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's pending SLA in days (not dated); null when none. */
+    public Integer pendingSla(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT pending_sla_days FROM sheet WHERE id = ?",
+                (rs, i) -> (Integer) rs.getObject(1, Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Sets the sheet's pending SLA (null: none). */
+    public void setPendingSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET pending_sla_days = ? WHERE id = ?", days, sheetId);
+    }
+
     /** The sheet's maximum of OPEN or PENDING claims per person (not dated); null when none. */
     public Integer maxOpen(String sheetId) {
         List<Integer> found = jdbc.query("SELECT max_open FROM sheet WHERE id = ?",

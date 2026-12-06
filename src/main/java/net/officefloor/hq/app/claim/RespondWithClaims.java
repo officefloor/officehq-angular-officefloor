@@ -19,8 +19,8 @@ public class RespondWithClaims {
             ClaimRepository repository, ClaimLog log, ClaimLocks locks, SheetHistory history, ClaimComments comments, ClaimLines claimLines, ClaimShares shares,
             ObjectResponse<List<ClaimResponse>> response) {
         String sheet = sheetId.trim();
-        Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheet);
         LocalDate asOf = AsOfView.of(request);
+        Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheet, asOf);
         if (asOf != null) {
             SheetSnapshot then = history.asOfOrEmpty(sheet, asOf);
             Map<Long, List<String>> said = comments.linesBySheet(sheet, asOf);

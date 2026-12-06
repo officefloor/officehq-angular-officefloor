@@ -43,6 +43,15 @@ public record Person(long id, String sheetId, String name, String grade, long ve
                 baseTerms, datedTerms);
     }
 
+    /** This person as seen at a date: their own terms those in force on it. */
+    public Person withTermsOn(LocalDate date) {
+        Integer own = ownTermsOn(date);
+        if (java.util.Objects.equals(own, terms)) return this;
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotalCents, statementDate, retiredFrom,
+                holds, patronIds, grades, own, contact, aliases, originSheetId, pastRetirements, tags, snapshots, statementLines,
+                baseTerms, datedTerms);
+    }
+
     /** The grade in force on a date: the one with the latest from-date on or before it. */
     public String gradeOn(LocalDate date) {
         String g = GradeFrom.inForce(grades, date);

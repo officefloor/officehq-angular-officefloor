@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, overdue, reviewLate } from '../../core/claims';
+import { CLAIM_AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, shownTags, overdue, reviewLate, pendingLate } from '../../core/claims';
 import { GradeFrom, People, gradeIn } from '../../core/people';
 import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
@@ -106,6 +106,7 @@ import { AuditLog } from '../../core/audit-log';
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periods.containing(c.dueBy)?.name ?? '' }}</span>
           — review late <span data-testid="claim-review-late">{{ isReviewLate(c) ? 'yes' : 'no' }}</span>
+          — pending late <span data-testid="claim-pending-late">{{ isPendingLate(c) ? 'yes' : 'no' }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>
@@ -481,6 +482,11 @@ export class PersonClaims {
   /** Whether the claim is REVIEW and its review day plus the sheet's review SLA is before the sheet's today. */
   protected isReviewLate(c: Claim): boolean {
     return reviewLate(c, this.session.sheet()?.today ?? '', this.settings.current().reviewSla ?? '');
+  }
+
+  /** Whether the claim is PENDING and its pending day plus the sheet's pending SLA is before the sheet's today. */
+  protected isPendingLate(c: Claim): boolean {
+    return pendingLate(c, this.session.sheet()?.today ?? '', this.settings.current().pendingSla ?? '');
   }
 
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */

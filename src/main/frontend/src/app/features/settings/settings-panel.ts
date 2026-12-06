@@ -123,6 +123,13 @@ import {
         }
       </p>
       <p>
+        Pending SLA (days):
+        <span data-testid="setting-pending-sla-current">{{ settings.current().pendingSla ?? '' }}</span>
+        @if (!settings.current().pendingSla) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Max open claims per person:
         <span data-testid="setting-max-open-current">{{ settings.current().maxOpen ?? '' }}</span>
         @if (!settings.current().maxOpen) {
@@ -427,6 +434,17 @@ import {
           [value]="reviewSla()"
           (input)="reviewSla.set(value($event)); reviewSlaTouched.set(true); settingsError.set('')"
           (focus)="reviewSlaTouched.set(true)"
+        />
+        <label for="setting-pending-sla"
+          >Pending SLA (a PENDING claim is late once the day it went to pending plus this many days is before the sheet's today; blank: none)</label
+        >
+        <input
+          id="setting-pending-sla"
+          inputmode="numeric"
+          data-testid="setting-pending-sla"
+          [value]="pendingSla()"
+          (input)="pendingSla.set(value($event)); pendingSlaTouched.set(true); settingsError.set('')"
+          (focus)="pendingSlaTouched.set(true)"
         />
         <label for="setting-max-open"
           >Max open claims per person (opening one more OPEN or PENDING claim is refused; whole number; blank: none)</label
@@ -774,6 +792,9 @@ export class SettingsPanel {
   protected readonly reviewSla = signal('');
   /** The review SLA was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly pendingSla = signal('');
+  /** The pending SLA was typed into, or focused (clearing an already blank one still saves it). */
+  protected readonly pendingSlaTouched = signal(false);
   protected readonly maxOpen = signal('');
   /** The maximum of open claims was typed into, or focused (clearing an already blank one still saves it). */
   protected readonly maxOpenTouched = signal(false);
@@ -950,6 +971,8 @@ export class SettingsPanel {
     const saveEscalateAfter = this.escalateAfterTouched();
     const reviewSla = this.reviewSla().trim();
     const saveReviewSla = this.reviewSlaTouched();
+    const pendingSla = this.pendingSla().trim();
+    const savePendingSla = this.pendingSlaTouched();
     const maxOpen = this.maxOpen().trim();
     const saveMaxOpen = this.maxOpenTouched();
     const scoreMid = this.scoreMid().trim();
@@ -997,6 +1020,7 @@ export class SettingsPanel {
         !saveGraceDays &&
         !saveEscalateAfter &&
         !saveReviewSla &&
+        !savePendingSla &&
         !saveMaxOpen &&
         !saveScoreMid &&
         !saveScoreHigh &&
@@ -1096,6 +1120,10 @@ export class SettingsPanel {
     }
     if (saveReviewSla && !GRACE_DAYS_PATTERN.test(reviewSla)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank.');
+      return;
+    }
+    if (savePendingSla && !GRACE_DAYS_PATTERN.test(pendingSla)) {
+      this.settingsError.set('The pending SLA must be a whole number of days, 0 or more, or blank.');
       return;
     }
     if (saveMaxOpen && !GRACE_DAYS_PATTERN.test(maxOpen)) {
@@ -1244,6 +1272,11 @@ export class SettingsPanel {
         await this.settings.setReviewSla(sheet.id, user, reviewSla);
         this.reviewSla.set('');
         this.reviewSlaTouched.set(false);
+      }
+      if (savePendingSla) {
+        await this.settings.setPendingSla(sheet.id, user, pendingSla);
+        this.pendingSla.set('');
+        this.pendingSlaTouched.set(false);
       }
       if (saveMaxOpen) {
         await this.settings.setMaxOpen(sheet.id, user, maxOpen);

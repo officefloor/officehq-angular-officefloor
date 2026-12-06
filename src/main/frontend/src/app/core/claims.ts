@@ -159,6 +159,25 @@ export function reviewLate(c: Claim, today: string, sla: string): boolean {
 }
 
 /**
+ * The claim's pending day (yyyy-mm-dd): the sheet's today when it last went to PENDING, from its status log; "" when
+ * it never did.
+ */
+export function pendingDay(c: Claim): string {
+  const line = [...(c.log ?? [])].reverse().find((l) => l.startsWith('PENDING '));
+  return line?.match(/ on (\d{4}-\d{2}-\d{2})/)?.[1] ?? '';
+}
+
+/**
+ * Whether a claim is pending-late: it is PENDING, the sheet has a pending SLA ("" for none: never late), and its
+ * pending day plus the SLA days is before the sheet's today.
+ */
+export function pendingLate(c: Claim, today: string, sla: string): boolean {
+  if (c.status !== 'PENDING' || !today || !/^\d+$/.test(sla ?? '')) return false;
+  const day = pendingDay(c);
+  return !!day && plusDays(day, parseInt(sla, 10)) < today;
+}
+
+/**
  * Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) plus
  * its grace days (those of its person's grade in force on its date; 0 for none) is before the sheet's today.
  */

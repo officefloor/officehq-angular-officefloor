@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Crews } from './crews';
-import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, reviewLate, tagsOf } from './claims';
+import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, pendingLate, reviewLate, tagsOf } from './claims';
 import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Openings } from './openings';
@@ -227,6 +227,13 @@ export class Figures {
     const today = this.session.sheet()?.today ?? '';
     const sla = this.settings.current().reviewSla ?? '';
     return this.claims.list().filter((c) => reviewLate(c, today, sla)).length;
+  });
+
+  /** How many claims on the sheet are pending-late (PENDING past the sheet's pending SLA). */
+  readonly pendingLateCount = computed(() => {
+    const today = this.session.sheet()?.today ?? '';
+    const sla = this.settings.current().pendingSla ?? '';
+    return this.claims.list().filter((c) => pendingLate(c, today, sla)).length;
   });
 
   /**
