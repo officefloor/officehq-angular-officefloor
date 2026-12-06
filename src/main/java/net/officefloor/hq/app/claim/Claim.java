@@ -99,6 +99,11 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return new Claim(id, sheetId, personId, amountCents, next, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
     }
 
+    /** The same claim due by another date. */
+    public Claim withDueBy(LocalDate next) {
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, next, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);
+    }
+
     /** The same claim with another proofs count. */
     public Claim withProofs(int next) {
         return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, openedBy, stated, statedDueCents, corrects, dueBy, deferredUntil, next, splitFrom, lateEntry, remindedOn, ref, tags, mark, waived, held);

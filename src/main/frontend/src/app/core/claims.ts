@@ -750,6 +750,21 @@ export class Claims {
   }
 
   /**
+   * A steward sets a DRAFT, OPEN or PENDING claim's due-by directly (it stays as set: a later holiday does not move
+   * it); rejects (and changes nothing) when refused. Re-reads the claims so its due-by, period and figures show.
+   */
+  async setDueBy(sheetId: string, user: string, id: string, dueBy: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/due-by`,
+        { dueBy },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
    * A steward re-dates an OPEN or PENDING claim; rejects (and changes nothing) when refused. Re-reads the claims
    * so its new date, period and number show.
    */

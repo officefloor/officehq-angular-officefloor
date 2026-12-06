@@ -206,6 +206,16 @@ import { AuditLog } from '../../core/audit-log';
           />
           <button type="button" data-testid="claim-redate" (click)="redate(c)"
             [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date">Re-date</button>
+          <label [for]="'claim-due-by-new-' + c.id">New due-by</label>
+          <input
+            [id]="'claim-due-by-new-' + c.id"
+            type="date"
+            data-testid="claim-due-by-new"
+            [value]="newDueBy()[c.id] ?? ''"
+            (input)="setNewDueBy(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-set-due-by" (click)="setDueBy(c)"
+            [attr.aria-label]="'Set due-by of claim of ' + c.amount + ' on ' + c.date">Set due-by</button>
           <label [for]="'claim-split-amount-' + c.id">Split off</label>
           <input
             [id]="'claim-split-amount-' + c.id"
@@ -432,6 +442,8 @@ export class PersonClaims {
   protected readonly reviewUser = signal<Record<string, string>>({});
   /** The new date typed to re-date a claim to, by claim id. */
   protected readonly newDate = signal<Record<string, string>>({});
+  /** The due-by typed to set a claim's due-by to, by claim id. */
+  protected readonly newDueBy = signal<Record<string, string>>({});
   /** The amount typed to part-settle off a claim, by claim id. */
   protected readonly settlePartAmount = signal<Record<string, string>>({});
   /** The amount typed to split off a claim, by claim id. */
@@ -707,6 +719,35 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(c.id, reason || 'The review could not be assigned.');
+    }
+  }
+
+  /** Keeps the due-by typed for a claim; typing clears the row's error. */
+  protected setNewDueBy(id: string, text: string): void {
+    this.newDueBy.update((m) => ({ ...m, [id]: text }));
+    this.setRowError(id, '');
+  }
+
+  /** Sets a claim's due-by to the date typed for it (a steward only); a refusal shows the error on its row. */
+  protected async setDueBy(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const dueBy = (this.newDueBy()[c.id] ?? '').trim();
+    if (!dueBy) {
+      this.setRowError(c.id, 'Choose the new due-by for the claim.');
+      return;
+    }
+    try {
+      await this.store.setDueBy(sheet.id, this.session.user() ?? '', c.id, dueBy);
+      this.newDueBy.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || "The claim's due-by could not be set.");
     }
   }
 

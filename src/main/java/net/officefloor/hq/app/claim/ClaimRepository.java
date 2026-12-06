@@ -219,7 +219,7 @@ public class ClaimRepository {
     public int refixDueBys(String sheetId, LocalDate from, java.util.Set<LocalDate> holidays) {
         record Due(long id, LocalDate date, LocalDate dueBy, int terms) {}
         List<Due> due = jdbc.query("SELECT id, claim_date, due_by, terms FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ?",
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND NOT due_by_set AND due_by >= ?",
                 (rs, i) -> new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
                         rs.getInt(4)), sheetId, Date.valueOf(from));
         int moved = 0;
@@ -246,6 +246,15 @@ public class ClaimRepository {
     /** Holds (true) or releases (false) a claim. */
     public void setHeld(long id, boolean held) {
         jdbc.update("UPDATE claim SET held = ? WHERE id = ?", held, id);
+    }
+
+    /**
+     * Sets a claim's due-by directly (a steward's override), so long as it is still in the status and due by the
+     * date it was; from then on a holiday added does not move it. False (and nothing changed) when it changed meanwhile.
+     */
+    public boolean setDueBy(Claim claim, LocalDate dueBy) {
+        return jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND status = ? AND due_by = ?",
+                Date.valueOf(dueBy), claim.id(), claim.status().name(), Date.valueOf(claim.dueBy())) == 1;
     }
 
     /** Waives a claim's late charge. */
