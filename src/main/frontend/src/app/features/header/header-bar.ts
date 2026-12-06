@@ -14,7 +14,7 @@ import { Settings } from '../../core/settings';
 // many claims on the sheet and all its descendant sheets are PENDING and REVIEW, and how many counted claims on them
 // are overdue (each descendant as the consolidated figures read it); under an as-of date, as
 // they stood then, for the role the user had then. Every user also sees the due-totals of the people they watch,
-// added up (0.00 when watching no one).
+// added up (0.00 when watching no one), and the current policy version (the number of policy versions made).
 @Component({
   selector: 'app-header-bar',
   template: `
@@ -57,6 +57,10 @@ import { Settings } from '../../core/settings';
         <div>
           <dt>Watched due total</dt>
           <dd data-testid="watched-due-total">{{ money(watchedDue()) }}</dd>
+        </div>
+        <div>
+          <dt>Policy version</dt>
+          <dd data-testid="policy-version">{{ settings.policyVersion() }}</dd>
         </div>
       </dl>
       <dl class="counters" aria-label="Consolidated with descendant sheets">
@@ -125,7 +129,7 @@ export class HeaderBar {
   protected readonly consolidated = inject(Consolidated);
   private readonly session = inject(Session);
   private readonly claims = inject(Claims);
-  private readonly settings = inject(Settings);
+  protected readonly settings = inject(Settings);
   protected readonly money = money;
 
   /** The person on the sheet whose name or an alias is the signed-in user's name, compared ignoring case; none when no such person. */

@@ -102,6 +102,7 @@ import { AuditLog } from '../../core/audit-log';
           @if (c.ref) {<span> ref </span>}<span data-testid="claim-ref">{{ c.ref }}</span>
           @if (c.tags) {<span> tags </span>}<span data-testid="claim-tags">{{ shownTags(c) }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — policy <span data-testid="claim-policy">{{ settings.policyVersionOn(c.date) }}</span>
           — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
           — overdue <span data-testid="claim-overdue">{{ isOverdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periods.containing(c.dueBy)?.name ?? '' }}</span>

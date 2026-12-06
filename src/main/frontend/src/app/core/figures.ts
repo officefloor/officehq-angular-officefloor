@@ -243,7 +243,7 @@ export class Figures {
    * no figure adds nothing). 0 with nothing
    * that counts. null (n/a) when their grade in force on the sheet's today has no rate, unless a settled or
    * stated claim keeps a figure, or a claim has a live figure at another grade it was in on its date or dated on or before today.
-   * At most the sheet's cap less their cut total (not below 0), when it has one (an n/a due-total is not capped).
+   * At most their cap (see personCap) less their cut total (not below 0), when it has one (an n/a due-total is not capped).
    */
   /** Each crew's due-total in cents, by crew name: the lead's and the members' due-totals added up, n/a skipped. */
   readonly crewDues = computed(() => {
@@ -314,9 +314,19 @@ export class Figures {
     return { taken, held };
   });
 
+  /**
+   * A person's cap in cents: the one in force on the date of their latest claim that counts (the sheet's today
+   * when none does); null when there is none.
+   */
+  personCap(p: Person): number | null {
+    let latest = '';
+    for (const c of this.claims.countedByPerson().get(p.id) ?? []) if (c.date > latest) latest = c.date;
+    return this.settings.capCentsOn(latest || (this.session.sheet()?.today ?? ''));
+  }
+
   personDue(p: Person): number | null {
     const sum = this.personSum(p);
-    const cap = this.settings.capCents();
+    const cap = this.personCap(p);
     return sum === null || cap === null ? sum : Math.min(sum, Math.max(0, cap - this.personCut(p)));
   }
 
@@ -327,7 +337,7 @@ export class Figures {
    */
   personExcess(p: Person): number {
     const sum = this.personSum(p);
-    const cap = this.settings.capCents();
+    const cap = this.personCap(p);
     return sum === null || cap === null ? 0 : Math.max(0, sum - Math.max(0, cap - this.personCut(p)));
   }
 

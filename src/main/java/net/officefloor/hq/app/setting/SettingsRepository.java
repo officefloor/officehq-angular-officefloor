@@ -169,6 +169,33 @@ public class SettingsRepository {
     private void record(String sheetId, String key, java.time.LocalDate from, Long value) {
         jdbc.update("MERGE INTO setting_value (sheet_id, setting_key, from_date, value_num) KEY (sheet_id, setting_key, from_date)"
                 + " VALUES (?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value);
+        version(sheetId, key, from);
+    }
+
+    /** The settings versioned together as the sheet's policy. */
+    public static final java.util.Set<String> POLICY_KEYS =
+            java.util.Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
+
+    /** Records a new policy version: a change to a policy setting from a date (null: none, in force always). */
+    private void version(String sheetId, String key, java.time.LocalDate from) {
+        if (!POLICY_KEYS.contains(key)) return;
+        jdbc.update("INSERT INTO policy_version (sheet_id, setting_key, from_date) VALUES (?, ?, ?)", sheetId, key,
+                from == null ? null : java.sql.Date.valueOf(from));
+    }
+
+    /** The from-date (yyyy-mm-dd; "" for none) of each of the sheet's policy versions, version 1 first. */
+    public List<String> policyVersions(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> rs.getDate(1) == null ? "" : rs.getDate(1).toLocalDate().toString(), sheetId);
+    }
+
+    /** The policy version in force on a date: the number of versions whose from-date is on or before it (none: always). */
+    public static int policyVersionOn(List<String> versions, java.time.LocalDate date) {
+        int n = 0;
+        for (String from : versions) {
+            if (from == null || from.isEmpty() || !java.time.LocalDate.parse(from).isAfter(date)) n++;
+        }
+        return n;
     }
 
     /** A recorded value of a dated key: from its from-date (yyyy-mm-dd), its value (null: none). */
@@ -199,12 +226,12 @@ public class SettingsRepository {
     }
 
     /**
-     * The clerk limit in force for a person of a grade: the grade's own in force on the sheet's today when one is
-     * set, else the sheet's; null when neither is.
+     * The clerk limit in force for a claim of a grade dated {@code date}: the grade's own in force then when one
+     * is set, else the sheet's then; null when neither is.
      */
-    public Long clerkLimitFor(String sheetId, String grade) {
-        Long own = grade == null ? null : gradeClerkLimit(sheetId, grade, today(sheetId));
-        return own != null ? own : clerkLimit(sheetId);
+    public Long clerkLimitFor(String sheetId, String grade, java.time.LocalDate date) {
+        Long own = grade == null ? null : gradeClerkLimit(sheetId, grade, date);
+        return own != null ? own : valueOrNone(sheetId, "clerk-limit", date);
     }
 
     /** The clerk limit each grade has of its own in force on the sheet's today, in cents, by grade (none left out). */
@@ -315,6 +342,11 @@ public class SettingsRepository {
     /** The sheet's cap in cents in force on its today: a person's due-total is at most it; null when there is none. */
     public Long cap(String sheetId) {
         return valueOrNone(sheetId, "cap", today(sheetId));
+    }
+
+    /** The sheet's cap in cents in force on a date; null when there is none. */
+    public Long cap(String sheetId, java.time.LocalDate date) {
+        return valueOrNone(sheetId, "cap", date);
     }
 
     /** Records the sheet's cap in cents (null: none) from a date. */

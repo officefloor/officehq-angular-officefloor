@@ -88,6 +88,11 @@ export interface SheetSettings {
   alertThreshold?: string;
   /** The rounding mode in force on the sheet's today (half-up or half-even); "" for none: claims round by the policy date. */
   rounding?: string;
+  /**
+   * The from-date (yyyy-mm-dd; "" for none) of each policy version, version 1 first: every change to the rounding
+   * mode, the floor, the cap, the terms, the late percent or the clerk limit is a new version.
+   */
+  policyVersions?: string[];
 }
 
 /** A delegation of the steward role: the user acts as a steward while the sheet's today is from `from` to `to`, inclusive. */
@@ -187,6 +192,7 @@ const EMPTY: SheetSettings = {
   fiscalStartMonth: '1',
   alertThreshold: '',
   rounding: '',
+  policyVersions: [],
 };
 
 /** The fiscal year start month: a whole month from 1 to 12. */
@@ -662,13 +668,24 @@ export class Settings {
     return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
   });
 
-  /** The cap in cents; null when there is none. */
-  readonly capCents = computed(() => {
-    const cap = this.current().cap;
+  /** The cap in cents in force on a date; null when there is none. */
+  capCentsOn(date: string): number | null {
+    const cap = this.valueOn('cap', date);
     if (!cap) return null;
     const [whole, frac = ''] = cap.split('.');
     return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
-  });
+  }
+
+  /** The current policy version: the number of policy versions made (0 before any). */
+  readonly policyVersion = computed(() => this.current().policyVersions?.length ?? 0);
+
+  /**
+   * The policy version in force on a date: the number of versions whose from-date is on or before it (a version
+   * with no from-date counts always).
+   */
+  policyVersionOn(date: string): number {
+    return (this.current().policyVersions ?? []).filter((from) => !from || from <= date).length;
+  }
 
   /** Sets the cap ("" none); rejects (and changes nothing) when refused. */
   async setCap(sheetId: string, user: string, value: string, from = ''): Promise<void> {

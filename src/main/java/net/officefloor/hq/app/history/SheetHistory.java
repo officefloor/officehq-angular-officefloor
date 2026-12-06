@@ -75,7 +75,8 @@ public class SheetHistory {
                 new TreeMap<>(settings.permissions(sheetId)), settings.periodNumberingFrom(sheetId),
                 settings.graceDays(sheetId), new ArrayList<>(settings.delegations(sheetId)), watching,
                 sheets.isArchived(sheetId), settings.entryDate(sheetId),
-                new HashMap<>(claims.voidReasons(sheetId)), settings.pot(sheetId), new ArrayList<>(pools.list(sheetId)));
+                new HashMap<>(claims.voidReasons(sheetId)), settings.pot(sheetId), new ArrayList<>(pools.list(sheetId)),
+                new ArrayList<>(settings.policyVersions(sheetId)));
         jdbc.update("INSERT INTO sheet_snapshot (sheet_id, today, data) VALUES (?, ?, ?)", sheetId,
                 Date.valueOf(today), serialize(snapshot));
     }

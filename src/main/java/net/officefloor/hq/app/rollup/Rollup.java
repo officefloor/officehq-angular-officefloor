@@ -58,8 +58,7 @@ public class Rollup {
         LocalDate today = todays.get(0);
         List<Rate> rateList = rates.effective(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
-        Long cap = settings.cap(sheetId);
-        Map<Long, Long> cutBy = cap == null ? Map.of() : poolCuts.byPerson(sheetId, today);
+        Map<Long, Long> cutBy = poolCuts.byPerson(sheetId, today);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, List<ClaimShares.Share>> shared = shares.bySheet(sheetId);
         List<Person> personList = people.list(sheetId);
@@ -70,6 +69,8 @@ public class Rollup {
         Map<Long, Long> claimedBy = new java.util.HashMap<>();
         Map<Long, Long> overdueBy = new java.util.HashMap<>();
         Map<Long, Integer> overdueCountBy = new java.util.HashMap<>();
+        // the date of each person's latest claim that counts: their cap is the one in force on it
+        Map<Long, LocalDate> latestBy = new java.util.HashMap<>();
         for (Person p : personList) {
             long claimed = 0;
             long overdue = 0;
@@ -80,6 +81,7 @@ public class Rollup {
                 if (c.personId() != p.id() || !p.countsClaimed(c, today)) continue;
                 if (!c.correctsAnother()) claimed += c.amountCents();
                 if (!p.countsLive(c, today)) continue;
+                latestBy.merge(p.id(), c.date(), (a, b) -> a.isAfter(b) ? a : b);
                 boolean halfUp = c.roundsHalfUp(claimList, policy, settings.rounding(sheetId, c.date()));
                 Long live = Rate.forClaim(rateList, p.gradeOn(c.date()), c.date(), c.addedMark())
                         .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
@@ -133,6 +135,7 @@ public class Rollup {
         for (Person p : personList) {
             long[] sum = sums.get(p.id());
             boolean kept = keeps.getOrDefault(p.id(), false);
+            Long cap = settings.cap(sheetId, latestBy.getOrDefault(p.id(), today));
             Long personDue = net.officefloor.hq.app.setting.Cap.capped(
                     !kept && Rate.inForce(rateList, p.gradeOn(today), today).isEmpty() ? null : sum[0],
                     net.officefloor.hq.app.setting.Cap.less(cap, cutBy.getOrDefault(p.id(), 0L)));

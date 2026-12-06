@@ -60,7 +60,7 @@ public class SettleClaim {
             net.officefloor.hq.app.person.Person person = people.find(claim.sheetId(), claim.personId());
             java.time.LocalDate today = settings.sheetToday(claim.sheetId());
             String grade = person == null || today == null ? null : person.gradeOn(today);
-            Long limit = settings.clerkLimitFor(claim.sheetId(), grade);
+            Long limit = settings.clerkLimitFor(claim.sheetId(), grade, claim.date());
             if (limit != null && due > limit) {
                 return ClaimStatusChange.to(claim, ClaimStatus.PENDING, repository);
             }

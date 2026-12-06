@@ -43,12 +43,14 @@ public class TakeStatement {
         long total = 0;
         boolean kept = false;
         int counted = 0;
+        LocalDate latest = null;
         List<Claim> personClaims = claims.listForPerson(person.sheetId(), person.id());
         for (Claim c : personClaims) {
             if (!person.countsLive(c, today)) {
                 if (c.stated()) claims.setStated(c.id(), false, null);
                 continue;
             }
+            if (latest == null || c.date().isAfter(latest)) latest = c.date();
             boolean halfUp = c.roundsHalfUp(personClaims, policy, settings.rounding(person.sheetId(), c.date()));
             Long live = Rate.forClaim(rates, person.gradeOn(c.date()), c.date(), c.addedMark())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
@@ -62,7 +64,7 @@ public class TakeStatement {
         }
         Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
                 !kept && Rate.inForce(rates, person.gradeOn(today), today).isEmpty() ? null : total,
-                settings.cap(person.sheetId()));
+                settings.cap(person.sheetId(), latest == null ? today : latest));
         people.recordStatement(person.id(), dueTotal, today);
         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, counted, null);
     }
@@ -85,8 +87,10 @@ public class TakeStatement {
         long total = 0;
         boolean kept = false;
         Map<Long, Long> bound = new HashMap<>();
+        LocalDate latest = null;
         for (Claim c : theirs) {
             if (!was.countsLive(c, date)) continue;
+            if (latest == null || c.date().isAfter(latest)) latest = c.date();
             boolean halfUp = c.roundsHalfUp(theirs, policy, then.rounding(c.date()));
             Long live = Rate.forClaim(rates, was.gradeOn(c.date()), c.date(), c.addedMark())
                     .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints(), halfUp)).orElse(null);
@@ -105,7 +109,7 @@ public class TakeStatement {
             }
         }
         Long dueTotal = net.officefloor.hq.app.setting.Cap.capped(
-                !kept && Rate.inForce(rates, was.gradeOn(date), date).isEmpty() ? null : total, then.cap(date));
+                !kept && Rate.inForce(rates, was.gradeOn(date), date).isEmpty() ? null : total, then.cap(latest == null ? date : latest));
         people.recordStatement(person.id(), dueTotal, date, today);
         return new Statement(people.find(person.sheetId(), person.id()), dueTotal, bound.size(), date);
     }
