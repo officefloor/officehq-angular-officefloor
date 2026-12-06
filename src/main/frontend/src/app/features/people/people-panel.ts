@@ -474,6 +474,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               — due
               <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
             }
+            @let statusCounts = claims.statusCountsByPerson().get(p.id);
+            — open claims <span data-testid="person-claims-OPEN-count">{{ statusCounts?.get('OPEN') ?? 0 }}</span>
+            — settled claims <span data-testid="person-claims-SETTLED-count">{{ statusCounts?.get('SETTLED') ?? 0 }}</span>
             — score <span data-testid="person-score">{{ score(p) }}</span>
             — band <span data-testid="person-band">{{ band(p) }}</span>
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>

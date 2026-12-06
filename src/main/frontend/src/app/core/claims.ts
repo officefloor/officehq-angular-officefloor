@@ -365,6 +365,17 @@ export class Claims {
     return out;
   });
 
+  /** Each person's number of claims per status, by person id. */
+  readonly statusCountsByPerson = computed(() => {
+    const out = new Map<string, Map<string, number>>();
+    for (const c of this.list()) {
+      const counts = out.get(c.personId) ?? new Map<string, number>();
+      counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
+      out.set(c.personId, counts);
+    }
+    return out;
+  });
+
   /** Each person's counted claims (OPEN and SETTLED), by person id. */
   readonly countedByPerson = computed(() => {
     const out = new Map<string, Claim[]>();
