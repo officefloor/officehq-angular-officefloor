@@ -1,0 +1,139 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index fd4ea5735..c61bd89ce 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -127,11 +127,13 @@ export function keepsFigure(c: Claim): boolean {
+ }
+ 
+ /**
+- * Whether a claim is deferred on the sheet's today: it is OPEN with a deferred-until date after today. Until then
+- * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
++ * Whether a claim is deferred on the sheet's today: it is OPEN (or SETTLED while bound) with a deferred-until date
++ * after today, and not bound by a statement. Until then it counts in no total, is not overdue, cannot be settled and
++ * is left unbound by a statement. A claim a statement has bound keeps counting (and can be settled) while bound: its
++ * deferral takes effect only once the binding ends.
+  */
+ export function deferred(c: Claim, today: string): boolean {
+-  return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
++  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated && !!c.deferredUntil && !!today && today < c.deferredUntil;
+ }
+ 
+ /** A date (yyyy-mm-dd) plus a number of days. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 60d52fa06..1862fe7d2 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -514,11 +514,12 @@ export class PersonClaims {
+ 
+   /**
+    * Whether the row shows the claim as deferred: its deferred-until date is after the sheet's today, whatever its
+-   * status (a claim voided while deferred still shows it). Only an OPEN one is left out of the totals (see deferred).
++   * status (a claim voided while deferred still shows it), unless a statement binds it (the deferral takes effect only
++   * once the binding ends). Only an OPEN or SETTLED one is left out of the totals (see deferred).
+    */
+   protected isDeferred(c: Claim): boolean {
+     const today = this.session.sheet()?.today ?? '';
+-    return !!c.deferredUntil && !!today && today < c.deferredUntil;
++    return !c.stated && !!c.deferredUntil && !!today && today < c.deferredUntil;
+   }
+ 
+   protected setSettleDate(id: string, on: string): void {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index 6fe97726e..fa69e0f79 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -15,6 +15,8 @@ import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
++import org.springframework.transaction.PlatformTransactionManager;
++import org.springframework.transaction.support.TransactionTemplate;
+ 
+ /**
+  * Takes each checked line in paste order: a line that adds a claim adds it exactly as the claim form does (due by
+@@ -28,7 +30,7 @@ public class AddPastedClaims {
+     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
+             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
+             Audit audit, HolidayRepository holidays, PeriodRepository periods, SheetRepository sheets,
+-            RateRepository rates, Rollup rollup, ClaimLocks locks)
++            RateRepository rates, Rollup rollup, ClaimLocks locks, PlatformTransactionManager transactions)
+             throws InvalidClaimStatusException, ClaimInClosedPeriodException {
+         String user = AuditLine.user(request);
+         if (!settings.allowed(sheet.id(), user, "open")) {
+@@ -37,18 +39,30 @@ public class AddPastedClaims {
+         }
+         audit.hold();
+         try {
+-            for (PastedClaim line : pasted.lines()) {
+-                Figures before = rollup.figures(sheet.id());
+-                Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people, audit,
+-                        holidays) : edit(line, repository, user, people, audit, locks);
+-                ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
+-                NoteCheck.check(claim, repository, people, rates, settings, sheets);
+-                Claim opened = OpenClaim.openOrReview(claim, repository, user, sheets, settings, periods, people, rates);
+-                log.record(opened, user);
+-                ClaimAudit.recordOpened(audit, opened, user, people);
+-                rollup.record(sheet.id(), user, before);
+-            }
+-        } catch (InvalidClaimStatusException | ClaimInClosedPeriodException | RuntimeException e) {
++            // One database transaction for the whole paste, so a refused line undoes the lines written before it.
++            new TransactionTemplate(transactions).executeWithoutResult(status -> {
++                try {
++                    for (PastedClaim line : pasted.lines()) {
++                        Figures before = rollup.figures(sheet.id());
++                        Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people,
++                                audit, holidays) : edit(line, repository, user, people, audit, locks);
++                        ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
++                        NoteCheck.check(claim, repository, people, rates, settings, sheets);
++                        Claim opened = OpenClaim.openOrReview(claim, repository, user, sheets, settings, periods,
++                                people, rates);
++                        log.record(opened, user);
++                        ClaimAudit.recordOpened(audit, opened, user, people);
++                        rollup.record(sheet.id(), user, before);
++                    }
++                } catch (InvalidClaimStatusException | ClaimInClosedPeriodException e) {
++                    throw new Refused(e);
++                }
++            });
++        } catch (Refused r) {
++            audit.discard();
++            if (r.getCause() instanceof InvalidClaimStatusException e) throw e;
++            throw (ClaimInClosedPeriodException) r.getCause();
++        } catch (RuntimeException e) {
+             audit.discard();
+             throw e;
+         }
+@@ -92,4 +106,11 @@ public class AddPastedClaims {
+         if (changed) ClaimAudit.record(audit, "CLAIM_EDITED", updated, user, people);
+         return updated;
+     }
++
++    /** Carries a refusal out of the transaction (rolling it back) to be thrown again as it was. */
++    private static final class Refused extends RuntimeException {
++        Refused(Exception cause) {
++            super(cause);
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 34f631f09..3ef294728 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -162,11 +162,14 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+     }
+ 
+     /**
+-     * Whether the claim is deferred on {@code today}: it is OPEN with a deferred-until date after today. Until then
+-     * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
++     * Whether the claim is deferred on {@code today}: it is OPEN (or SETTLED while it was bound) with a deferred-until
++     * date after today, and not bound by a statement. Until then it counts in no total, is not overdue, cannot be
++     * settled and is left unbound by a statement. A claim a statement has bound keeps counting (and can be settled)
++     * while bound: its deferral takes effect only once the binding ends.
+      */
+     public boolean deferredOn(LocalDate today) {
+-        return status == ClaimStatus.OPEN && deferredUntil != null && today.isBefore(deferredUntil);
++        return (status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED) && !stated && deferredUntil != null
++                && today.isBefore(deferredUntil);
+     }
+ 
+     /** The same claim deferred until another date. */
