@@ -100,7 +100,7 @@ export interface Delegation {
 }
 
 /** The actions the permission matrix covers. */
-export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 
 /** The roles allowed each action while its permission entry is blank. */
 export const DEFAULT_PERMISSIONS: Record<string, string> = {
@@ -110,6 +110,7 @@ export const DEFAULT_PERMISSIONS: Record<string, string> = {
   reassign: 'steward',
   close: 'clerk,steward',
   reopen: 'steward',
+  today: 'clerk,steward',
 };
 
 /** A comma separated list of roles (clerk, steward), or blank. */

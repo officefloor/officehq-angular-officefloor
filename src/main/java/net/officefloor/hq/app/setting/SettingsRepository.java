@@ -92,7 +92,7 @@ public class SettingsRepository {
     }
 
     /** The actions the permission matrix covers, in the order shown. */
-    public static final List<String> PERMISSION_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> PERMISSION_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     /** The roles allowed an action when the sheet's permission matrix leaves it blank. */
     public static String defaultRoles(String action) {

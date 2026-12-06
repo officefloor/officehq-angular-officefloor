@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Reads an entry of the permission matrix: the action (open, settle, void, reassign, close or reopen) and the
+ * Reads an entry of the permission matrix: the action (open, settle, void, reassign, close, reopen or today) and the
  * roles that may take it, a comma separated list of clerk and steward (blank: the standing rule). Refuses any
  * other action or role.
  */
