@@ -154,6 +154,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+        <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export periods (CSV)</button>
       </p>
       <p>
         <input
@@ -1742,6 +1743,21 @@ export class PeoplePanel {
       }
     }
     this.download(lines, `claims-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Downloads the period figures as CSV: a header line, then one line per person and period — people in list order
+   * (retired people included), periods in the order added — with the figure and carried figure as the rows show them.
+   */
+  protected exportPeriodsCsv(): void {
+    const lines = [['person', 'period', 'figure', 'carried']];
+    const added = [...this.periods.list()].sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
+    for (const p of this.people.list()) {
+      for (const period of added) {
+        lines.push([p.name, period.name, this.figures.personPeriodDue(p, period), this.figures.personPeriodCarry(p, period)]);
+      }
+    }
+    this.download(lines, `periods-${this.session.sheet()?.id ?? 'sheet'}.csv`);
   }
 
   /** Saves the lines as a CSV file (values quoted as csvValue, each line ended by a line feed). */
