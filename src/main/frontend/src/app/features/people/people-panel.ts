@@ -361,6 +361,36 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       @if (bulkRetireError() && !bulkRetireErrorRow()) {
         <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
       }
+      <p>
+        <label for="bulk-hold-from">Hold selected people from</label>
+        <input
+          id="bulk-hold-from"
+          type="date"
+          data-testid="bulk-hold-from"
+          aria-describedby="bulk-hold-hint"
+          [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set(value($event)); clearBulkHoldError()"
+        />
+        <label for="bulk-hold-to">to</label>
+        <input
+          id="bulk-hold-to"
+          type="date"
+          data-testid="bulk-hold-to"
+          aria-describedby="bulk-hold-hint"
+          [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set(value($event)); clearBulkHoldError()"
+        />
+        <span id="bulk-hold-hint">Blank from: the sheet's today ({{ realToday() }}); blank to: open-ended</span>
+        <button type="button" data-testid="bulk-hold" [attr.aria-busy]="bulkHolding()" (click)="bulkHold()">
+          Hold selected
+        </button>
+        @if (bulkHeld() !== null) {
+          <span role="status">held <strong data-testid="bulk-held">{{ bulkHeld() }}</strong></span>
+        }
+      </p>
+      @if (bulkHoldError() && !bulkHoldErrorRow()) {
+        <p role="alert" data-testid="person-error">{{ bulkHoldError() }}</p>
+      }
       <fieldset>
         <legend>Columns shown</legend>
         @for (c of columnChoices; track c) {
@@ -888,6 +918,17 @@ export class PeoplePanel {
   /** The row a bulk retire's refusal is shown on (the first ticked person listed); "" when none is listed. */
   protected readonly bulkRetireErrorRow = signal('');
 
+  /** The dates a bulk hold holds the ticked people from (blank: the sheet's today) and to (blank: open-ended). */
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+  /** How many people the last bulk hold held; null while one runs or before the first. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  /** A bulk hold is waiting for its answer; another press meanwhile is ignored. */
+  protected readonly bulkHolding = signal(false);
+  protected readonly bulkHoldError = signal('');
+  /** The row a bulk hold's refusal is shown on (the first ticked person listed); "" when none is listed. */
+  protected readonly bulkHoldErrorRow = signal('');
+
   /** The people listed: retired people only while "show retired" is on (they still count in every total). */
   protected readonly listed = computed(() => {
     const all = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired);
@@ -1151,6 +1192,51 @@ export class PeoplePanel {
     this.people.select(id, on);
     this.clearBulkGradeError();
     this.clearBulkRetireError();
+    this.clearBulkHoldError();
+  }
+
+  protected clearBulkHoldError(): void {
+    const row = this.bulkHoldErrorRow();
+    if (row) this.setRowError(row, '');
+    this.bulkHoldError.set('');
+    this.bulkHoldErrorRow.set('');
+  }
+
+  /**
+   * Holds the ticked people from the dates typed (blank from = the sheet's today, blank to = open-ended) and shows
+   * how many were held. A refusal shows the error on the first ticked row listed (else above the list).
+   */
+  protected async bulkHold(): Promise<void> {
+    if (this.bulkHolding()) return;
+    this.bulkHeld.set(null);
+    this.clearBulkHoldError();
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    const ticked = this.people.selected();
+    const first = this.listed().find((p) => ticked.has(p.id));
+    // A bulk hold is the next action on every ticked row: any refusal left on them goes.
+    for (const id of ticked) this.setRowError(id, '');
+    this.bulkHolding.set(true);
+    try {
+      const held = await this.people.bulkHold(sheet.id, user, this.bulkHoldFrom().trim(), this.bulkHoldTo().trim());
+      try {
+        await this.claims.reload(sheet.id, user);
+      } catch {
+        // the people were held; the claims show their new figures on the next load
+      }
+      this.bulkHeld.set(held);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      const message = reason || 'The selected people could not be put on hold: the dates must be yyyy-mm-dd, to not before from.';
+      this.bulkHoldError.set(message);
+      if (first) {
+        this.bulkHoldErrorRow.set(first.id);
+        this.setRowError(first.id, message);
+      }
+    } finally {
+      this.bulkHolding.set(false);
+    }
   }
 
   protected clearBulkRetireError(): void {

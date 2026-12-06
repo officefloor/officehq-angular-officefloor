@@ -1,0 +1,13 @@
+# Hold the selected people together from a from-date (blank: the sheet's today) to an optional to-date, in list
+# order, each exactly as the row's hold does. Validate first so a bad date is a 400 and changes nothing. A viewer,
+# or an archived sheet, changes no one (0), as the other bulk actions.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkHold
+  next: hold
+hold:
+  class: net.officefloor.hq.app.person.HoldSelectedPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkHold
+  govern: [ transaction ]

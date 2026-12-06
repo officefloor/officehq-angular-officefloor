@@ -175,6 +175,25 @@ export class People {
     return result.retired;
   }
 
+  /**
+   * Holds the ticked people from a from-date ("" = the sheet's today) to an optional to-date ("" = open-ended), in
+   * list order, each as the row's hold does; rejects (and changes nothing) when refused. Shows the people as they
+   * now are, unticks them all and gives back how many were held.
+   */
+  async bulkHold(sheetId: string, user: string, from: string, to: string): Promise<number> {
+    const ids = [...this.selected()];
+    const result = await firstValueFrom(
+      this.http.post<{ held: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/bulk-hold`,
+        { ids, from, to },
+        { headers: headers(user) },
+      ),
+    );
+    this.selected.set(new Set());
+    this.list.set(await this.fetch(sheetId, user));
+    return result.held;
+  }
+
   /** Reads a sheet's people from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Person[]> {
     return firstValueFrom(
