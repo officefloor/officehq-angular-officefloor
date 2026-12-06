@@ -6,7 +6,9 @@ import { Preview } from './preview';
 import { Claims, money } from './claims';
 import { Figures } from './figures';
 import { Holidays } from './holidays';
-import { People, Person, nameWithGrade } from './people';
+import { People, Person, gradeOn, nameWithGrade } from './people';
+
+type Row<T> = (sheetId: string, p: Person, today: string, due: number | null) => T[];
 import { Periods } from './periods';
 import { Pools } from './pools';
 import { Rates } from './rates';
@@ -41,24 +43,39 @@ export class TreeSearch {
   private readonly backend = inject(HttpBackend);
 
   async search(text: string): Promise<string[]> {
+    return this.collect((sheetId, p, today, due) =>
+      matches(p, text) ? [line(sheetId, p, today, due)] : [],
+    );
+  }
+
+  /**
+   * The people of the whole tree as CSV rows [sheet, name, grade, due-total]: the active sheet's first in list order,
+   * then the other sheets' by sheet id, each with its grade in force on that sheet's today and due-total as shown.
+   */
+  async exportRows(): Promise<string[][]> {
+    return this.collect((sheetId, p, today, due) => [
+      [sheetId, p.name, gradeOn(p, today), due === null ? 'n/a' : money(due)],
+    ]);
+  }
+
+  /** Maps every person of the tree — this sheet first, then the others by sheet id — through the row function. */
+  private async collect<T>(row: Row<T>): Promise<T[]> {
     const sheet = this.session.sheet();
     if (!sheet) return [];
     const user = this.session.user() ?? '';
-    const lines = this.people
-      .list()
-      .filter((p) => matches(p, text))
-      .map((p) => line(sheet.id, p, sheet.today ?? '', this.figures.personDue(p)));
+    const today = sheet.today ?? '';
+    const lines = this.people.list().flatMap((p) => row(sheet.id, p, today, this.figures.personDue(p)));
     const ids = await firstValueFrom(
       new HttpClient(this.backend).get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree`, {
         headers: new HttpHeaders({ 'X-User': user }),
       }),
     );
-    const others = await Promise.all(ids.map((id) => this.linesOf(id, user, text)));
+    const others = await Promise.all(ids.map((id) => this.linesOf(id, user, row)));
     return [...lines, ...others.flat()];
   }
 
-  /** The matching people of another sheet, read live by the same services on a copy of their own. */
-  private async linesOf(id: string, user: string, text: string): Promise<string[]> {
+  /** The rows of another sheet's people, read live by the same services on a copy of their own. */
+  private async linesOf<T>(id: string, user: string, row: Row<T>): Promise<T[]> {
     const child = createEnvironmentInjector(
       [
         { provide: HttpClient, useValue: new HttpClient(this.backend) },
@@ -94,8 +111,7 @@ export class TreeSearch {
       return child
         .get(People)
         .list()
-        .filter((p) => matches(p, text))
-        .map((p) => line(id, p, today, figures.personDue(p)));
+        .flatMap((p) => row(id, p, today, figures.personDue(p)));
     } finally {
       child.destroy();
     }

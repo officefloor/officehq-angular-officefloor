@@ -7,6 +7,7 @@ import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { TreeSearch } from '../../core/tree-search';
 import { COLUMNS, Column, UserColumns } from '../../core/user-columns';
 import { Settings } from '../../core/settings';
 import { Crews } from '../../core/crews';
@@ -155,6 +156,10 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
         <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export periods (CSV)</button>
+        <button type="button" data-testid="export-tree" (click)="exportTreeCsv()">Export tree people (CSV)</button>
+        @if (treeError()) {
+          <span role="alert" data-testid="export-tree-error">{{ treeError() }}</span>
+        }
       </p>
       <p>
         <input
@@ -738,6 +743,7 @@ export class PeoplePanel {
   private readonly settings = inject(Settings);
   private readonly crews = inject(Crews);
   private readonly session = inject(Session);
+  private readonly treeSearch = inject(TreeSearch);
   protected readonly grades = inject(Grades).codes;
   protected readonly columns = inject(UserColumns);
   protected readonly columnChoices = COLUMNS;
@@ -1758,6 +1764,19 @@ export class PeoplePanel {
       }
     }
     this.download(lines, `periods-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+  }
+
+  protected readonly treeError = signal('');
+
+  /** Downloads the people of the whole tree as CSV: this sheet first in list order, then the other sheets by id. */
+  protected async exportTreeCsv(): Promise<void> {
+    this.treeError.set('');
+    try {
+      const rows = await this.treeSearch.exportRows();
+      this.download([['sheet', 'name', 'grade', 'due-total'], ...rows], `tree-${this.session.sheet()?.id ?? 'sheet'}.csv`);
+    } catch {
+      this.treeError.set('The tree could not be exported.');
+    }
   }
 
   /** Saves the lines as a CSV file (values quoted as csvValue, each line ended by a line feed). */
