@@ -1,0 +1,700 @@
+diff --git a/src/main/frontend/src/app/core/consolidated.ts b/src/main/frontend/src/app/core/consolidated.ts
+index 3847a5e34..e1dc70d46 100644
+--- a/src/main/frontend/src/app/core/consolidated.ts
++++ b/src/main/frontend/src/app/core/consolidated.ts
+@@ -18,6 +18,7 @@ import { Session } from './session';
+ import { Settings } from './settings';
+ import { Templates } from './templates';
+ import { VoidReasons } from './void-reasons';
++import { Grades } from './grades';
+ 
+ /**
+  * One sheet's figures as its own screen shows them: each person's names (their name and aliases), each person's
+@@ -196,6 +197,7 @@ export class Consolidated {
+         Periods,
+         Holidays,
+         VoidReasons,
++        Grades,
+         Pools,
+         Templates,
+         Settings,
+diff --git a/src/main/frontend/src/app/core/grades.ts b/src/main/frontend/src/app/core/grades.ts
+new file mode 100644
+index 000000000..7eaee250d
+--- /dev/null
++++ b/src/main/frontend/src/app/core/grades.ts
+@@ -0,0 +1,41 @@
++import { HttpClient, HttpHeaders } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** A grade and whether it is retired on the sheet: a retired grade cannot be chosen for anyone. */
++export interface GradeState {
++  grade: string;
++  retired: boolean;
++}
++
++/** The sheet's grades and which are retired. */
++@Injectable({ providedIn: 'root' })
++export class Grades {
++  private readonly http = inject(HttpClient);
++
++  /** Every grade, in order. */
++  readonly list = signal<GradeState[]>([]);
++
++  /** Reads a sheet's grades from the store (without showing them). */
++  async fetch(sheetId: string, user: string): Promise<GradeState[]> {
++    return firstValueFrom(
++      this.http.get<GradeState[]>(`/api/sheets/${encodeURIComponent(sheetId)}/grades`, { headers: headers(user) }),
++    );
++  }
++
++  /** Retires a grade; rejects (and changes nothing) when refused. */
++  async retire(sheetId: string, user: string, grade: string): Promise<void> {
++    const list = await firstValueFrom(
++      this.http.post<GradeState[]>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/grades/retire`,
++        { grade },
++        { headers: headers(user) },
++      ),
++    );
++    this.list.set(list);
++  }
++}
++
++function headers(user: string): HttpHeaders {
++  return new HttpHeaders({ 'X-User': user });
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index faac00428..f7336c6e8 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -6,6 +6,7 @@ import { Claims } from './claims';
+ import { People } from './people';
+ import { Holidays } from './holidays';
+ import { VoidReasons } from './void-reasons';
++import { Grades } from './grades';
+ import { Pools } from './pools';
+ import { PoolHistory } from './pool-history';
+ import { Crews } from './crews';
+@@ -40,6 +41,7 @@ export class Session {
+   private readonly openings = inject(Openings);
+   private readonly holidays = inject(Holidays);
+   private readonly voidReasons = inject(VoidReasons);
++  private readonly grades = inject(Grades);
+   private readonly pools = inject(Pools);
+   private readonly poolHistory = inject(PoolHistory);
+   private readonly crews = inject(Crews);
+@@ -86,6 +88,7 @@ export class Session {
+     this.openings.list.set([]);
+     this.holidays.list.set([]);
+     this.voidReasons.list.set([]);
++    this.grades.list.set([]);
+     this.pools.list.set([]);
+     this.poolHistory.list.set([]);
+     this.crews.list.set([]);
+@@ -105,7 +108,7 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
+     );
+-    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes, , , poolHistory] = await Promise.all([
++    const [people, claims, rates, periods, settings, holidays, tags, voidReasons, templates, pools, inherited, plans, crews, openings, notes, , , poolHistory, grades] = await Promise.all([
+       this.people.fetch(sheet.id, this.user() ?? ''),
+       this.claims.fetch(sheet.id, this.user() ?? ''),
+       this.rates.fetch(sheet.id, this.user() ?? ''),
+@@ -124,6 +127,7 @@ export class Session {
+       this.locale.load(this.user() ?? ''),
+       this.columns.load(this.user() ?? ''),
+       this.poolHistory.fetch(sheet.id, this.user() ?? ''),
++      this.grades.fetch(sheet.id, this.user() ?? ''),
+     ]);
+     this.stored.set(sheet);
+     this.claims.today.set(this.asOf.date() || sheet.today);
+@@ -141,6 +145,7 @@ export class Session {
+     this.openings.list.set(openings);
+     this.holidays.list.set(holidays);
+     this.voidReasons.list.set(voidReasons);
++    this.grades.list.set(grades);
+     this.templates.list.set(templates);
+     this.notes.list.set(notes);
+     this.plans.list.set(plans);
+diff --git a/src/main/frontend/src/app/core/tree-search.ts b/src/main/frontend/src/app/core/tree-search.ts
+index bf8e8aade..7cfd8ba79 100644
+--- a/src/main/frontend/src/app/core/tree-search.ts
++++ b/src/main/frontend/src/app/core/tree-search.ts
+@@ -18,6 +18,7 @@ import { Session } from './session';
+ import { Settings } from './settings';
+ import { Templates } from './templates';
+ import { VoidReasons } from './void-reasons';
++import { Grades } from './grades';
+ 
+ /** Whether the person's name or one of their aliases contains the text, case ignored. */
+ function matches(p: Person, text: string): boolean {
+@@ -67,6 +68,7 @@ export class TreeSearch {
+         Periods,
+         Holidays,
+         VoidReasons,
++        Grades,
+         Pools,
+         Templates,
+         Settings,
+diff --git a/src/main/frontend/src/app/features/grades/grades-panel.ts b/src/main/frontend/src/app/features/grades/grades-panel.ts
+new file mode 100644
+index 000000000..66cdf46b0
+--- /dev/null
++++ b/src/main/frontend/src/app/features/grades/grades-panel.ts
+@@ -0,0 +1,76 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, inject, signal } from '@angular/core';
++import { Grades } from '../../core/grades';
++import { GRADES } from '../../core/people';
++import { Session } from '../../core/session';
++
++// The sheet's grades: whether each is retired, and a select and button that retire one.
++@Component({
++  selector: 'app-grades-panel',
++  template: `
++    <section aria-labelledby="grades-heading">
++      <h2 id="grades-heading">Grades</h2>
++      <form (submit)="submit($event)">
++        <label for="grade-retire-select">Grade to retire</label>
++        <select
++          id="grade-retire-select"
++          data-testid="grade-retire-select"
++          [value]="choice()"
++          (change)="choice.set(value($event)); error.set('')"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g">{{ g }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="grade-retire">Retire grade</button>
++        @if (error()) {
++          <p role="alert" data-testid="grade-error">{{ error() }}</p>
++        }
++      </form>
++      <table>
++        <thead>
++          <tr><th scope="col">Grade</th><th scope="col">Retired</th></tr>
++        </thead>
++        <tbody>
++          @for (g of store.list(); track g.grade) {
++            <tr [attr.data-testid]="'grade-row-' + g.grade">
++              <td data-testid="grade-code">{{ g.grade }}</td>
++              <td data-testid="grade-retired">{{ g.retired ? 'yes' : 'no' }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class GradesPanel {
++  protected readonly store = inject(Grades);
++  private readonly session = inject(Session);
++  protected readonly grades = GRADES;
++  protected readonly choice = signal<string>(GRADES[0]);
++  protected readonly error = signal('');
++  /** A retire is waiting for its answer; another meanwhile is ignored. */
++  protected readonly busy = signal(false);
++
++  protected value(e: Event): string {
++    return (e.target as HTMLSelectElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    const grade = this.choice();
++    this.busy.set(true);
++    try {
++      await this.store.retire(sheet.id, this.session.user() ?? '', grade);
++    } catch (err) {
++      const msg = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
++      this.error.set(msg || 'The grade could not be retired.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 26d504da9..7050404a2 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -9,6 +9,7 @@ import { HeaderBar } from '../header/header-bar';
+ import { PeoplePanel } from '../people/people-panel';
+ import { HolidaysPanel } from '../holidays/holidays-panel';
+ import { VoidReasonsPanel } from '../void-reasons/void-reasons-panel';
++import { GradesPanel } from '../grades/grades-panel';
+ import { PoolsPanel } from '../pools/pools-panel';
+ import { CrewsPanel } from '../crews/crews-panel';
+ import { TemplatesPanel } from '../templates/templates-panel';
+@@ -25,7 +26,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
++  imports: [ActivityPanel, AuditViewer, ClassicSummaryPanel, CrewsPanel, DupClaimsBox, GradesPanel, HeaderBar, HolidaysPanel, NotesPanel, PeoplePanel, PeriodsPanel, PoolsPanel, RatesPanel, SettingsPanel, SheetCompareBox, SummaryPanel, TemplatesPanel, TreeSearchBox, VoidReasonsPanel],
+   template: `
+     <app-header-bar />
+     @if (session.user(); as user) {
+@@ -116,6 +117,7 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
+         <app-periods-panel />
+         <app-holidays-panel />
+         <app-void-reasons-panel />
++        <app-grades-panel />
+         <app-templates-panel />
+         <app-notes-panel />
+         <app-summary-panel />
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeRepository.java b/src/main/java/net/officefloor/hq/app/grade/GradeRepository.java
+new file mode 100644
+index 000000000..4bb47aa04
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeRepository.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.grade;
++
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores the grades retired on each sheet. */
++@Repository
++public class GradeRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public GradeRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's retired grades, in grade order (none for a sheet never used). */
++    public List<String> retired(String sheetId) {
++        return jdbc.queryForList("SELECT grade FROM retired_grade WHERE sheet_id = ? ORDER BY grade", String.class,
++                sheetId);
++    }
++
++    /** Whether the grade is retired on the sheet. */
++    public boolean isRetired(String sheetId, String grade) {
++        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM retired_grade WHERE sheet_id = ? AND grade = ?",
++                Integer.class, sheetId, grade);
++        return found != null && found > 0;
++    }
++
++    /** Retires the grade; false (writing nothing) when it is already retired. */
++    public boolean retire(String sheetId, String grade) {
++        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", sheetId);
++        if (isRetired(sheetId, grade)) return false;
++        jdbc.update("INSERT INTO retired_grade (sheet_id, grade) VALUES (?, ?)", sheetId, grade);
++        return true;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeRequest.java b/src/main/java/net/officefloor/hq/app/grade/GradeRequest.java
+new file mode 100644
+index 000000000..4f5973fb1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade to retire. */
++public record GradeRequest(String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeResponse.java b/src/main/java/net/officefloor/hq/app/grade/GradeResponse.java
+new file mode 100644
+index 000000000..1679149cc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade and whether it is retired on the sheet. */
++public record GradeResponse(String grade, boolean retired) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/HandleInvalidGrade.java b/src/main/java/net/officefloor/hq/app/grade/HandleInvalidGrade.java
+new file mode 100644
+index 000000000..7460683d7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/HandleInvalidGrade.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.grade;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** An invalid grade retirement is refused with 400. */
++public class HandleInvalidGrade {
++    public void handle(@Parameter InvalidGradeException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/InvalidGradeException.java b/src/main/java/net/officefloor/hq/app/grade/InvalidGradeException.java
+new file mode 100644
+index 000000000..6fcef8f62
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/InvalidGradeException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade that cannot be retired: not a grade, or already retired. */
++public class InvalidGradeException extends Exception {
++    public InvalidGradeException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/RecordGradeRetired.java b/src/main/java/net/officefloor/hq/app/grade/RecordGradeRetired.java
+new file mode 100644
+index 000000000..9120c24de
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/RecordGradeRetired.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.grade;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.plugin.variable.Val;
++
++/** Audits the grade just retired (GRADE_RETIRED); the grade goes on to the next step. */
++public class RecordGradeRetired {
++    public ValidGrade record(@Parameter ValidGrade grade, @Val Sheet sheet, HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("GRADE_RETIRED", sheet.id(), AuditLine.user(request), "grade=" + grade.grade()));
++        return grade;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/RespondWithGrades.java b/src/main/java/net/officefloor/hq/app/grade/RespondWithGrades.java
+new file mode 100644
+index 000000000..7c3ebc9a6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/RespondWithGrades.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.grade;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with every grade, in order, and whether it is retired on the sheet. */
++public class RespondWithGrades {
++    public void respond(@PathVariable("sheetId") String sheetId, GradeRepository grades,
++            ObjectResponse<List<GradeResponse>> response) {
++        List<String> retired = grades.retired(sheetId.trim());
++        response.send(ValidateGradeRetire.GRADES.stream().map(g -> new GradeResponse(g, retired.contains(g))).toList());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/RetireGrade.java b/src/main/java/net/officefloor/hq/app/grade/RetireGrade.java
+new file mode 100644
+index 000000000..a0f0e95ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/RetireGrade.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.grade;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Retires the grade on the sheet; refuses (writing nothing) one already retired. The grade goes on. */
++public class RetireGrade {
++    public ValidGrade retire(@Val ValidGrade grade, @Val Sheet sheet, GradeRepository grades)
++            throws InvalidGradeException {
++        if (!grades.retire(sheet.id(), grade.grade())) {
++            throw new InvalidGradeException("The grade " + grade.grade() + " is already retired.");
++        }
++        return grade;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/RetiredGradeCheck.java b/src/main/java/net/officefloor/hq/app/grade/RetiredGradeCheck.java
+new file mode 100644
+index 000000000..9889d322a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/RetiredGradeCheck.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.grade;
++
++import net.officefloor.hq.app.person.InvalidPersonException;
++
++/** Refuses choosing a retired grade for a person. */
++public final class RetiredGradeCheck {
++    private RetiredGradeCheck() {
++    }
++
++    /** Throws when the grade is retired on the sheet. */
++    public static void check(GradeRepository grades, String sheetId, String grade) throws InvalidPersonException {
++        if (grade != null && grades.isRetired(sheetId, grade)) {
++            throw new InvalidPersonException("The grade " + grade + " is retired and cannot be chosen.");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/ValidGrade.java b/src/main/java/net/officefloor/hq/app/grade/ValidGrade.java
+new file mode 100644
+index 000000000..afb60436f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/ValidGrade.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** A grade that has been read and checked: one of A, B or C. */
++public record ValidGrade(String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/ValidateGradeRetire.java b/src/main/java/net/officefloor/hq/app/grade/ValidateGradeRetire.java
+new file mode 100644
+index 000000000..99c2556e8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/ValidateGradeRetire.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.grade;
++
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the grade to retire, trimmed; refuses anything but A, B or C. */
++public class ValidateGradeRetire {
++    static final List<String> GRADES = List.of("A", "B", "C");
++
++    public void validate(@RequestBody(required = false) GradeRequest request, Out<ValidGrade> body)
++            throws InvalidGradeException {
++        String g = request == null || request.grade() == null ? "" : request.grade().trim();
++        if (!GRADES.contains(g)) throw new InvalidGradeException("The grade must be A, B or C.");
++        body.set(new ValidGrade(g));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+index 15ee3fc8f..b43c39020 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+@@ -11,7 +11,11 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class ApplyInlineGrade {
+     public Person apply(@Val InlineGradeRequest request, @Val Person person, PersonRepository repository,
+-            SheetRepository sheets) throws InvalidPersonException, PersonConflictException {
++            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades)
++            throws InvalidPersonException, PersonConflictException {
++        if (!request.grade().equals(person.gradeOn(sheets.today(person.sheetId())))) {
++            net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, person.sheetId(), request.grade());
++        }
+         // the same name checks the person form makes on a save
+         DuplicatePersonNameCheck.check(repository, person.sheetId(), person.name(), person.id());
+         DuplicatePersonNameCheck.checkTree(repository, sheets, person.sheetId(), person.name(), person.id());
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index ce0c20720..5a8e2612c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -11,14 +11,15 @@ import net.officefloor.plugin.variable.Val;
+  * their from-date, keeping (or, for the same from-date, replacing) the ones already recorded; with a blank from-date
+  * terms other than those in force on the sheet's today are recorded (blank: cleared) from the beginning of time. Refuses a name another person
+  * on the sheet, or anyone on a sheet of its tree, already uses (and any edit while one of their aliases clashes there), and refuses the edit when the person has been saved since the version the
+- * form loaded; the person as it now is goes to the next step.
++ * form loaded, and refuses choosing a retired grade; the person as it now is goes to the next step.
+  */
+ public class ApplyPerson {
+     /** Request attribute set when the edit recorded terms (whether or not they differ from those stored). */
+     static final String TERMS_RECORDED = ApplyPerson.class.getName() + ".termsRecorded";
+ 
+     public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
+-            SheetRepository sheets, jakarta.servlet.http.HttpServletRequest http) throws InvalidPersonException, PersonConflictException {
++            SheetRepository sheets, jakarta.servlet.http.HttpServletRequest http,
++            net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException, PersonConflictException {
+         long expected = request.version() == null ? person.version() : request.version();
+         if (expected != person.version()) {
+             throw conflict();
+@@ -34,11 +35,15 @@ public class ApplyPerson {
+         if (contactGiven) {
+             DuplicatePersonNameCheck.checkContact(repository, person.sheetId(), request.contactValue(), person.id());
+         }
++        LocalDate today = sheets.today(person.sheetId());
++        boolean blankFrom = request.gradeFrom() == null || request.gradeFrom().isEmpty();
++        if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
++            // choosing a grade: a retired one is refused (keeping the one in force, with no from-date, is not a choice)
++            net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, person.sheetId(), request.grade());
++        }
+         if (!repository.update(person.id(), expected, request.name())) {
+             throw conflict();
+         }
+-        LocalDate today = sheets.today(person.sheetId());
+-        boolean blankFrom = request.gradeFrom() == null || request.gradeFrom().isEmpty();
+         if (!(blankFrom && request.grade().equals(person.gradeOn(today)))) {
+             repository.setGrade(person.id(), request.grade(), blankFrom ? today : LocalDate.parse(request.gradeFrom()));
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index bc83ef386..10da20b48 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -5,10 +5,12 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Adds the person to the sheet, their terms from their from-date when one is given (else from the beginning of
+- * time); the stored person goes to the next step.
++ * time), refusing a retired grade; the stored person goes to the next step.
+  */
+ public class BuildPerson {
+-    public Person build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository) {
++    public Person build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository,
++            net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException {
++        net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, sheet.id(), request.grade());
+         java.time.LocalDate termsFrom = request.termsFromDate();
+         Person person = repository.insert(sheet.id(), request.name(), request.grade(),
+                 termsFrom == null ? request.termsDays() : null, request.contactValue());
+diff --git a/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java b/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
+index 119bf72b0..e539cc00a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
++++ b/src/main/java/net/officefloor/hq/app/person/CheckPeopleImport.java
+@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Checks every imported line (name,grade,terms,contact; blank lines are skipped) with exactly the person form's
+- * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A), terms a whole number of days, and a contact not used by anyone else on the sheet.
++ * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A; a retired grade is refused unless it is the grade an updated person already has), terms a whole number of days, and a contact not used by anyone else on the sheet.
+  * A line whose name matches a person on the sheet (by name or alias, as names are compared) updates that person;
+  * any other line adds one, so its name must not be used as a name or alias on the sheet's tree. A name (or person)
+  * or contact given twice in the import is refused too.
+@@ -21,7 +21,8 @@ import net.officefloor.plugin.variable.Val;
+ public class CheckPeopleImport {
+     public void check(@Val PeopleImportRequest request, @Val Sheet sheet, PersonRepository repository,
+             SheetRepository sheets, net.officefloor.hq.app.setting.SettingsRepository settings,
+-            Out<ImportedPeople> checked) throws InvalidPersonException {
++            Out<ImportedPeople> checked, net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException {
++        java.time.LocalDate today = sheets.today(sheet.id());
+         List<ImportedPeople.Line> people = new ArrayList<>();
+         Set<String> names = new HashSet<>();
+         Set<String> contacts = new HashSet<>();
+@@ -45,6 +46,9 @@ public class CheckPeopleImport {
+                     DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);
+                     DuplicatePersonNameCheck.checkTree(repository, sheets, sheet.id(), person.name(), null);
+                 }
++                if (existing == null || !person.grade().equals(existing.gradeOn(today))) {
++                    net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, sheet.id(), person.grade());
++                }
+                 DuplicatePersonNameCheck.checkContact(repository, sheet.id(), person.contactValue(),
+                         existing == null ? null : existing.id());
+             } catch (InvalidPersonException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java b/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
+index 360dfab4e..6298fd131 100644
+--- a/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/GradeSelectedPeople.java
+@@ -17,12 +17,13 @@ import org.springframework.web.bind.annotation.PathVariable;
+  * saving the person form with it would: the grade is recorded from its from-date (blank: the sheet's today) —
+  * except that the grade in force on the sheet's today with a blank from-date records nothing — the person's
+  * version moves on, and PERSON_EDITED then what it moved (ROLLUP, TOTALS) are audited. Ids not of a person on the
+- * sheet are passed over. A viewer, or an archived sheet, changes no one: 0, nothing written, as the other bulk actions.
++ * sheet are passed over; choosing a retired grade for anyone is refused, changing no one. A viewer, or an archived sheet, changes no one: 0, nothing written, as the other bulk actions.
+  */
+ public class GradeSelectedPeople {
+     public BulkGradeResponse grade(@Val BulkGradeRequest body, @PathVariable("sheetId") String sheetId,
+             PersonRepository people, SheetRepository sheets, Rollup rollup, Audit audit, HttpServletRequest request,
+-            net.officefloor.hq.app.setting.SettingsRepository settings) {
++            net.officefloor.hq.app.setting.SettingsRepository settings,
++            net.officefloor.hq.app.grade.GradeRepository grades) throws InvalidPersonException {
+         String sheet = sheetId.trim();
+         String user = AuditLine.user(request);
+         if (settings.isViewer(sheet, user) || sheets.isArchived(sheet)) {
+@@ -39,6 +40,11 @@ public class GradeSelectedPeople {
+         LocalDate today = sheets.today(sheet);
+         boolean blankFrom = body.from().isEmpty();
+         LocalDate from = blankFrom ? today : LocalDate.parse(body.from());
++        for (Person p : people.list(sheet)) {
++            if (selected.contains(p.id()) && !(blankFrom && body.grade().equals(p.gradeOn(today)))) {
++                net.officefloor.hq.app.grade.RetiredGradeCheck.check(grades, sheet, body.grade());
++            }
++        }
+         int graded = 0;
+         for (Person p : people.list(sheet)) {
+             if (!selected.contains(p.id())) continue;
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index c7490e483..0f0568153 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -598,9 +598,14 @@ public class SettingsRepository {
+         return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
+     }
+ 
+-    /** The grade a new person takes when none is given: the sheet's default grade, else A. */
++    /** The grade a new person takes when none is given: the sheet's default grade (A when none, or when it is retired). */
+     public String defaultGradeOrA(String sheetId) {
+         String grade = defaultGrade(sheetId);
++        if (!grade.isEmpty()) {
++            Integer retired = jdbc.queryForObject(
++                    "SELECT COUNT(*) FROM retired_grade WHERE sheet_id = ? AND grade = ?", Integer.class, sheetId, grade);
++            if (retired != null && retired > 0) return "A";
++        }
+         return grade.isEmpty() ? "A" : grade;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+index 5afaf5386..2d51aeb06 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloneRepository.java
+@@ -61,6 +61,8 @@ public class SheetCloneRepository {
+                 + " ORDER BY id", to, from);
+         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date)"
+                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, from);
++        jdbc.update("INSERT INTO retired_grade (sheet_id, grade)"
++                + " SELECT ?, grade FROM retired_grade WHERE sheet_id = ?", to, from);
+         for (Long id : ids("SELECT id FROM void_reason WHERE sheet_id = ? ORDER BY id", from)) {
+             jdbc.update("INSERT INTO void_reason (sheet_id, reason) SELECT ?, reason FROM void_reason WHERE id = ?",
+                     to, id);
+diff --git a/src/main/resources/db/migration/V116__retired_grade.sql b/src/main/resources/db/migration/V116__retired_grade.sql
+new file mode 100644
+index 000000000..25fe69049
+--- /dev/null
++++ b/src/main/resources/db/migration/V116__retired_grade.sql
+@@ -0,0 +1,6 @@
++-- The grades retired on a sheet: a retired grade cannot be chosen for a person (people already on it keep it).
++CREATE TABLE retired_grade (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade    VARCHAR(10)  NOT NULL,
++    PRIMARY KEY (sheet_id, grade)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.grade.InvalidGradeException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.grade.InvalidGradeException.yml
+new file mode 100644
+index 000000000..6d54c7fb2
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.grade.InvalidGradeException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.grade.HandleInvalidGrade
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.GET.yml
+new file mode 100644
+index 000000000..787747c3c
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.GET.yml
+@@ -0,0 +1,4 @@
++# Every grade, in order, and whether it is retired on the sheet.
++respond:
++  class: net.officefloor.hq.app.grade.RespondWithGrades
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/retire.POST.yml
+new file mode 100644
+index 000000000..bf2b199f7
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/retire.POST.yml
+@@ -0,0 +1,22 @@
++# Retire a grade. Validate first so an unknown grade is a 400 before anything is written; an already retired one is a 400 too.
++viewer:
++  class: net.officefloor.hq.app.setting.ViewerGuard
++  next: validate
++validate:
++  class: net.officefloor.hq.app.grade.ValidateGradeRetire
++  next: sheet
++sheet:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: retire
++retire:
++  class: net.officefloor.hq.app.grade.RetireGrade
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.grade.RecordGradeRetired
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.grade.RespondWithGrades
++  govern: [ transaction ]
