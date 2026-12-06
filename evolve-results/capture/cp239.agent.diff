@@ -1,0 +1,50 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods-panel.ts b/src/main/frontend/src/app/features/periods/periods-panel.ts
+index 244bafdad..ebc30f04e 100644
+--- a/src/main/frontend/src/app/features/periods/periods-panel.ts
++++ b/src/main/frontend/src/app/features/periods/periods-panel.ts
+@@ -1,6 +1,6 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, inject, signal } from '@angular/core';
+-import { money } from '../../core/claims';
++import { Component, computed, inject, signal } from '@angular/core';
++import { Claims, money } from '../../core/claims';
+ import { Figures } from '../../core/figures';
+ import { Openings } from '../../core/openings';
+ import { PoolHistory } from '../../core/pool-history';
+@@ -9,7 +9,7 @@ import { Session } from '../../core/session';
+ import { Settings } from '../../core/settings';
+ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
+ 
+-// The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
++// The sheet's periods: a form that adds one, and each period with its dates, its count of claims (due by in it; VOID and DELETED left out), due-total (fixed once
+ // closed), its cap on each person's open claims (blank: none) and whether it is closed, with a button that closes it and one that reopens it, whether it is locked with buttons that lock and unlock it (a steward only) (by the roles the permission matrix allows).
+ @Component({
+   selector: 'app-periods-panel',
+@@ -129,6 +129,7 @@ import { ImportOpeningsBox } from '../import-openings/import-openings-box';
+             <span data-testid="period-to">{{ p.to }}</span>
+             (<span data-testid="period-fy">{{ settings.fiscalYearOf(p.from) }}</span>)
+             — due <span data-testid="period-due-total">{{ p.closed ? p.closedTotal : money(dueTotals().get(p.id) ?? 0) }}</span>
++            — claims <span data-testid="period-claims-count">{{ claimCounts().get(p.id) ?? 0 }}</span>
+             — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
+             — closed <span data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</span>
+             @if (!p.closed || p.soft) {
+@@ -185,6 +186,19 @@ export class PeriodsPanel {
+   protected readonly rolled = signal<number | null>(null);
+   protected readonly rolling = signal(false);
+ 
++  private readonly claims = inject(Claims);
++
++  /** How many claims belong to each period (due by inside it), VOID and DELETED claims left out, by period id. */
++  protected readonly claimCounts = computed(() => {
++    const out = new Map<string, number>();
++    for (const c of this.claims.list()) {
++      if (c.status === 'VOID' || c.status === 'DELETED') continue;
++      const period = this.periods.containing(c.dueBy);
++      if (period) out.set(period.id, (out.get(period.id) ?? 0) + 1);
++    }
++    return out;
++  });
++
+   /** Each period's live due-total in cents, by period id. */
+   protected readonly dueTotals = inject(Figures).periodDues;
+ 
