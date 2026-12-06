@@ -1,0 +1,87 @@
+diff --git a/src/main/frontend/src/app/core/settings.ts b/src/main/frontend/src/app/core/settings.ts
+index 9debd2d1f..26e944126 100644
+--- a/src/main/frontend/src/app/core/settings.ts
++++ b/src/main/frontend/src/app/core/settings.ts
+@@ -100,7 +100,7 @@ export interface Delegation {
+ }
+ 
+ /** The actions the permission matrix covers. */
+-export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ 
+ /** The roles allowed each action while its permission entry is blank. */
+ export const DEFAULT_PERMISSIONS: Record<string, string> = {
+@@ -110,6 +110,7 @@ export const DEFAULT_PERMISSIONS: Record<string, string> = {
+   reassign: 'steward',
+   close: 'clerk,steward',
+   reopen: 'steward',
++  today: 'clerk,steward',
+ };
+ 
+ /** A comma separated list of roles (clerk, steward), or blank. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 1eace55b6..e912b02da 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -92,7 +92,7 @@ public class SettingsRepository {
+     }
+ 
+     /** The actions the permission matrix covers, in the order shown. */
+-    public static final List<String> PERMISSION_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERMISSION_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     /** The roles allowed an action when the sheet's permission matrix leaves it blank. */
+     public static String defaultRoles(String action) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/TodayPermissionGuard.java b/src/main/java/net/officefloor/hq/app/setting/TodayPermissionGuard.java
+new file mode 100644
+index 000000000..fc8708a8f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/TodayPermissionGuard.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Refuses a change to the sheet's today by a user whose role the permission matrix does not allow to change it
++ * (blank: the standing rule, anyone but a viewer).
++ */
++public class TodayPermissionGuard {
++
++    public void guard(@PathVariable("sheetId") String sheetId, HttpServletRequest request,
++            SettingsRepository settings) throws ViewerRefusedException {
++        if (!settings.allowed(sheetId.trim(), AuditLine.user(request), "today")) {
++            throw new ViewerRefusedException("Your role may not change the sheet's today.");
++        }
++    }
++
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidatePermission.java b/src/main/java/net/officefloor/hq/app/setting/ValidatePermission.java
+index 6451f16ab..07490d764 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidatePermission.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidatePermission.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+- * Reads an entry of the permission matrix: the action (open, settle, void, reassign, close or reopen) and the
++ * Reads an entry of the permission matrix: the action (open, settle, void, reassign, close, reopen or today) and the
+  * roles that may take it, a comma separated list of clerk and steward (blank: the standing rule). Refuses any
+  * other action or role.
+  */
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index 83dc2c02f..c0c3ec2ed 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -1,6 +1,9 @@
+ # Change the sheet's today. Validate first so a non-date is a 400 before anything is written.
+ viewer:
+   class: net.officefloor.hq.app.setting.ViewerGuard
++  next: permission
++permission:
++  class: net.officefloor.hq.app.setting.TodayPermissionGuard
+   next: validate
+ validate:
+   class: net.officefloor.hq.app.sheet.ValidateToday
