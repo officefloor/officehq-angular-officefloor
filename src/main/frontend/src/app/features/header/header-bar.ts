@@ -11,7 +11,8 @@ import { Settings } from '../../core/settings';
 // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
 // overdue-total, and how many REVIEW claims are assigned to them for review, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
 // due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
-// many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
+// many claims on the sheet and all its descendant sheets are PENDING and REVIEW, and how many counted claims on them
+// are overdue (each descendant as the consolidated figures read it); under an as-of date, as
 // they stood then, for the role the user had then. Every user also sees the due-totals of the people they watch,
 // added up (0.00 when watching no one).
 @Component({
@@ -161,8 +162,8 @@ export class HeaderBar {
   /** The steward's dashboard counts; none (blank cells) for anyone who is not a steward. */
   protected readonly dashboard = computed(() => {
     if (!this.steward()) return null;
-    const count = (status: string) => this.figures.statusCounts().find((s) => s.status === status)?.count ?? 0;
-    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.figures.sheetOverdue().count };
+    const count = (status: string) => this.consolidated.statusCounts().find((s) => s.status === status)?.count ?? 0;
+    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.consolidated.overdueCount() };
   });
 
   protected shown(c: number | null): string {

@@ -30,9 +30,11 @@ interface SheetFigures {
   overdues: number[];
   grades: Record<string, number>;
   statuses: Record<string, number>;
+  /** How many counted claims are overdue. */
+  overdueCount: number;
 }
 
-const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {} };
+const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {}, overdueCount: 0 };
 
 /** A name as names are compared: surrounding spaces and case ignored. */
 function nameKey(n: string): string {
@@ -75,6 +77,7 @@ function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
     overdues: [...a.overdues, ...b.overdues],
     grades: add(a.grades, b.grades),
     statuses: add(a.statuses, b.statuses),
+    overdueCount: a.overdueCount + b.overdueCount,
   };
 }
 
@@ -130,6 +133,8 @@ export class Consolidated {
     const desc = this.descendants().statuses;
     return this.figures.statusCounts().map((s) => ({ status: s.status, count: s.count + (desc[s.status] ?? 0) }));
   });
+  /** How many counted claims are overdue over the tree. */
+  readonly overdueCount = computed(() => this.figures.sheetOverdue().count + this.descendants().overdueCount);
 
   constructor() {
     effect(() => {
@@ -217,6 +222,7 @@ export class Consolidated {
         overdues: overdueFigures(figures),
         grades: Object.fromEntries(figures.gradeDues().map((g) => [g.grade, g.due])),
         statuses: Object.fromEntries(figures.statusCounts().map((s) => [s.status, s.count])),
+        overdueCount: figures.sheetOverdue().count,
       };
     } catch {
       return NONE;
