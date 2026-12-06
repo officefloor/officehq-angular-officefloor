@@ -1,0 +1,67 @@
+diff --git a/src/main/frontend/src/app/core/consolidated.ts b/src/main/frontend/src/app/core/consolidated.ts
+index 28e15f10e..3847a5e34 100644
+--- a/src/main/frontend/src/app/core/consolidated.ts
++++ b/src/main/frontend/src/app/core/consolidated.ts
+@@ -30,9 +30,11 @@ interface SheetFigures {
+   overdues: number[];
+   grades: Record<string, number>;
+   statuses: Record<string, number>;
++  /** How many counted claims are overdue. */
++  overdueCount: number;
+ }
+ 
+-const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {} };
++const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {}, overdueCount: 0 };
+ 
+ /** A name as names are compared: surrounding spaces and case ignored. */
+ function nameKey(n: string): string {
+@@ -75,6 +77,7 @@ function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
+     overdues: [...a.overdues, ...b.overdues],
+     grades: add(a.grades, b.grades),
+     statuses: add(a.statuses, b.statuses),
++    overdueCount: a.overdueCount + b.overdueCount,
+   };
+ }
+ 
+@@ -130,6 +133,8 @@ export class Consolidated {
+     const desc = this.descendants().statuses;
+     return this.figures.statusCounts().map((s) => ({ status: s.status, count: s.count + (desc[s.status] ?? 0) }));
+   });
++  /** How many counted claims are overdue over the tree. */
++  readonly overdueCount = computed(() => this.figures.sheetOverdue().count + this.descendants().overdueCount);
+ 
+   constructor() {
+     effect(() => {
+@@ -217,6 +222,7 @@ export class Consolidated {
+         overdues: overdueFigures(figures),
+         grades: Object.fromEntries(figures.gradeDues().map((g) => [g.grade, g.due])),
+         statuses: Object.fromEntries(figures.statusCounts().map((s) => [s.status, s.count])),
++        overdueCount: figures.sheetOverdue().count,
+       };
+     } catch {
+       return NONE;
+diff --git a/src/main/frontend/src/app/features/header/header-bar.ts b/src/main/frontend/src/app/features/header/header-bar.ts
+index 1ebf4db01..c6287989b 100644
+--- a/src/main/frontend/src/app/features/header/header-bar.ts
++++ b/src/main/frontend/src/app/features/header/header-bar.ts
+@@ -11,7 +11,8 @@ import { Settings } from '../../core/settings';
+ // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
+ // overdue-total, and how many REVIEW claims are assigned to them for review, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
+ // due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
+-// many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
++// many claims on the sheet and all its descendant sheets are PENDING and REVIEW, and how many counted claims on them
++// are overdue (each descendant as the consolidated figures read it); under an as-of date, as
+ // they stood then, for the role the user had then. Every user also sees the due-totals of the people they watch,
+ // added up (0.00 when watching no one).
+ @Component({
+@@ -161,8 +162,8 @@ export class HeaderBar {
+   /** The steward's dashboard counts; none (blank cells) for anyone who is not a steward. */
+   protected readonly dashboard = computed(() => {
+     if (!this.steward()) return null;
+-    const count = (status: string) => this.figures.statusCounts().find((s) => s.status === status)?.count ?? 0;
+-    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.figures.sheetOverdue().count };
++    const count = (status: string) => this.consolidated.statusCounts().find((s) => s.status === status)?.count ?? 0;
++    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.consolidated.overdueCount() };
+   });
+ 
+   protected shown(c: number | null): string {
