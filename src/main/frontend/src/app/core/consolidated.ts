@@ -2,6 +2,7 @@ import { HttpBackend, HttpClient, HttpHeaders } from '@angular/common/http';
 import { EnvironmentInjector, Injectable, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AsOf } from './as-of';
+import { Preview } from './preview';
 import { Claims } from './claims';
 import { Figures, trimmedSum } from './figures';
 import { Holidays } from './holidays';
@@ -109,6 +110,7 @@ export class Consolidated {
   private readonly people = inject(People);
   private readonly figures = inject(Figures);
   private readonly asOf = inject(AsOf);
+  private readonly preview = inject(Preview);
 
   /** Reads the store directly, with the as-of date given for each read (none: live). */
   private readonly backend = inject(HttpBackend);
@@ -141,12 +143,12 @@ export class Consolidated {
     effect(() => {
       const sheet = this.session.sheet();
       const user = this.session.user() ?? '';
-      untracked(() => void this.refresh(sheet?.id ?? null, user, this.asOf.date()));
+      untracked(() => void this.refresh(sheet?.id ?? null, user, this.asOf.date(), this.preview.date()));
     });
   }
 
   /** Re-reads the descendants of the sheet (as of the date; "" for live) and adds up their figures. */
-  private async refresh(sheetId: string | null, user: string, asOf: string): Promise<void> {
+  private async refresh(sheetId: string | null, user: string, asOf: string, preview = ''): Promise<void> {
     const run = ++this.run;
     this.descendants.set(NONE);
     if (!sheetId) return;
@@ -156,7 +158,7 @@ export class Consolidated {
           headers: new HttpHeaders({ 'X-User': user }),
         }),
       );
-      const all = await Promise.all(ids.map((id) => this.figuresOf(id, user, asOf)));
+      const all = await Promise.all(ids.map((id) => this.figuresOf(id, user, asOf, preview)));
       if (run !== this.run) return;
       this.descendants.set(all.reduce(sumOf, NONE));
     } catch {
@@ -182,15 +184,20 @@ export class Consolidated {
    * A sheet's figures as its own screen shows them at the as-of date ("" for live), worked out by the same services
    * on a copy of their own that reads the store as of that date.
    */
-  private async figuresOf(id: string, user: string, asOf: string): Promise<SheetFigures> {
+  private async figuresOf(id: string, user: string, asOf: string, preview = ''): Promise<SheetFigures> {
     const backend = this.backend;
     const http = new HttpClient({
-      handle: (req) => backend.handle(asOf ? req.clone({ setHeaders: { 'X-As-Of': asOf } }) : req),
+      handle: (req) => {
+        let sent = asOf ? req.clone({ setHeaders: { 'X-As-Of': asOf } }) : req;
+        if (preview && sent.method === 'GET') sent = sent.clone({ setHeaders: { 'X-Preview': preview } });
+        return backend.handle(sent);
+      },
     });
     const child = createEnvironmentInjector(
       [
         { provide: HttpClient, useValue: http },
         AsOf,
+        Preview,
         People,
         Claims,
         Rates,
@@ -216,6 +223,7 @@ export class Consolidated {
       const session = child.get(Session);
       session.user.set(user);
       child.get(AsOf).date.set(asOf);
+      child.get(Preview).date.set(preview);
       await session.loadSheet(id);
       const figures = child.get(Figures);
       return {

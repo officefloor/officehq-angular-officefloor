@@ -95,7 +95,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
             [value]="gradeFrom()"
             (input)="gradeFrom.set(value($event)); error.set('')"
           />
-          <span id="person-grade-from-hint">Blank: the sheet's today ({{ today() }})</span>
+          <span id="person-grade-from-hint">Blank: the sheet's today ({{ realToday() }})</span>
         }
         <label for="person-terms">Terms (days)</label>
         <input
@@ -322,7 +322,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
           [value]="bulkGradeFrom()"
           (input)="bulkGradeFrom.set(value($event)); clearBulkGradeError()"
         />
-        <span id="bulk-grade-from-hint">Blank: the sheet's today ({{ today() }})</span>
+        <span id="bulk-grade-from-hint">Blank: the sheet's today ({{ realToday() }})</span>
         <button type="button" data-testid="bulk-grade-apply" [attr.aria-busy]="bulkGrading()" (click)="bulkGrade()">
           Grade selected
         </button>
@@ -343,7 +343,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
           [value]="bulkRetireFrom()"
           (input)="bulkRetireFrom.set(value($event)); clearBulkRetireError()"
         />
-        <span id="bulk-retire-date-hint">Blank: the sheet's today ({{ today() }})</span>
+        <span id="bulk-retire-date-hint">Blank: the sheet's today ({{ realToday() }})</span>
         <button type="button" data-testid="bulk-retire" [attr.aria-busy]="bulkRetiring()" (click)="bulkRetire()">
           Retire selected
         </button>
@@ -757,6 +757,8 @@ export class PeoplePanel {
     return personTagsOf(p).join(', ');
   }
   protected readonly today = computed(() => this.session.sheet()?.today ?? '');
+  /** The sheet's real today, which a change uses even while the screen shows a preview date. */
+  protected readonly realToday = computed(() => this.session.storedToday());
   protected readonly editing = signal<string | null>(null);
   /** The version of the person the editor loaded; a save over a newer one is refused. */
   private readonly version = signal(0);

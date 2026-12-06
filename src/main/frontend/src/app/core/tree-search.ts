@@ -2,6 +2,7 @@ import { HttpBackend, HttpClient, HttpHeaders } from '@angular/common/http';
 import { EnvironmentInjector, Injectable, createEnvironmentInjector, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AsOf } from './as-of';
+import { Preview } from './preview';
 import { Claims, money } from './claims';
 import { Figures } from './figures';
 import { Holidays } from './holidays';
@@ -62,6 +63,7 @@ export class TreeSearch {
       [
         { provide: HttpClient, useValue: new HttpClient(this.backend) },
         AsOf,
+        Preview,
         People,
         Claims,
         Rates,

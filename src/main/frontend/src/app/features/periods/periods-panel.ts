@@ -260,8 +260,9 @@ export class PeriodsPanel {
     this.generated.set(null);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const from = this.genFrom().trim() || sheet.today;
-    const to = this.genTo().trim() || sheet.today;
+    // a change uses the sheet's real today, even while the screen shows a preview date
+    const from = this.genFrom().trim() || this.session.storedToday();
+    const to = this.genTo().trim() || this.session.storedToday();
     if (!DATE_PATTERN.test(from) || !DATE_PATTERN.test(to)) {
       this.genError.set('The from-date and to-date must be dates (yyyy-mm-dd).');
       return;

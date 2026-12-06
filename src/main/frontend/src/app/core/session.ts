@@ -2,6 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AsOf } from './as-of';
+import { Preview } from './preview';
 import { Claims } from './claims';
 import { People } from './people';
 import { Holidays } from './holidays';
@@ -50,6 +51,7 @@ export class Session {
   private readonly plans = inject(Plans);
   private readonly settings = inject(Settings);
   private readonly asOf = inject(AsOf);
+  private readonly preview = inject(Preview);
   private readonly locale = inject(UserLocale);
   private readonly columns = inject(UserColumns);
 
@@ -58,23 +60,32 @@ export class Session {
   private readonly stored = signal<Sheet | null>(null);
   /**
    * The active sheet as the screen shows it: while an as-of date is set, that date stands in for the sheet's
-   * today in every figure.
+   * today in every figure; else while a preview date is set, that one does.
    */
   readonly sheet = computed<Sheet | null>(() => {
     const sheet = this.stored();
-    const asOf = this.asOf.date();
-    return sheet && asOf ? { ...sheet, today: asOf } : sheet;
+    const shownToday = this.shownToday(sheet?.today ?? '');
+    return sheet && shownToday !== sheet.today ? { ...sheet, today: shownToday } : sheet;
   });
   /** The sheet's own today, as the store holds it ("" with no sheet). */
   readonly storedToday = computed(() => this.stored()?.today ?? '');
   /** The as-of date the screen is shown at, once the sheet has been read as of it ("" for none). */
   readonly asOfShown = signal('');
+  /** The preview date the screen is shown at, once the sheet has been read at it ("" for none). */
+  readonly previewShown = signal('');
+
+  /** The today every figure is worked out on: the as-of date, else the preview date, else the sheet's own. */
+  private shownToday(today: string): string {
+    return this.asOf.date() || this.preview.date() || today;
+  }
 
   signIn(name: string): void {
     this.user.set(name.trim());
     this.stored.set(null);
     this.asOf.date.set('');
     this.asOfShown.set('');
+    this.preview.date.set('');
+    this.previewShown.set('');
     this.people.list.set([]);
     this.people.addedHere.set(new Set());
     this.people.selected.set(new Set());
@@ -130,9 +141,10 @@ export class Session {
       this.grades.fetch(sheet.id, this.user() ?? ''),
     ]);
     this.stored.set(sheet);
-    this.claims.today.set(this.asOf.date() || sheet.today);
+    this.claims.today.set(this.shownToday(sheet.today));
     this.claims.sheetLastBatch.set(sheet.lastBatch ?? '');
     this.asOfShown.set(this.asOf.date());
+    this.previewShown.set(this.preview.date());
     this.people.list.set(people);
     this.people.addedHere.set(new Set());
     this.people.selected.set(new Set());
@@ -177,7 +189,7 @@ export class Session {
     this.poolHistory.list.set(poolHistory);
     this.people.list.set(people);
     this.stored.set(sheet);
-    this.claims.today.set(this.asOf.date() || sheet.today);
+    this.claims.today.set(this.shownToday(sheet.today));
     this.claims.sheetLastBatch.set(sheet.lastBatch ?? '');
     this.settings.current.set(settings);
   }
@@ -229,6 +241,29 @@ export class Session {
       await this.loadSheet(current.id);
     } catch (err) {
       this.asOf.date.set(was);
+      throw err;
+    }
+  }
+
+  /**
+   * Shows the active sheet as if its today were a date (yyyy-mm-dd; "" clears it), over its current records: re-reads
+   * it at that date. Nothing is stored and nothing a change of today does happens. Rejects (and changes nothing)
+   * when the date is not a date.
+   */
+  async setPreview(date: string): Promise<void> {
+    const value = date.trim();
+    if (value && !isDate(value)) throw new Error('The preview date must be a date (yyyy-mm-dd).');
+    const was = this.preview.date();
+    this.preview.date.set(value);
+    const current = this.stored();
+    if (!current) {
+      this.previewShown.set(value);
+      return;
+    }
+    try {
+      await this.loadSheet(current.id);
+    } catch (err) {
+      this.preview.date.set(was);
       throw err;
     }
   }

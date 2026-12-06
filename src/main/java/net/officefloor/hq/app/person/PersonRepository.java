@@ -43,7 +43,10 @@ public class PersonRepository {
     private static Person map(ResultSet rs, int i) throws SQLException {
         java.sql.Date stated = rs.getDate("statement_date");
         java.sql.Date retired = rs.getDate("retired_from");
-        java.sql.Date today = rs.getDate("sheet_today");
+        java.sql.Date stored = rs.getDate("sheet_today");
+        // a read made at the screen's preview date reads the sheet's today as that date
+        java.sql.Date today = stored == null ? null
+                : java.sql.Date.valueOf(net.officefloor.hq.app.history.PreviewView.orToday(stored.toLocalDate()));
         List<GradeFrom> grades = grades(rs.getString("grade_history"), rs.getString("grade"));
         String inForce = today == null ? null : GradeFrom.inForce(grades, today.toLocalDate());
         Integer baseTerms = rs.getObject("terms", Integer.class);
@@ -410,8 +413,8 @@ public class PersonRepository {
     public java.util.Map<Long, String> flagsInForce(String sheetId) {
         java.util.Map<Long, String> out = new java.util.HashMap<>();
         jdbc.query("SELECT p.id, p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id"
-                + " WHERE p.sheet_id = ? AND p.flag_reason IS NOT NULL AND s.today <= p.flag_until",
-                rs -> { out.put(rs.getLong("id"), rs.getString("flag_reason")); }, sheetId);
+                + " WHERE p.sheet_id = ? AND p.flag_reason IS NOT NULL AND COALESCE(CAST(? AS DATE), s.today) <= p.flag_until",
+                rs -> { out.put(rs.getLong("id"), rs.getString("flag_reason")); }, sheetId, previewDate());
         return out;
     }
 
@@ -586,5 +589,11 @@ public class PersonRepository {
             }
         }
         jdbc.update("UPDATE person SET version = version + 1 WHERE id = ?", t);
+    }
+
+    /** The screen's preview date of the read being answered, for SQL; null when none. */
+    private static java.sql.Date previewDate() {
+        java.time.LocalDate preview = net.officefloor.hq.app.history.PreviewView.current();
+        return preview == null ? null : java.sql.Date.valueOf(preview);
     }
 }

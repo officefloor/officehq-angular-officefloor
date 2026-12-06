@@ -54,8 +54,8 @@ public class SettingsRepository {
     public String delegator(String sheetId, String user) {
         if (user == null || user.isEmpty()) return null;
         List<String> found = jdbc.queryForList("SELECT d.delegator FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
-                + " WHERE d.sheet_id = ? AND d.user_name = ? AND s.today BETWEEN d.from_date AND d.to_date ORDER BY d.id",
-                String.class, sheetId, user);
+                + " WHERE d.sheet_id = ? AND d.user_name = ? AND COALESCE(CAST(? AS DATE), s.today) BETWEEN d.from_date AND d.to_date ORDER BY d.id",
+                String.class, sheetId, user, previewDate());
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -138,7 +138,8 @@ public class SettingsRepository {
     private java.time.LocalDate today(String sheetId) {
         List<java.time.LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate(), sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        // a read made at the screen's preview date reads the sheet's today as that date
+        return found.isEmpty() ? null : net.officefloor.hq.app.history.PreviewView.orToday(found.get(0));
     }
 
     /**
@@ -654,5 +655,11 @@ public class SettingsRepository {
     public static String money(Long cents) {
         if (cents == null) return "";
         return (cents / 100) + "." + String.format("%02d", cents % 100);
+    }
+
+    /** The screen's preview date of the read being answered, for SQL; null when none. */
+    private static java.sql.Date previewDate() {
+        java.time.LocalDate preview = net.officefloor.hq.app.history.PreviewView.current();
+        return preview == null ? null : java.sql.Date.valueOf(preview);
     }
 }

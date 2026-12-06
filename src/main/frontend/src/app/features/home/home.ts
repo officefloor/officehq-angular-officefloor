@@ -112,6 +112,24 @@ import { TreeSearchBox } from '../tree-search/tree-search-box';
             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
           }
         </form>
+        <form (submit)="setPreview($event)">
+          <p>
+            Preview <strong data-testid="sheet-preview">{{ session.previewShown() }}</strong>
+          </p>
+          <label for="preview-date">Preview the sheet as if today were (yyyy-mm-dd)</label>
+          <input
+            id="preview-date"
+            type="date"
+            data-testid="preview-date"
+            [value]="previewInput()"
+            (input)="previewInput.set(value($event)); previewError.set('')"
+          />
+          <button type="submit" data-testid="preview-set">Set preview date</button>
+          <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview date</button>
+          @if (previewError()) {
+            <p role="alert" data-testid="preview-error">{{ previewError() }}</p>
+          }
+        </form>
         <app-settings-panel />
         <app-rates-panel />
         <app-periods-panel />
@@ -165,6 +183,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal('');
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal('');
   protected readonly cloneTo = signal('');
   /** The id of the last clone this screen made ("" while a clone is being made). */
   protected readonly clonedTo = signal('');
@@ -245,6 +265,38 @@ export class Home {
       await this.session.setAsOf(date);
     } catch (err) {
       this.asOfError.set(this.reason(err) || (err instanceof Error ? err.message : 'The sheet could not be shown as of that date.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Shows the sheet as if its today were the date typed (this user's screen only; changes use the real today). */
+  protected async setPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.previewError.set('');
+    if (!this.previewInput().trim()) {
+      this.previewError.set('Enter the preview date (yyyy-mm-dd).');
+      return;
+    }
+    await this.changePreview(this.previewInput());
+  }
+
+  /** Shows the sheet at its own today again. */
+  protected async clearPreview(): Promise<void> {
+    if (this.busy()) return;
+    this.previewError.set('');
+    await this.changePreview('');
+  }
+
+  private async changePreview(date: string): Promise<void> {
+    this.busy.set(true);
+    try {
+      await this.session.setPreview(date);
+    } catch (err) {
+      this.previewError.set(
+        this.reason(err) || (err instanceof Error ? err.message : 'The sheet could not be previewed at that date.'),
+      );
     } finally {
       this.busy.set(false);
     }

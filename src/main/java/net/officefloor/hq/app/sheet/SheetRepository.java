@@ -28,8 +28,9 @@ public class SheetRepository {
 
     /** The sheet's today: the date every decision and default date on the sheet uses. */
     public LocalDate today(String id) {
-        return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getDate(1).toLocalDate(), id);
+        // a read made at the screen's preview date reads the sheet's today as that date
+        return net.officefloor.hq.app.history.PreviewView.orToday(jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), id));
     }
 
     /** Changes the sheet's today. */
