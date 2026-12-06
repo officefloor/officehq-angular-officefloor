@@ -1,0 +1,64 @@
+{
+  "checkpoint": 249,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp249_policy-viewer",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9f9c66446de0b8bae958300f0d716c4ef813622f",
+  "reset_sha": "",
+  "preagent_sha": "1584f7c7dcf0791e9a73ba4526bab4479b08f3ab",
+  "prev_sha": "1584f7c7dcf0791e9a73ba4526bab4479b08f3ab",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0944888,
+    "input_tokens": 60,
+    "output_tokens": 12251,
+    "cache_read_tokens": 1597104,
+    "cache_creation_tokens": 66226,
+    "num_turns": 31,
+    "duration_ms": 338836,
+    "duration_api_ms": 132437,
+    "model": "claude-opus-5-5",
+    "session_id": "26d8c5fe-3d16-4f59-bb9f-a04375fb42fb",
+    "stop_reason": "success",
+    "result_text": "The policy versions viewer is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it shows:** a new \"Policy versions\" panel on the home screen. Pressing `policy-show` lists one `policy-line` per version, oldest first, as `<version> <from> <key>=<value> <claims>`, for example `1 2026-03-01 floor=2.00 1`.\n\n**How the fields are worked out:**\n- **from or start:** the app already saves a setting changed without a from-date as starting on the sheet's today at that moment, so that date is what the line shows. Rows saved without any date would show the word `start`.\n- **value:** the store didn't keep the value of each policy version, so a new migration (`V123__policy_version_value.sql`) adds it and the app now saves it with every new version. It's shown the same way as on screen: money for floor, cap, late-pct and clerk-limit, days for terms, `half-up`/`half-even` for rounding.\n- **Existing data:** versions saved before this change have no stored value, so their lines will show `key=` with nothing after it.\n- **count:** for each claim on the sheet, work out its policy version, then count the claims per version. A claim's policy version is the number of versions whose date is on or before the claim's date, which is the same rule `claim-policy` already uses. Every claim counts, including drafts and voided ones; the scenario 3 test expects a voided claim to be counted.\n\n**Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/policy-versions`, returns the versions with their counts. It's backed by `RespondWithPolicyVersions` and a few small additions to `SettingsRepository`.\n\n**Front end:** a new `PolicyPanel` component and `PolicyVersions` service, built the same way as the existing Activity panel. If the read fails it shows `policy-error`.\n\n**Unchanged:** existing `data-testid`s and audit records. Showing the list doesn't write anything to the audit file.\n\nThe existing sheet-clone code doesn't copy policy versions to the new sheet. That was already the case and I didn't change it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0944888,
+        "num_turns": 31,
+        "duration_ms": 338836,
+        "duration_api_ms": 132437,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp249.agent.jsonl",
+  "agent_diff_file": "cp249.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
