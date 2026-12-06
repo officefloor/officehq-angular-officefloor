@@ -259,6 +259,28 @@ public class ClaimRepository {
     }
 
     /** Records the sheet-today a claim was reminded on. */
+    /** Assigns the claim's review to a user. */
+    public void setReviewAssigned(long id, String user) {
+        jdbc.update("UPDATE claim SET review_assigned = ? WHERE id = ?", user, id);
+    }
+
+    /** The user the claim's review is assigned to; null when none. */
+    public String reviewAssigned(String sheetId, long id) {
+        List<String> found = jdbc.queryForList("SELECT review_assigned FROM claim WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The users the sheet's claims' reviews are assigned to, by claim id (claims with none left out). */
+    public Map<Long, String> reviewAssignedBySheet(String sheetId) {
+        Map<Long, String> out = new HashMap<>();
+        jdbc.query("SELECT id, review_assigned FROM claim WHERE sheet_id = ? AND review_assigned IS NOT NULL",
+                (ResultSet rs) -> {
+                    out.put(rs.getLong(1), rs.getString(2));
+                }, sheetId);
+        return out;
+    }
+
     public void setRemindedOn(long id, LocalDate on) {
         jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ?", Date.valueOf(on), id);
     }
@@ -401,14 +423,27 @@ public class ClaimRepository {
 
     /** The number the sheet's next bulk-settle batch takes: one more than the last, 1 when there has been none. */
     public int nextSettleBatch(String sheetId) {
-        Integer last = jdbc.queryForObject("SELECT MAX(settle_batch) FROM claim WHERE sheet_id = ?", Integer.class,
-                sheetId);
-        return last == null ? 1 : last + 1;
+        return lastSettleBatch(sheetId) + 1;
     }
 
-    /** Records the bulk-settle batch that settled the claim. */
+    /**
+     * The number of the sheet's last bulk-settle batch, 0 when there has been none: kept on the sheet, so it stands
+     * even once the claims it settled have left the sheet.
+     */
+    public int lastSettleBatch(String sheetId) {
+        Integer claimed = jdbc.queryForObject("SELECT MAX(settle_batch) FROM claim WHERE sheet_id = ?", Integer.class,
+                sheetId);
+        List<Integer> kept = jdbc.queryForList("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class,
+                sheetId);
+        Integer onSheet = kept.isEmpty() ? null : kept.get(0);
+        return Math.max(claimed == null ? 0 : claimed, onSheet == null ? 0 : onSheet);
+    }
+
+    /** Records the bulk-settle batch that settled the claim, and keeps it on the sheet as its last batch. */
     public void setSettleBatch(String sheetId, long id, int batch) {
         jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, id);
+        jdbc.update("UPDATE sheet SET last_settle_batch = ? WHERE id = ?"
+                + " AND (last_settle_batch IS NULL OR last_settle_batch < ?)", batch, sheetId, batch);
     }
 
     /** The bulk-settle batch of each claim on the sheet that has one, by claim id. */

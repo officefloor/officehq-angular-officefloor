@@ -42,11 +42,13 @@ public class RespondWithClaims {
         Map<Long, Integer> batches = repository.settleBatches(sheet);
         Map<Long, List<String>> itemised = claimLines.linesBySheet(sheet);
         Map<Long, Integer> photos = repository.photoProofsBySheet(sheet);
+        Map<Long, String> assigned = repository.reviewAssignedBySheet(sheet);
         response.send(repository.list(sheet).stream()
                 .map(c -> ClaimResponse.from(c, lines.getOrDefault(c.id(), List.of()), locked.get(c.id()),
                         reasons.get(c.id()), said.getOrDefault(c.id(), List.of()), batches.get(c.id())).withLines(itemised.getOrDefault(c.id(), List.of()))
                         .withPhotoProofs(photos.getOrDefault(c.id(), 0))
-                        .withShares(shared.getOrDefault(c.id(), List.of())))
+                        .withShares(shared.getOrDefault(c.id(), List.of()))
+                        .withReviewAssigned(assigned.get(c.id())))
                 .toList());
     }
 }

@@ -111,6 +111,7 @@ import { AuditLog } from '../../core/audit-log';
           — deferred <span data-testid="claim-deferred">{{ isDeferred(c) ? 'yes' : 'no' }}</span>
           @if (c.deferredUntil) {<span> until </span>}<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          @if (c.reviewAssigned) {<span> review assigned to </span>}<span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span>
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
           @if (c.splitFrom) {<span> split from #</span>}<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
@@ -185,6 +186,15 @@ import { AuditLog } from '../../core/audit-log';
           />
           <button type="button" data-testid="claim-defer" (click)="defer(c)"
             [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+          <label [for]="'claim-review-user-' + c.id">Reviewer</label>
+          <input
+            [id]="'claim-review-user-' + c.id"
+            data-testid="claim-review-user"
+            [value]="reviewUser()[c.id] ?? ''"
+            (input)="setReviewUser(c.id, value($event))"
+          />
+          <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)"
+            [attr.aria-label]="'Assign review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
           <label [for]="'claim-date-new-' + c.id">New date</label>
           <input
             [id]="'claim-date-new-' + c.id"
@@ -417,6 +427,8 @@ export class PersonClaims {
   protected readonly deferDate = signal<Record<string, string>>({});
   /** The date typed to settle a claim as of, by claim id ("" or none: now). */
   protected readonly settleDate = signal<Record<string, string>>({});
+  /** The user typed to assign a claim's review to, by claim id. */
+  protected readonly reviewUser = signal<Record<string, string>>({});
   /** The new date typed to re-date a claim to, by claim id. */
   protected readonly newDate = signal<Record<string, string>>({});
   /** The amount typed to part-settle off a claim, by claim id. */
@@ -662,6 +674,34 @@ export class PersonClaims {
   protected setNewDate(id: string, date: string): void {
     this.newDate.update((m) => ({ ...m, [id]: date }));
     this.setRowError(id, '');
+  }
+
+  protected setReviewUser(id: string, user: string): void {
+    this.reviewUser.update((m) => ({ ...m, [id]: user }));
+    this.setRowError(id, '');
+  }
+
+  /** Assigns a REVIEW claim's review to the user typed for it; a refusal shows the error on its row. */
+  protected async assignReview(c: Claim): Promise<void> {
+    this.setRowError(c.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const assignee = (this.reviewUser()[c.id] ?? '').trim();
+    if (!assignee) {
+      this.setRowError(c.id, 'Name the user to assign the review to.');
+      return;
+    }
+    try {
+      await this.store.assignReview(sheet.id, this.session.user() ?? '', c.id, assignee);
+      this.reviewUser.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(c.id, reason || 'The review could not be assigned.');
+    }
   }
 
   /** Re-dates a claim to the date typed for it; a refusal shows the error on its row. */

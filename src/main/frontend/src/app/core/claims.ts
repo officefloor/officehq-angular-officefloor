@@ -65,6 +65,8 @@ export interface Claim {
   held?: boolean;
   /** The people it is shared with, in the order added: each holder's person id and share (two decimals). */
   shares?: { personId: string; share: string }[];
+  /** The user a steward assigned its review to; "" when none. */
+  reviewAssigned?: string;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -263,9 +265,12 @@ export class Claims {
 
   readonly list = signal<Claim[]>([]);
 
-  /** The number of the sheet's last bulk-settle batch; "" when there has been none. */
+  /** The sheet's last bulk-settle batch as the store held it when the sheet was loaded ("" for none). */
+  readonly sheetLastBatch = signal('');
+
+  /** The number of the sheet's last bulk-settle batch (even once its claims left the sheet); "" when there has been none. */
   readonly lastBatch = computed(() => {
-    const last = Math.max(0, ...this.list().map((c) => Number(c.batch || 0)));
+    const last = Math.max(Number(this.sheetLastBatch() || 0), ...this.list().map((c) => Number(c.batch || 0)));
     return last > 0 ? String(last) : '';
   });
 
@@ -734,6 +739,21 @@ export class Claims {
       this.http.post<Claim>(
         `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/redate`,
         { date },
+        { headers: headers(user) },
+      ),
+    );
+    await this.reload(sheetId, user);
+  }
+
+  /**
+   * A steward assigns a REVIEW claim's review to a user; rejects (and changes nothing) when refused. Re-reads the
+   * claims so the assignment shows.
+   */
+  async assignReview(sheetId: string, user: string, id: string, assignee: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${encodeURIComponent(id)}/review-assign`,
+        { user: assignee },
         { headers: headers(user) },
       ),
     );

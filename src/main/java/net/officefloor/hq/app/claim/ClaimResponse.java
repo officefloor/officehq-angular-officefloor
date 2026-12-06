@@ -10,14 +10,14 @@ import java.util.List;
  * any other claim), and its due-by (yyyy-MM-dd), fixed when it was created, and its status log
  * (one line per status it has had, oldest first), and the date it is deferred until ("" when never deferred),
  * and how many proofs it has, and the number of the claim it was split from ("" when none), and the user whose open
- * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none), and its lines (one each, in the order added), and its added mark (which forward-only rates apply to it), and whether its late charge is waived, and how many of its proofs are receipts and how many photos, and whether it is held, and who holds shares of it.
+ * editor locks it ("" when it is not locked), and whether it is a late entry, and the last day it was reminded ("" when never), and its external reference ("" when none), and its tags (sorted, comma separated; "" when none), and the reason it was voided with ("" when none), and its comments (one line each, in the order written), and the number of the bulk-settle batch that settled it ("" when none), and its lines (one each, in the order added), and its added mark (which forward-only rates apply to it), and whether its late charge is waived, and how many of its proofs are receipts and how many photos, and whether it is held, and who holds shares of it, and the user its review is assigned to ("" when none).
  */
 public record ClaimResponse(String id, String personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, String dueBy, List<String> log, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
         String voidReason, List<String> comments, String batch, List<String> lines, long mark, boolean waived, int proofsReceipt, int proofsPhoto, boolean held,
-        List<ShareShown> shares) {
+        List<ShareShown> shares, String reviewAssigned) {
 
     /** One holder of a share of the claim: the person's id and their share with two decimals. */
     public record ShareShown(String personId, String share) {
@@ -64,7 +64,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.lateEntry(), c.remindedOn() == null ? "" : c.remindedOn().toString(),
                 c.ref() == null ? "" : c.ref(), c.tags() == null ? "" : c.tags(),
                 voidReason == null ? "" : voidReason, comments,
-                batch == null ? "" : String.valueOf(batch), List.of(), c.addedMark(), c.waived(), c.proofs(), 0, c.held(), List.of());
+                batch == null ? "" : String.valueOf(batch), List.of(), c.addedMark(), c.waived(), c.proofs(), 0, c.held(), List.of(), "");
     }
 
     /** The same claim response with how many of its proofs are photos (the rest are receipts). */
@@ -72,14 +72,14 @@ public record ClaimResponse(String id, String personId, String amount, String da
         int photo = Math.max(0, Math.min(photos, proofs));
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, voidReason, comments, batch, lines, mark, waived, proofs - photo, photo, held, shares);
+                tags, voidReason, comments, batch, lines, mark, waived, proofs - photo, photo, held, shares, reviewAssigned);
     }
 
     /** The same claim response with its lines (one each, {@code <label> <qty> x <unit>}, in the order added). */
     public ClaimResponse withLines(List<String> next) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, voidReason, comments, batch, next, mark, waived, proofsReceipt, proofsPhoto, held, shares);
+                tags, voidReason, comments, batch, next, mark, waived, proofsReceipt, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** The same claim response with its shares (the holders in the order added). */
@@ -87,6 +87,15 @@ public record ClaimResponse(String id, String personId, String amount, String da
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
                 tags, voidReason, comments, batch, lines, mark, waived, proofsReceipt, proofsPhoto, held,
-                next.stream().map(h -> new ShareShown(String.valueOf(h.personId()), Claim.money(h.shareBp()))).toList());
+                next.stream().map(h -> new ShareShown(String.valueOf(h.personId()), Claim.money(h.shareBp()))).toList(),
+                reviewAssigned);
+    }
+
+    /** The same claim response with the user its review is assigned to (null or "" for none). */
+    public ClaimResponse withReviewAssigned(String user) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+                tags, voidReason, comments, batch, lines, mark, waived, proofsReceipt, proofsPhoto, held, shares,
+                user == null ? "" : user);
     }
 }

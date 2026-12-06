@@ -1,5 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
-import { money } from '../../core/claims';
+import { Claims, money } from '../../core/claims';
 import { Consolidated } from '../../core/consolidated';
 import { Figures } from '../../core/figures';
 import { People } from '../../core/people';
@@ -9,7 +9,7 @@ import { Settings } from '../../core/settings';
 // The header shown at all times: the people on the sheet (retired included), the claims per status
 // as the summary counts them, the sheet's due-total and overdue-total as the people panel shows them, and the
 // consolidated figures over the sheet and its descendant sheets; and the signed-in user's own due-total and
-// overdue-total, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
+// overdue-total, and how many REVIEW claims are assigned to them for review, when a person on the sheet has the user's name (by name or alias, as names are compared), and the
 // due-totals of the crews that person leads, added up, when they lead one. A steward also sees their dashboard: how
 // many claims on the sheet are PENDING and REVIEW, and how many counted claims are overdue; under an as-of date, as
 // they stood then, for the role the user had then.
@@ -47,6 +47,10 @@ import { Settings } from '../../core/settings';
         <div>
           <dt>My crew due total</dt>
           <dd data-testid="my-crew-due-total">{{ myCrewDue() }}</dd>
+        </div>
+        <div>
+          <dt>My reviews</dt>
+          <dd data-testid="my-reviews-count">{{ myReviews() }}</dd>
         </div>
       </dl>
       <dl class="counters" aria-label="Consolidated with descendant sheets">
@@ -102,6 +106,7 @@ export class HeaderBar {
   protected readonly figures = inject(Figures);
   protected readonly consolidated = inject(Consolidated);
   private readonly session = inject(Session);
+  private readonly claims = inject(Claims);
   private readonly settings = inject(Settings);
   protected readonly money = money;
 
@@ -111,6 +116,13 @@ export class HeaderBar {
     if (!user) return undefined;
     const same = (n: string) => n.trim().toLowerCase() === user;
     return this.people.list().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+  });
+
+  /** How many REVIEW claims on the sheet have their review assigned to the signed-in user. */
+  protected readonly myReviews = computed(() => {
+    const user = (this.session.user() ?? '').trim();
+    if (!user) return 0;
+    return this.claims.list().filter((c) => c.status === 'REVIEW' && c.reviewAssigned === user).length;
   });
 
   /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */

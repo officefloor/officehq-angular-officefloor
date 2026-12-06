@@ -11,6 +11,7 @@ public class RespondWithClaim {
                 locks.lockedBy(claim.sheetId(), claim.id()), repository.voidReason(claim.sheetId(), claim.id()),
                 comments.lines(claim.sheetId(), claim.id())).withLines(lines.lines(claim.id()))
                 .withPhotoProofs(repository.photoProofs(claim.id()))
-                .withShares(shares.of(claim.sheetId(), claim.id())));
+                .withShares(shares.of(claim.sheetId(), claim.id()))
+                .withReviewAssigned(repository.reviewAssigned(claim.sheetId(), claim.id())));
     }
 }

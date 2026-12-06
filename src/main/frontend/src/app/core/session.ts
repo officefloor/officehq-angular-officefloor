@@ -25,6 +25,8 @@ export interface Sheet {
   today: string;
   /** An archived sheet shows everything and refuses every change. */
   archived: boolean;
+  /** The number of the sheet's last bulk-settle batch, even once its claims left the sheet; "" when none. */
+  lastBatch?: string;
 }
 
 /** The signed-in name and the active sheet: everything else in the app is kept per sheet. */
@@ -125,6 +127,7 @@ export class Session {
     ]);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
+    this.claims.sheetLastBatch.set(sheet.lastBatch ?? '');
     this.asOfShown.set(this.asOf.date());
     this.people.list.set(people);
     this.people.addedHere.set(new Set());
@@ -170,6 +173,7 @@ export class Session {
     this.people.list.set(people);
     this.stored.set(sheet);
     this.claims.today.set(this.asOf.date() || sheet.today);
+    this.claims.sheetLastBatch.set(sheet.lastBatch ?? '');
     this.settings.current.set(settings);
   }
 
