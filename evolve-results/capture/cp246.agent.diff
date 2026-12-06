@@ -1,0 +1,36 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index c61bd89ce..da9e29d0f 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -365,6 +365,17 @@ export class Claims {
+     return out;
+   });
+ 
++  /** Each person's number of claims per status, by person id. */
++  readonly statusCountsByPerson = computed(() => {
++    const out = new Map<string, Map<string, number>>();
++    for (const c of this.list()) {
++      const counts = out.get(c.personId) ?? new Map<string, number>();
++      counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
++      out.set(c.personId, counts);
++    }
++    return out;
++  });
++
+   /** Each person's counted claims (OPEN and SETTLED), by person id. */
+   readonly countedByPerson = computed(() => {
+     const out = new Map<string, Claim[]>();
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 5d8cab1fd..8d1c98874 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -474,6 +474,9 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+               — due
+               <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+             }
++            @let statusCounts = claims.statusCountsByPerson().get(p.id);
++            — open claims <span data-testid="person-claims-OPEN-count">{{ statusCounts?.get('OPEN') ?? 0 }}</span>
++            — settled claims <span data-testid="person-claims-SETTLED-count">{{ statusCounts?.get('SETTLED') ?? 0 }}</span>
+             — score <span data-testid="person-score">{{ score(p) }}</span>
+             — band <span data-testid="person-band">{{ band(p) }}</span>
+             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
