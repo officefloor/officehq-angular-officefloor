@@ -7,19 +7,18 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Reads a grade's own clerk limit; refuses a grade that is not A, B or C, and a value that is not money of
+ * Reads a grade's own clerk limit; refuses a grade that is not one of the sheet's grades, and a value that is not money of
  * 0.00 or more with up to two decimals (blank: none of its own, so the sheet's applies).
  */
 public class ValidateGradeClerkLimit {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern MONEY = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
-    public void validate(@PathVariable("grade") String grade, @RequestBody SettingRequest request,
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, net.officefloor.hq.app.grade.GradeRepository grades, @PathVariable("grade") String grade, @RequestBody SettingRequest request,
             Out<GradeClerkLimit> body, Out<SettingFrom> from) throws InvalidSettingException {
         from.set(SettingFrom.of(request));
         String g = grade == null ? "" : grade.trim();
-        if (!GRADES.contains(g)) {
-            throw new InvalidSettingException("The grade must be A, B or C.");
+        if (!grades.isGrade(sheetId, g)) {
+            throw new InvalidSettingException("The grade must be one of the sheet's grades.");
         }
         String value = request == null || request.value() == null ? "" : request.value().trim();
         if (value.isEmpty()) {

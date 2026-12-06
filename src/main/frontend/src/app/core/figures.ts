@@ -1,11 +1,12 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Crews } from './crews';
 import { Claim, Claims, cents, statusAt, dueWithCharge, figure, isOpen, keepsFigure, money, overdue, reviewLate, tagsOf } from './claims';
-import { GRADES, Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
+import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from './people';
 import { Period, Periods } from './periods';
 import { Openings } from './openings';
 import { PoolCuts } from './pool-cuts';
 import { Rates, dueCents } from './rates';
+import { Grades } from './grades';
 import { Session } from './session';
 import { Settings } from './settings';
 
@@ -31,6 +32,7 @@ export function roundHalfEven(n: number, d: number): number {
 @Injectable({ providedIn: 'root' })
 export class Figures {
   private readonly people = inject(People);
+  private readonly grades = inject(Grades);
   private readonly claims = inject(Claims);
   private readonly periods = inject(Periods);
   private readonly openings = inject(Openings);
@@ -208,7 +210,7 @@ export class Figures {
   readonly gradeDues = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const on = this.people.list().filter((p) => !p.retired);
-    return GRADES.map((grade) => ({
+    return this.grades.codes().map((grade) => ({
       grade,
       due: on.filter((p) => gradeOn(p, today) === grade).reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
     }));
@@ -301,13 +303,14 @@ export class Figures {
   }
 
   /**
-   * A person's excess in cents: by how much the sum of their figures plus their cut total is above the sheet's cap;
-   * 0 when not (or n/a, or no cap).
+   * A person's excess in cents: how much of the sum of their figures the sheet's cap holds back — the sum less what
+   * is left under the cap once their cut total is taken (see personDue), never more than the sum itself; 0 when
+   * nothing is (or n/a, or no cap).
    */
   personExcess(p: Person): number {
     const sum = this.personSum(p);
     const cap = this.settings.capCents();
-    return sum === null || cap === null ? 0 : Math.max(0, sum + this.personCut(p) - cap);
+    return sum === null || cap === null ? 0 : Math.max(0, sum - Math.max(0, cap - this.personCut(p)));
   }
 
   /** A person's cut total in cents (see PoolCuts). */

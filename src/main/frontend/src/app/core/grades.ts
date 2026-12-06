@@ -1,5 +1,5 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 /** A grade and whether it is retired on the sheet: a retired grade cannot be chosen for anyone. */
@@ -15,6 +15,24 @@ export class Grades {
 
   /** Every grade, in order. */
   readonly list = signal<GradeState[]>([]);
+
+  /** Every grade code the sheet has, in order (A, B and C until the sheet's grades are read). */
+  readonly codes = computed<readonly string[]>(() => {
+    const list = this.list();
+    return list.length ? list.map((g) => g.grade) : BASE_GRADES;
+  });
+
+  /** Adds a grade to the sheet; rejects (and changes nothing) when refused. */
+  async add(sheetId: string, user: string, grade: string): Promise<void> {
+    const list = await firstValueFrom(
+      this.http.post<GradeState[]>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/grades/add`,
+        { grade },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.set(list);
+  }
 
   /** Reads a sheet's grades from the store (without showing them). */
   async fetch(sheetId: string, user: string): Promise<GradeState[]> {
@@ -47,6 +65,8 @@ export class Grades {
     return result.merged;
   }
 }
+
+const BASE_GRADES: readonly string[] = ['A', 'B', 'C'];
 
 function headers(user: string): HttpHeaders {
   return new HttpHeaders({ 'X-User': user });

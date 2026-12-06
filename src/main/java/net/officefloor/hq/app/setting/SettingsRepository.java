@@ -211,7 +211,7 @@ public class SettingsRepository {
     public java.util.Map<String, Long> gradeClerkLimits(String sheetId) {
         java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Long> found = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades(sheetId)) {
             Long cents = valueOrNone(sheetId, "clerk-limit-" + g, today);
             if (cents != null) found.put(g, cents);
         }
@@ -259,7 +259,7 @@ public class SettingsRepository {
     public java.util.Map<String, Long> gradeProofThresholds(String sheetId) {
         java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Long> found = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades(sheetId)) {
             Long cents = valueOrNone(sheetId, "proof-threshold-" + g, today);
             if (cents != null) found.put(g, cents);
         }
@@ -356,7 +356,7 @@ public class SettingsRepository {
     public java.util.Map<String, Integer> gradeTerms(String sheetId) {
         java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Integer> found = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades(sheetId)) {
             Long days = valueOrNone(sheetId, "terms-" + g, today);
             if (days != null) found.put(g, days.intValue());
         }
@@ -384,7 +384,7 @@ public class SettingsRepository {
     public java.util.Map<String, Integer> gradeGrace(String sheetId) {
         java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Integer> found = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades(sheetId)) {
             Long days = valueOrNone(sheetId, "grace-" + g, today);
             if (days != null) found.put(g, days.intValue());
         }
@@ -592,7 +592,15 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds.isEmpty() ? null : String.join(",", kinds), sheetId);
     }
 
-    /** The sheet's default grade as set (not dated): A, B or C; "" when none is (a new person then takes A). */
+    /** Every grade the sheet has, in order: A, B and C, then those added, by code. */
+    public List<String> grades(String sheetId) {
+        List<String> all = new java.util.ArrayList<>(net.officefloor.hq.app.grade.GradeRepository.BASE);
+        all.addAll(jdbc.queryForList("SELECT grade FROM sheet_grade WHERE sheet_id = ? ORDER BY grade", String.class,
+                sheetId));
+        return all;
+    }
+
+    /** The sheet's default grade as set (not dated): one of its grades; "" when none is (a new person then takes A). */
     public String defaultGrade(String sheetId) {
         List<String> found = jdbc.query("SELECT default_grade FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getString(1), sheetId);

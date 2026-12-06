@@ -2,15 +2,27 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Grades } from '../../core/grades';
 import { Claims } from '../../core/claims';
-import { GRADES, People } from '../../core/people';
+import { People } from '../../core/people';
 import { Session } from '../../core/session';
 
-// The sheet's grades: whether each is retired, and a select and button that retire one.
+// The sheet's grades: whether each is retired, an entry and button that add one, and a select and button that retire one.
 @Component({
   selector: 'app-grades-panel',
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form (submit)="add($event)">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input
+          id="grade-add-code"
+          data-testid="grade-add-code"
+          autocomplete="off"
+          maxlength="20"
+          [value]="newCode()"
+          (input)="newCode.set(text($event)); error.set('')"
+        />
+        <button type="submit" data-testid="grade-add" [attr.aria-busy]="busy()">Add grade</button>
+      </form>
       <form (submit)="submit($event)">
         <label for="grade-retire-select">Grade to retire</label>
         <select
@@ -19,7 +31,7 @@ import { Session } from '../../core/session';
           [value]="choice()"
           (change)="choice.set(value($event)); error.set('')"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g">{{ g }}</option>
           }
         </select>
@@ -36,7 +48,7 @@ import { Session } from '../../core/session';
           [value]="mergeFrom()"
           (change)="mergeFrom.set(value($event)); error.set('')"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g">{{ g }}</option>
           }
         </select>
@@ -47,7 +59,7 @@ import { Session } from '../../core/session';
           [value]="mergeInto()"
           (change)="mergeInto.set(value($event)); error.set('')"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g">{{ g }}</option>
           }
         </select>
@@ -77,11 +89,13 @@ export class GradesPanel {
   private readonly session = inject(Session);
   private readonly people = inject(People);
   private readonly claims = inject(Claims);
-  protected readonly grades = GRADES;
-  protected readonly choice = signal<string>(GRADES[0]);
+  protected readonly grades = this.store.codes;
+  /** The code typed for a new grade. */
+  protected readonly newCode = signal('');
+  protected readonly choice = signal<string>('A');
   protected readonly error = signal('');
-  protected readonly mergeFrom = signal<string>(GRADES[0]);
-  protected readonly mergeInto = signal<string>(GRADES[1]);
+  protected readonly mergeFrom = signal<string>('A');
+  protected readonly mergeInto = signal<string>('B');
   /** How many people the last merge changed (none shown while one runs). */
   protected readonly merged = signal<number | null>(null);
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? '');
@@ -98,6 +112,38 @@ export class GradesPanel {
 
   protected value(e: Event): string {
     return (e.target as HTMLSelectElement).value;
+  }
+
+  protected text(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  /** Adds the typed grade; it then shows in every grade select, the summary and the rates. */
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const code = this.newCode().trim();
+    if (!/^[A-Z]{1,3}$/.test(code)) {
+      this.error.set('A grade must be one to three capital letters.');
+      return;
+    }
+    if (this.store.codes().includes(code)) {
+      this.error.set(`The grade ${code} is already a grade.`);
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.store.add(sheet.id, this.session.user() ?? '', code);
+      this.newCode.set('');
+    } catch (err) {
+      const msg = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.error.set(msg || 'The grade could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

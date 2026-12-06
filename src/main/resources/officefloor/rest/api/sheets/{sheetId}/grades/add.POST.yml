@@ -1,0 +1,22 @@
+# Add a grade. Validate first so a code that is not one to three capital letters is a 400 before anything is written; one the sheet already has is a 400 too.
+viewer:
+  class: net.officefloor.hq.app.setting.ViewerGuard
+  next: validate
+validate:
+  class: net.officefloor.hq.app.grade.ValidateGradeAdd
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.grade.AddGrade
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.grade.RecordGradeAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.grade.RespondWithGrades
+  govern: [ transaction ]

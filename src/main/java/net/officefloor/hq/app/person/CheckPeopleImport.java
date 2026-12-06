@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Checks every imported line (name,grade,terms,contact; blank lines are skipped) with exactly the person form's
- * rules: a name, a grade A, B or C (blank: the sheet's default grade, else A; a retired grade is refused unless it is the grade an updated person already has), terms a whole number of days, and a contact not used by anyone else on the sheet.
+ * rules: a name, one of the sheet's grades (blank: the sheet's default grade, else A; a retired grade is refused unless it is the grade an updated person already has), terms a whole number of days, and a contact not used by anyone else on the sheet.
  * A line whose name matches a person on the sheet (by name or alias, as names are compared) updates that person;
  * any other line adds one, so its name must not be used as a name or alias on the sheet's tree. A name (or person)
  * or contact given twice in the import is refused too.
@@ -40,7 +40,8 @@ public class CheckPeopleImport {
             Person existing;
             try {
                 person = ValidatePerson.normalize(new PersonRequest(f[0], f[1].isBlank() ? defaultGrade : f[1], null, "",
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null, ""));
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null, ""),
+                        g -> grades.isGrade(sheet.id(), g));
                 existing = repository.findByName(sheet.id(), person.name());
                 if (existing == null) {
                     DuplicatePersonNameCheck.check(repository, sheet.id(), person.name(), null);

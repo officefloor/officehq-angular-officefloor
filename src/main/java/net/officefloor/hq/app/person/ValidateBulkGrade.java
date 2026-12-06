@@ -5,15 +5,15 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Reads the bulk grade from the body; refuses a grade other than A, B or C, or a from-date that is not a date
+ * Reads the bulk grade from the body; refuses a grade the sheet does not have, or a from-date that is not a date
  * (yyyy-mm-dd). No ids: none selected.
  */
 public class ValidateBulkGrade {
-    public void validate(@RequestBody BulkGradeRequest request, Out<BulkGradeRequest> body)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody BulkGradeRequest request, Out<BulkGradeRequest> body)
             throws InvalidPersonException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!ValidatePerson.GRADES.contains(grade)) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (!grades.isGrade(sheetId, grade)) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades.");
         }
         String from = request.from() == null ? "" : request.from().trim();
         if (!from.isEmpty()) {

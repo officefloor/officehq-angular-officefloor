@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { GRADES, Grade } from '../../core/people';
+import { Grade } from '../../core/people';
+import { Grades } from '../../core/grades';
 import { money } from '../../core/claims';
 import { Figures } from '../../core/figures';
 import { FROM_PATTERN, PCT_PATTERN, Rates, basisPoints } from '../../core/rates';
@@ -16,7 +17,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
       <ul data-testid="rate-current-list">
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <li>
             Grade {{ g }}:
             <span [attr.data-testid]="'rate-current-' + g">{{ current(g) }}</span>
@@ -34,7 +35,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               @for (m of months(); track m) {
@@ -52,7 +53,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
           [value]="grade()"
           (change)="grade.set(gradeOf($event)); error.set('')"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -93,7 +94,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
           data-testid="rate-preview-grade"
           (change)="previewGrade.set(gradeOf($event)); clearPreview()"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -135,7 +136,7 @@ import { ImportRatesBox } from '../import-rates/import-rates-box';
 export class RatesPanel {
   protected readonly rates = inject(Rates);
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');

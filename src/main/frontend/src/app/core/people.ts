@@ -2,8 +2,8 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type Grade = 'A' | 'B' | 'C';
-export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
+/** A grade code: one to three capital letters (A, B and C on every sheet, and any the sheet has added). */
+export type Grade = string;
 
 /** One of a person's grades, in force from its from-date (yyyy-mm-dd; "" from the beginning of time). */
 export interface GradeFrom {

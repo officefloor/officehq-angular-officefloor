@@ -20,7 +20,7 @@ import java.util.List;
  * (half-up or half-even; "" for none: a claim then rounds by the policy date; rounding is dated too), and the review
  * threshold in force on the sheet's today (two decimals; "" for none; review-threshold is dated too), and the escalation
  * gap in days (not dated; "" when off), and the review SLA in days (not dated; "" for none), and the proof kinds (not dated; comma separated; "" for none),
- * and the default grade (not dated; A, B or C; "" for none: a new person then takes A), and the clerk limit each
+ * and the default grade (not dated; one of the sheet's grades; "" for none: a new person then takes A), and the clerk limit each
  * grade has of its own in force on the sheet's today, by grade (two decimals; a grade with none is left out;
  * clerk-limit-<grade> is dated too), and the mid and high score thresholds (whole numbers, not dated; "" when blank),
  * and the score log switch (not dated; "on", or "" when off), and the maximum of OPEN or PENDING claims a person
@@ -129,24 +129,25 @@ public record SettingsResponse(String clerkLimit, List<RoleResponse> roles, Stri
      * The sheet's settings as they stood at the end of a date (see SheetHistory.asOf), each figure the one in
      * force on that date.
      */
-    public static SettingsResponse of(net.officefloor.hq.app.history.SheetSnapshot then, java.time.LocalDate date) {
+    public static SettingsResponse of(net.officefloor.hq.app.history.SheetSnapshot then, java.time.LocalDate date,
+            List<String> grades) {
         java.util.Map<String, String> gradeTerms = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades) {
             Long days = then.valueOn("terms-" + g, date);
             if (days != null) gradeTerms.put(g, String.valueOf(days));
         }
         java.util.Map<String, String> gradeGrace = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades) {
             Long days = then.valueOn("grace-" + g, date);
             if (days != null) gradeGrace.put(g, String.valueOf(days));
         }
         java.util.Map<String, String> gradeProofThreshold = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades) {
             Long cents = then.valueOn("proof-threshold-" + g, date);
             if (cents != null) gradeProofThreshold.put(g, SettingsRepository.money(cents));
         }
         java.util.Map<String, String> gradeClerkLimit = new java.util.TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades) {
             Long cents = then.valueOn("clerk-limit-" + g, date);
             if (cents != null) gradeClerkLimit.put(g, SettingsRepository.money(cents));
         }

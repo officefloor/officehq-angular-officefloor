@@ -1,7 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 import { Claims, money } from '../../core/claims';
 import { Figures } from '../../core/figures';
-import { GRADES, People, gradeOn } from '../../core/people';
+import { People, gradeOn } from '../../core/people';
+import { Grades } from '../../core/grades';
 import { Periods } from '../../core/periods';
 import { Session } from '../../core/session';
 import { VoidReasons } from '../../core/void-reasons';
@@ -88,6 +89,7 @@ export class SummaryPanel {
   private readonly figures = inject(Figures);
   private readonly session = inject(Session);
   private readonly voidReasons = inject(VoidReasons);
+  private readonly grades = inject(Grades);
   protected readonly money = money;
 
   /**
@@ -96,7 +98,7 @@ export class SummaryPanel {
    */
   protected readonly byGrade = computed(() => {
     const today = this.session.sheet()?.today ?? '';
-    return GRADES.map((grade) => {
+    return this.grades.codes().map((grade) => {
       const on = this.people.list().filter((p) => !p.retired && gradeOn(p, today) === grade);
       const due = this.figures.gradeDues().find((g) => g.grade === grade)?.due ?? 0;
       const active = on.filter((p) => this.figures.activePeople().has(p.id)).length;

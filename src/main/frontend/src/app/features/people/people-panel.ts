@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal, WritableSignal } from '@angular/core';
 import { Claims, cents, money } from '../../core/claims';
-import { GRADES, Grade, People, Person, gradeOn, nameWithGrade, personTagsOf } from '../../core/people';
+import { Grade, People, Person, gradeOn, nameWithGrade, personTagsOf } from '../../core/people';
+import { Grades } from '../../core/grades';
 import { Figures } from '../../core/figures';
 import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
@@ -81,7 +82,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
           [value]="grade()"
           (change)="grade.set(gradeOf($event)); error.set('')"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -309,7 +310,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
       <p>
         <label for="bulk-grade">Grade selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" (change)="bulkGradeChoice.set(gradeOf($event)); clearBulkGradeError()">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeChoice()">{{ g }}</option>
           }
         </select>
@@ -416,7 +417,7 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
               data-testid="person-inline-grade"
               (change)="setInlineGrade(p.id, gradeOf($event))"
             >
-              @for (g of grades; track g) {
+              @for (g of grades(); track g) {
                 <option [value]="g" [selected]="g === (inlineGrade()[p.id] ?? gradeToday(p))">{{ g }}</option>
               }
             </select>
@@ -736,7 +737,7 @@ export class PeoplePanel {
   private readonly settings = inject(Settings);
   private readonly crews = inject(Crews);
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly columns = inject(UserColumns);
   protected readonly columnChoices = COLUMNS;
   protected readonly name = signal('');

@@ -17,7 +17,7 @@ public class RespondWithSettings {
         String sheet = sheetId.trim();
         LocalDate asOf = AsOfView.of(request);
         response.send((asOf != null
-                ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf)
+                ? SettingsResponse.of(history.asOfOrEmpty(sheet, asOf), asOf, repository.grades(sheet))
                         .withFiscalStartMonth(repository.fiscalStartMonth(sheet)) // not dated: the sheet's own
                         .withProofKinds(String.join(",", repository.proofKinds(sheet)))
                         .withDefaultGrade(repository.defaultGrade(sheet))

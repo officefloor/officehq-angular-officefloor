@@ -7,18 +7,17 @@ import java.util.regex.Pattern;
 
 /** The rate form's rules, shared by setting one rate and importing many. */
 final class RateRules {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     private RateRules() {
     }
 
     /** Checks a grade and rate with the rate form's rules, giving the rate as read; throws when it is refused. */
-    public static ValidRate check(String grade, RateRequest request) throws InvalidRateException {
+    public static ValidRate check(String grade, RateRequest request, java.util.function.Predicate<String> isGrade) throws InvalidRateException {
         String g = grade == null ? "" : grade.trim();
         String pct = request == null || request.pct() == null ? "" : request.pct().trim();
-        if (!GRADES.contains(g)) {
-            throw new InvalidRateException("The grade must be A, B or C.");
+        if (!isGrade.test(g)) {
+            throw new InvalidRateException("The grade must be one of the sheet's grades.");
         }
         if (!PCT.matcher(pct).matches()) {
             throw new InvalidRateException(

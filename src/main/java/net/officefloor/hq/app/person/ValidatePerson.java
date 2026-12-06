@@ -5,26 +5,26 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Reads the person from the body; refuses an empty name, a grade other than A, B or C, or a grade
+ * Reads the person from the body; refuses an empty name, a grade the sheet does not have, or a grade
  * from-date or terms from-date that is not a date (yyyy-mm-dd).
  */
 public class ValidatePerson {
-    static final Set<String> GRADES = Set.of("A", "B", "C");
 
-    public void validate(@RequestBody PersonRequest request, Out<PersonRequest> body)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody PersonRequest request,
+            Out<PersonRequest> body)
             throws InvalidPersonException {
-        body.set(normalize(request));
+        body.set(normalize(request, g -> grades.isGrade(sheetId, g)));
     }
 
     /** Checks a person with the form's rules; gives it back trimmed (terms as a plain number, contact lower-cased). */
-    static PersonRequest normalize(PersonRequest request) throws InvalidPersonException {
+    static PersonRequest normalize(PersonRequest request, java.util.function.Predicate<String> isGrade) throws InvalidPersonException {
         String name = request == null || request.name() == null ? "" : request.name().trim();
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (name.isEmpty()) {
             throw new InvalidPersonException("A name is required.");
         }
-        if (!GRADES.contains(grade)) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (!isGrade.test(grade)) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades.");
         }
         String from = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         if (!from.isEmpty()) {

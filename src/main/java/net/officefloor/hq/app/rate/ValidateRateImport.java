@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * publishes the checked rates in order.
  */
 public class ValidateRateImport {
-    public void validate(@RequestBody RateImportRequest request, Out<ImportedRates> checked)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody RateImportRequest request, Out<ImportedRates> checked)
             throws InvalidRateException {
         String text = request == null || request.text() == null ? "" : request.text();
         List<ValidRate> rates = new ArrayList<>();
@@ -26,7 +26,7 @@ public class ValidateRateImport {
             }
             try {
                 rates.add(RateRules.check(f[0],
-                        new RateRequest(f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "")));
+                        new RateRequest(f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""), g -> grades.isGrade(sheetId, g)));
             } catch (InvalidRateException e) {
                 throw new InvalidRateException(at + e.getMessage());
             }

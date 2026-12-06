@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { GRADES } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
+import { Grades } from '../../core/grades';
 import {
   CAP_PATTERN,
   POT_PATTERN,
@@ -41,7 +41,7 @@ import {
           <span>(no limit)</span>
         }
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Clerk limit for grade {{ g }}:
           <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ settings.clerkLimitFor(g) }}</span>
@@ -58,7 +58,7 @@ import {
         Terms (days):
         <span data-testid="setting-terms-current">{{ settings.current().terms }}</span>
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Terms for grade {{ g }} (days):
           <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ settings.termsFor(g) }}</span>
@@ -67,7 +67,7 @@ import {
           }
         </p>
       }
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Grace for grade {{ g }} (days):
           <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ settings.graceFor(g) }}</span>
@@ -197,7 +197,7 @@ import {
           <span>(none)</span>
         }
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Proof threshold for grade {{ g }}:
           <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ settings.proofThresholdFor(g) }}</span>
@@ -249,7 +249,7 @@ import {
           [value]="limitFrom()"
           (input)="limitFrom.set(value($event)); limitTouched.set(true); settingsError.set('')"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-clerk-limit-' + g"
             >Clerk limit for grade {{ g }} (in force on the sheet's today for a claim of the grade; blank: none, the
             sheet's applies)</label
@@ -305,7 +305,7 @@ import {
           [value]="termsFrom()"
           (input)="termsFrom.set(value($event)); termsTouched.set(true); settingsError.set('')"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-terms-' + g"
             >Terms in days for grade {{ g }} (a new claim of the grade is due by its date plus them; blank: the
             sheet's terms)</label
@@ -326,7 +326,7 @@ import {
             (input)="setGradeTermsFrom(g, value($event))"
           />
         }
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-grace-' + g"
             >Grace days for grade {{ g }} (a claim of the grade is overdue, and its late charge counts, from its
             due-by plus them; blank: none)</label
@@ -576,7 +576,7 @@ import {
           [value]="proofThresholdFrom()"
           (input)="proofThresholdFrom.set(value($event)); proofThresholdTouched.set(true); settingsError.set('')"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-proof-threshold-' + g"
             >Proof threshold for grade {{ g }} (in force for a claim of the grade on its date; blank: none, the
             sheet's applies)</label
@@ -742,7 +742,7 @@ export class SettingsPanel {
   protected readonly floorTouched = signal(false);
   protected readonly terms = signal('');
   protected readonly termsTouched = signal(false);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   /** The grade terms typed since the last save, by grade: only those are saved. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** The grace days typed (or focused) for each grade since the last save, by grade: only those are saved. */
@@ -1122,7 +1122,7 @@ export class SettingsPanel {
       this.settingsError.set('The fiscal year start month must be a month from 1 to 12.');
       return;
     }
-    if (saveDefaultGrade && defaultGrade !== '' && !(GRADES as readonly string[]).includes(defaultGrade)) {
+    if (saveDefaultGrade && defaultGrade !== '' && !this.grades().includes(defaultGrade)) {
       this.settingsError.set('The default grade must be A, B or C, or blank.');
       return;
     }
