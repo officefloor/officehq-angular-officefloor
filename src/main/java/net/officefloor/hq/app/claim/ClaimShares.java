@@ -67,4 +67,18 @@ public class ClaimShares {
         if (r > 5000 || (r == 5000 && q % 2 != 0)) q++;
         return q;
     }
+
+    /**
+     * A holder's part of an unsettled claim in cents: the claim's amount times their share divided by 100, times
+     * the rate of the holder's own grade divided by 100 (both in hundredths of a percent, so over 10000 each),
+     * rounded like the claim (half up away from zero, else half to even).
+     */
+    public static long holderPart(long amountCents, long shareBp, long rateBp, boolean halfUp) {
+        java.math.BigDecimal exact = java.math.BigDecimal.valueOf(amountCents)
+                .multiply(java.math.BigDecimal.valueOf(shareBp))
+                .multiply(java.math.BigDecimal.valueOf(rateBp))
+                .movePointLeft(8);
+        return exact.setScale(0, halfUp ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN)
+                .longValueExact();
+    }
 }

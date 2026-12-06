@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none; a shared claim's due goes to its holders, each their part — the due times their share divided by 100, rounded half to even — and its own person keeps the rest, in the due-total and the settled-total), and audits what a change moved: one ROLLUP line per
+ * Works out a sheet's figures as the screen shows them (a person's claimed leaves out claims that correct another; a hold leaves nothing out; a person's unstated OPEN and PENDING claims once their retirement date is reached count in none; a shared claim's due goes to its holders, each their part — the amount times their share divided by 100, times the rate of their own grade in force on the claim's date divided by 100, rounded like the claim (0.00 with no rate); a settled claim keeps its parts frozen, the settled due times the share divided by 100, rounded half to even — and its own person keeps the rest, in the due-total and the settled-total), and audits what a change moved: one ROLLUP line per
  * person whose claimed, due-total or overdue-total changed (people in list position order; a new person
  * counts as changed), then a TOTALS line when the sheet's claimed-total, due-total or overdue-total changed,
  * then, with an alert threshold set, one ALERT line per person (in list order) whose due-total went from at or
@@ -89,16 +89,29 @@ public class Rollup {
                 long fig = figure == null ? 0 : figure;
                 boolean scored = c.status() == ClaimStatus.SETTLED && !c.correctsAnother();
                 // each holder of a share takes their part of the claim's due; its own person keeps the rest
+                // (a settled claim keeps its parts frozen: each the settled due times the share; otherwise each
+                // holder's part is the amount times their share times the rate of their own grade on the claim's date)
                 long ownPart = fig;
-                if (figure != null) {
+                boolean frozen = c.status() == ClaimStatus.SETTLED;
+                if (figure != null || !frozen) {
                     for (ClaimShares.Share h : shared.getOrDefault(c.id(), List.of())) {
                         long[] theirs = sums.get(h.personId());
                         if (theirs == null) continue;
-                        long part = ClaimShares.part(fig, h.shareBp());
+                        long part;
+                        if (frozen) {
+                            part = ClaimShares.part(fig, h.shareBp());
+                            keeps.put(h.personId(), true);
+                        } else {
+                            Person holder = byIdOf(personList, h.personId());
+                            Long rateBp = holder == null ? null
+                                    : Rate.forClaim(rateList, holder.gradeOn(c.date()), c.date(), c.addedMark())
+                                            .map(Rate::basisPoints).orElse(null);
+                            part = rateBp == null ? 0 : ClaimShares.holderPart(c.amountCents(), h.shareBp(), rateBp, halfUp);
+                            if (rateBp != null) keeps.put(h.personId(), true);
+                        }
                         ownPart -= part;
                         theirs[0] += part;
                         if (scored) theirs[1] += part;
-                        keeps.put(h.personId(), true);
                     }
                 }
                 own[0] += ownPart;
@@ -131,6 +144,11 @@ public class Rollup {
             overdueFigures.add(overdue);
         }
         return new Figures(byPerson, claimedTotal, trimmedSum(dueFigures), trimmedSum(overdueFigures));
+    }
+
+    private static Person byIdOf(List<Person> personList, long id) {
+        for (Person p : personList) if (p.id() == id) return p;
+        return null;
     }
 
     /**

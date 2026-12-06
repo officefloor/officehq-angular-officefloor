@@ -5,7 +5,7 @@ import { Grade, GradeFrom, People, Person, gradeIn, gradeOn, personTagsOf } from
 import { Period, Periods } from './periods';
 import { Openings } from './openings';
 import { PoolCuts } from './pool-cuts';
-import { Rates, dueCents } from './rates';
+import { Rates, basisPoints, dueCents, holderPartCents } from './rates';
 import { Grades } from './grades';
 import { Session } from './session';
 import { Settings } from './settings';
@@ -270,31 +270,42 @@ export class Figures {
   }
 
   /**
-   * The parts of shared claims, worked out on each claim's due as its own person's figures count it (see personSum):
-   * each holder's part is the due times their share divided by 100, rounded half to even. taken: the parts handed
-   * out, by claim id (its own person keeps the rest); held: each holder's parts, by person id, with the claim.
+   * The parts of shared claims: each holder's part is the claim's amount times their share divided by 100, times the
+   * rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim (0 when their
+   * grade has no rate). A settled claim keeps its parts frozen: each the settled due times the share divided by 100,
+   * rounded half to even. taken: the parts handed out, by claim id (its own person keeps the rest); held: each
+   * holder's parts, by person id, with the claim (kept: the part keeps the holder's due-total from being n/a).
    */
   readonly shareParts = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const policy = this.settings.policyDate(today);
     const counted = this.claims.countedByPerson();
     const taken = new Map<string, number>();
-    const held = new Map<string, { claim: Claim; part: number }[]>();
-    const onSheet = new Set(this.people.list().map((p) => p.id));
+    const held = new Map<string, { claim: Claim; part: number; kept: boolean }[]>();
+    const onSheet = new Map(this.people.list().map((p) => [p.id, p]));
     for (const p of this.people.list()) {
       for (const c of counted.get(p.id) ?? []) {
         if (!c.shares?.length) continue;
         const halfUp = this.halfUp(c, policy);
         const fig = figure(c, () => this.rates.due(cents(c.amount), gradeOn(p, c.date), c.date, halfUp, c.mark));
         const due = dueWithCharge(c, fig, today, (d: string) => this.settings.latePctBp(d), this.settings.floorCents(c.date), halfUp, this.grace(p, c));
-        if (due === null) continue;
+        const frozen = c.status === 'SETTLED';
+        if (frozen && due === null) continue;
         let out = 0;
         for (const h of c.shares) {
-          if (!onSheet.has(h.personId)) continue;
-          const part = roundHalfEven(due * cents(h.share), 10_000);
+          const holder = onSheet.get(h.personId);
+          if (!holder) continue;
+          let part: number;
+          let kept = true;
+          if (frozen) part = roundHalfEven((due ?? 0) * cents(h.share), 10_000);
+          else {
+            const rate = this.rates.inForce(gradeOn(holder, c.date), c.date, c.mark);
+            kept = rate !== undefined;
+            part = rate === undefined ? 0 : holderPartCents(cents(c.amount), cents(h.share), basisPoints(rate.pct), halfUp);
+          }
           out += part;
           const list = held.get(h.personId) ?? [];
-          list.push({ claim: c, part });
+          list.push({ claim: c, part, kept });
           held.set(h.personId, list);
         }
         taken.set(c.id, out);
@@ -347,7 +358,7 @@ export class Figures {
     // the parts this person holds of others' shared claims
     for (const h of shares.held.get(p.id) ?? []) {
       total += h.part;
-      frozen = true;
+      if (h.kept) frozen = true;
     }
     if (!frozen && this.rates.inForce(gradeOn(p, today), today) === undefined) return null;
     return total;

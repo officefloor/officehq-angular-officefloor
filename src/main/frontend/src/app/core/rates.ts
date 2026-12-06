@@ -57,6 +57,21 @@ export function dueCents(amountCents: number, rateBp: number, halfUp = false): n
   return Number(sign * q);
 }
 
+/**
+ * A holder's part of an unsettled shared claim in cents: the amount times their share divided by 100, times the
+ * rate of their own grade divided by 100 (both in hundredths of a percent), rounded like the claim.
+ */
+export function holderPartCents(amountCents: number, shareBp: number, rateBp: number, halfUp = false): number {
+  const product = BigInt(amountCents) * BigInt(shareBp) * BigInt(rateBp);
+  const sign = product < 0n ? -1n : 1n;
+  const abs = sign * product;
+  const d = 100_000_000n;
+  let q = abs / d;
+  const r = abs % d;
+  if (r * 2n > d || (r * 2n === d && (halfUp || q % 2n === 1n))) q += 1n;
+  return Number(sign * q);
+}
+
 /** The sheet's rate for each grade; a grade with no rate is absent. */
 @Injectable({ providedIn: 'root' })
 export class Rates {
