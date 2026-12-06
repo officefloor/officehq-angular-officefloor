@@ -15,6 +15,7 @@ import { Crews } from './crews';
 import { Notes } from './notes';
 import { Openings } from './openings';
 import { PoolHistory } from './pool-history';
+import { PoolCuts } from './pool-cuts';
 import { Session } from './session';
 import { Settings } from './settings';
 import { Templates } from './templates';
@@ -34,9 +35,13 @@ interface SheetFigures {
   statuses: Record<string, number>;
   /** How many counted claims are overdue. */
   overdueCount: number;
+  /** Each person's settled-total, open-total and cut total (cents), untrimmed. */
+  settleds: number[];
+  opens: number[];
+  cuts: number[];
 }
 
-const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {}, overdueCount: 0 };
+const NONE: SheetFigures = { names: [], dues: [], overdues: [], grades: {}, statuses: {}, overdueCount: 0, settleds: [], opens: [], cuts: [] };
 
 /** A name as names are compared: surrounding spaces and case ignored. */
 function nameKey(n: string): string {
@@ -80,13 +85,17 @@ function sumOf(a: SheetFigures, b: SheetFigures): SheetFigures {
     grades: add(a.grades, b.grades),
     statuses: add(a.statuses, b.statuses),
     overdueCount: a.overdueCount + b.overdueCount,
+    settleds: [...a.settleds, ...b.settleds],
+    opens: [...a.opens, ...b.opens],
+    cuts: [...a.cuts, ...b.cuts],
   };
 }
 
 /**
  * The consolidated figures over the active sheet and all its descendants (its children — the sheets naming it as
  * their parent — theirs, and so on): the number of people, each counted once across the tree (people whose names or
- * aliases match, as names are compared, are one person), and the due-total and overdue-total trimmed once over the
+ * aliases match, as names are compared, are one person), and the due-total, overdue-total, settled-total, open-total
+ * and cut total trimmed once over the
  * whole tree: every person's figure on every sheet, leaving out the single highest and lowest when three or more
  * people have one (see trimmedSum). They are shown at the screen's as-of date: with none, the active sheet counts live
  * from this screen and its descendants as read live when the sheet was loaded; while one is set, every sheet of the
@@ -103,12 +112,28 @@ function overdueFigures(figures: Figures): number[] {
   return [...figures.overdueByPerson().values()].map((o) => o.total);
 }
 
+/** Each person's settled-total on a sheet (cents), untrimmed. */
+function settledFigures(figures: Figures): number[] {
+  return [...figures.splitByPerson().values()].map((s) => s.settled);
+}
+
+/** Each person's open-total on a sheet (cents), untrimmed. */
+function openFigures(figures: Figures): number[] {
+  return [...figures.splitByPerson().values()].map((s) => s.open);
+}
+
+/** Each person's cut total on a sheet (cents), untrimmed; 0 for a person with no cut. */
+function cutFigures(poolCuts: PoolCuts): number[] {
+  return poolCuts.everyPerson().map((c) => Number(c));
+}
+
 @Injectable({ providedIn: 'root' })
 export class Consolidated {
   private readonly injector = inject(EnvironmentInjector);
   private readonly session = inject(Session);
   private readonly people = inject(People);
   private readonly figures = inject(Figures);
+  private readonly poolCuts = inject(PoolCuts);
   private readonly asOf = inject(AsOf);
   private readonly preview = inject(Preview);
 
@@ -126,6 +151,10 @@ export class Consolidated {
   readonly overdueTotal = computed(() =>
     trimmedSum([...overdueFigures(this.figures), ...this.descendants().overdues]),
   );
+  /** The settled-total, open-total and cut total trimmed once over the tree (see trimmedSum). */
+  readonly settledTotal = computed(() => trimmedSum([...settledFigures(this.figures), ...this.descendants().settleds]));
+  readonly openTotal = computed(() => trimmedSum([...openFigures(this.figures), ...this.descendants().opens]));
+  readonly cutTotal = computed(() => trimmedSum([...cutFigures(this.poolCuts), ...this.descendants().cuts]));
   /** Per grade: the due-totals (cents) of the people on it, retired people left out, added up over the tree. */
   readonly gradeDues = computed(() => {
     const desc = this.descendants().grades;
@@ -210,6 +239,7 @@ export class Consolidated {
         Settings,
         Session,
         Figures,
+        PoolCuts,
         // every per-sheet list Session fills, so loading another sheet here never replaces the active sheet's
         Plans,
         Crews,
@@ -233,6 +263,9 @@ export class Consolidated {
         grades: Object.fromEntries(figures.gradeDues().map((g) => [g.grade, g.due])),
         statuses: Object.fromEntries(figures.statusCounts().map((s) => [s.status, s.count])),
         overdueCount: figures.sheetOverdue().count,
+        settleds: settledFigures(figures),
+        opens: openFigures(figures),
+        cuts: cutFigures(child.get(PoolCuts)),
       };
     } catch {
       return NONE;

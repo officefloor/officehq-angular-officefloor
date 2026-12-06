@@ -466,15 +466,13 @@ export class Figures {
     return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([month, due]) => ({ month, due }));
   });
 
-  /** The sheet's settled-total and open-total in cents: everyone's added up (not trimmed). */
+  /**
+   * The sheet's settled-total and open-total in cents: everyone's added up, each leaving out the single highest and
+   * lowest person's when three or more people (see trimmedSum).
+   */
   readonly sheetSplit = computed(() => {
-    let settled = 0;
-    let open = 0;
-    for (const s of this.splitByPerson().values()) {
-      settled += s.settled;
-      open += s.open;
-    }
-    return { settled, open };
+    const splits = [...this.splitByPerson().values()];
+    return { settled: trimmedSum(splits.map((s) => s.settled)), open: trimmedSum(splits.map((s) => s.open)) };
   });
 
   /**

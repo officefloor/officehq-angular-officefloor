@@ -28,6 +28,20 @@ function cutOf(pot: bigint, share: number, of: number): bigint {
   return q;
 }
 
+/** The sum of people's figures, leaving out the single highest and the single lowest when there are three or more. */
+export function trimmedBigSum(figures: bigint[]): bigint {
+  let sum = 0n;
+  for (const f of figures) sum += f;
+  if (figures.length < 3) return sum;
+  let hi = figures[0];
+  let lo = figures[0];
+  for (const f of figures) {
+    if (f > hi) hi = f;
+    if (f < lo) lo = f;
+  }
+  return sum - hi - lo;
+}
+
 /** A member's key: the person's id, or "pool:<name>" for a member pool. */
 export function memberKey(m: PoolMember): string {
   return m.memberPool !== null ? `pool:${m.memberPool}` : (m.personId ?? '');
@@ -175,12 +189,17 @@ export class PoolCuts {
     return out;
   });
 
-  /** The sheet's cut total in cents: everyone's cut total added up. */
-  readonly sheetTotal = computed(() => {
-    let t = 0n;
-    for (const v of this.byPerson().values()) t += v;
-    return t;
+  /** Each person's cut total in cents, by person id: 0 for a person with no cut. */
+  readonly everyPerson = computed(() => {
+    const cuts = this.byPerson();
+    return this.people.list().map((p) => cuts.get(p.id) ?? 0n);
   });
+
+  /**
+   * The sheet's cut total in cents: everyone's cut total added up, leaving out the single highest and lowest
+   * person's when three or more people (see trimmedSum).
+   */
+  readonly sheetTotal = computed(() => trimmedBigSum(this.everyPerson()));
 
   /** The sheet's cut total as money. */
   readonly sheetTotalMoney = computed(() => bigMoney(this.sheetTotal()));

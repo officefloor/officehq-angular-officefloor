@@ -72,6 +72,18 @@ import { Settings } from '../../core/settings';
           <dt>Consolidated overdue total</dt>
           <dd data-testid="consolidated-overdue-total">{{ money(consolidated.overdueTotal()) }}</dd>
         </div>
+        <div>
+          <dt>Consolidated settled total</dt>
+          <dd data-testid="consolidated-settled-total">{{ money(consolidated.settledTotal()) }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated open total</dt>
+          <dd data-testid="consolidated-open-total">{{ money(consolidated.openTotal()) }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated cut total</dt>
+          <dd data-testid="consolidated-cut-total">{{ money(consolidated.cutTotal()) }}</dd>
+        </div>
         @for (g of consolidated.gradeDues(); track g.grade) {
           <div>
             <dt>Consolidated grade {{ g.grade }} due total</dt>
