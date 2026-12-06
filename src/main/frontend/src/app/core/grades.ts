@@ -34,6 +34,18 @@ export class Grades {
     );
     this.list.set(list);
   }
+
+  /** Merges a grade into another; gives back how many people it changed. Rejects (changing nothing) when refused. */
+  async merge(sheetId: string, user: string, from: string, into: string): Promise<number> {
+    const result = await firstValueFrom(
+      this.http.post<{ merged: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/grades/merge`,
+        { from, into },
+        { headers: headers(user) },
+      ),
+    );
+    return result.merged;
+  }
 }
 
 function headers(user: string): HttpHeaders {
