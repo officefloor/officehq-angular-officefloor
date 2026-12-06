@@ -15,6 +15,8 @@ import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Takes each checked line in paste order: a line that adds a claim adds it exactly as the claim form does (due by
@@ -28,7 +30,7 @@ public class AddPastedClaims {
     public ClaimPasteResponse add(@Val PastedClaims pasted, @Val Sheet sheet, ClaimRepository repository,
             SettingsRepository settings, HttpServletRequest request, ClaimLog log, PersonRepository people,
             Audit audit, HolidayRepository holidays, PeriodRepository periods, SheetRepository sheets,
-            RateRepository rates, Rollup rollup, ClaimLocks locks)
+            RateRepository rates, Rollup rollup, ClaimLocks locks, PlatformTransactionManager transactions)
             throws InvalidClaimStatusException, ClaimInClosedPeriodException {
         String user = AuditLine.user(request);
         if (!settings.allowed(sheet.id(), user, "open")) {
@@ -37,18 +39,30 @@ public class AddPastedClaims {
         }
         audit.hold();
         try {
-            for (PastedClaim line : pasted.lines()) {
-                Figures before = rollup.figures(sheet.id());
-                Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people, audit,
-                        holidays) : edit(line, repository, user, people, audit, locks);
-                ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
-                NoteCheck.check(claim, repository, people, rates, settings, sheets);
-                Claim opened = OpenClaim.openOrReview(claim, repository, user, sheets, settings, periods, people, rates);
-                log.record(opened, user);
-                ClaimAudit.recordOpened(audit, opened, user, people);
-                rollup.record(sheet.id(), user, before);
-            }
-        } catch (InvalidClaimStatusException | ClaimInClosedPeriodException | RuntimeException e) {
+            // One database transaction for the whole paste, so a refused line undoes the lines written before it.
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                try {
+                    for (PastedClaim line : pasted.lines()) {
+                        Figures before = rollup.figures(sheet.id());
+                        Claim claim = line.draft() == null ? add(line, sheet, repository, settings, user, log, people,
+                                audit, holidays) : edit(line, repository, user, people, audit, locks);
+                        ClosedPeriodGuard.check(sheet.id(), claim.dueBy(), periods);
+                        NoteCheck.check(claim, repository, people, rates, settings, sheets);
+                        Claim opened = OpenClaim.openOrReview(claim, repository, user, sheets, settings, periods,
+                                people, rates);
+                        log.record(opened, user);
+                        ClaimAudit.recordOpened(audit, opened, user, people);
+                        rollup.record(sheet.id(), user, before);
+                    }
+                } catch (InvalidClaimStatusException | ClaimInClosedPeriodException e) {
+                    throw new Refused(e);
+                }
+            });
+        } catch (Refused r) {
+            audit.discard();
+            if (r.getCause() instanceof InvalidClaimStatusException e) throw e;
+            throw (ClaimInClosedPeriodException) r.getCause();
+        } catch (RuntimeException e) {
             audit.discard();
             throw e;
         }
@@ -91,5 +105,12 @@ public class AddPastedClaims {
         locks.release(c.sheetId(), c.id());
         if (changed) ClaimAudit.record(audit, "CLAIM_EDITED", updated, user, people);
         return updated;
+    }
+
+    /** Carries a refusal out of the transaction (rolling it back) to be thrown again as it was. */
+    private static final class Refused extends RuntimeException {
+        Refused(Exception cause) {
+            super(cause);
+        }
     }
 }

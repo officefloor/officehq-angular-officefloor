@@ -162,11 +162,14 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
     }
 
     /**
-     * Whether the claim is deferred on {@code today}: it is OPEN with a deferred-until date after today. Until then
-     * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+     * Whether the claim is deferred on {@code today}: it is OPEN (or SETTLED while it was bound) with a deferred-until
+     * date after today, and not bound by a statement. Until then it counts in no total, is not overdue, cannot be
+     * settled and is left unbound by a statement. A claim a statement has bound keeps counting (and can be settled)
+     * while bound: its deferral takes effect only once the binding ends.
      */
     public boolean deferredOn(LocalDate today) {
-        return status == ClaimStatus.OPEN && deferredUntil != null && today.isBefore(deferredUntil);
+        return (status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED) && !stated && deferredUntil != null
+                && today.isBefore(deferredUntil);
     }
 
     /** The same claim deferred until another date. */

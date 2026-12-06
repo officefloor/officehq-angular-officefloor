@@ -127,11 +127,13 @@ export function keepsFigure(c: Claim): boolean {
 }
 
 /**
- * Whether a claim is deferred on the sheet's today: it is OPEN with a deferred-until date after today. Until then
- * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+ * Whether a claim is deferred on the sheet's today: it is OPEN (or SETTLED while bound) with a deferred-until date
+ * after today, and not bound by a statement. Until then it counts in no total, is not overdue, cannot be settled and
+ * is left unbound by a statement. A claim a statement has bound keeps counting (and can be settled) while bound: its
+ * deferral takes effect only once the binding ends.
  */
 export function deferred(c: Claim, today: string): boolean {
-  return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
+  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated && !!c.deferredUntil && !!today && today < c.deferredUntil;
 }
 
 /** A date (yyyy-mm-dd) plus a number of days. */
