@@ -1,0 +1,64 @@
+{
+  "checkpoint": 233,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp233_due-by-override",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can set a claim's due-by directly (a date entry and a button on a DRAFT, OPEN or PENDING\nclaim; CLAIM_DUE_BY_SET naming the claim and ending old=<old due-by> new=<new>; anyone else or any\nother status is refused). A due-by set this way stays as set: a holiday added later does not move\nit. Overdue, the late charge, grace and the period the claim belongs to follow the set date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can set a claim's due-by directly (a date entry and a button on a DRAFT, OPEN or PENDING\nclaim; CLAIM_DUE_BY_SET naming the claim and ending old=<old due-by> new=<new>; anyone else or any\nother status is refused). A due-by set this way stays as set: a holiday added later does not move\nit. Overdue, the late charge, grace and the period the claim belongs to follow the set date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "db1caa0b57e870255a1ee3f9dff376fee9eb896d",
+  "reset_sha": "",
+  "preagent_sha": "773739f38ea5cb1a241c86a1b2a1ec0d5eb84534",
+  "prev_sha": "773739f38ea5cb1a241c86a1b2a1ec0d5eb84534",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0282096,
+    "input_tokens": 8,
+    "output_tokens": 974,
+    "cache_read_tokens": 228908,
+    "cache_creation_tokens": 1752,
+    "num_turns": 3,
+    "duration_ms": 248674,
+    "duration_api_ms": 107901,
+    "model": "claude-opus-5-5",
+    "session_id": "4ea1616b-c3e1-4af6-98d8-62fcb67a1d74",
+    "stop_reason": "success",
+    "result_text": "A steward can now set a claim's due-by directly, and `bin/e2e` passes: all 4 tests, the new \"due by override\" test and the 3 existing scenarios. Before the change, only the new test failed.\n\n**Stored data**\n- New migration `V120__claim_due_by_set.sql` adds a `due_by_set` flag to each claim.\n- When a holiday is added, the due-by recalculation (`ClaimRepository.refixDueBys`) now skips claims with that flag, so a due-by set by hand stays where it was set.\n- Cloning a sheet copies the flag.\n\n**Server**\n- New endpoint `POST /api/sheets/{sheetId}/claims/{claimId}/due-by`, defined in `due-by.POST.yml` and built the same way as the existing re-date action.\n- It refuses anyone who isn't a steward and any claim that isn't DRAFT, OPEN or PENDING. A refused attempt writes nothing to the store or the audit file.\n- A successful change writes `CLAIM_DUE_BY_SET ... old=<old> new=<new>`. ROLLUP and TOTALS lines follow only when the figures change, as with other actions.\n- Overdue, the late charge, grace and which period the claim belongs to were already worked out from the stored due-by, so they follow the new date without other changes.\n\n**Front end**\n- Each claim row has a date field (`claim-due-by-new`) and a \"Set due-by\" button (`claim-set-due-by`).\n- A refusal shows on the row's existing `claim-error`, which clears when you type a new date or take the next action on that row.\n\n**My choices beyond the request:**\n- **Closed periods:** setting the due-by is refused if either the current or the new due-by falls in a closed period, matching how re-dating works.\n- **Archived sheets and viewers:** the change is blocked the same way all other changes are.\n\nThe test doesn't exercise either of these, so say if you'd rather drop them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0282096,
+        "num_turns": 3,
+        "duration_ms": 248674,
+        "duration_api_ms": 107901,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp233.agent.jsonl",
+  "agent_diff_file": "cp233.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
