@@ -1,0 +1,57 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 5f386c75b..5d8cab1fd 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -535,6 +535,14 @@ function compareKeys(a: string | number | null, b: string | number | null): numb
+             >
+               Export statement
+             </button>
++            <button
++              type="button"
++              data-testid="person-export"
++              [attr.aria-label]="'Download the row of ' + p.name + ' as CSV'"
++              (click)="exportPerson(p)"
++            >
++              Export row
++            </button>
+             @if (columns.shows('retired')) {— retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>}
+             @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+             <label [for]="'retire-date-' + p.id">Retire from</label>
+@@ -1619,6 +1627,37 @@ export class PeoplePanel {
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
+ 
++  /**
++   * Downloads the person's row as a CSV file: a header line, then one line per cell with its value as the
++   * row shows it.
++   */
++  protected exportPerson(p: Person): void {
++    this.setRowError(p.id, '');
++    const cells: [string, string | number][] = [
++      ['person-name', this.shownName(p)],
++      ['person-grade', this.gradeToday(p)],
++      ['person-claimed', this.money(this.claims.claimedByPerson().get(p.id) ?? 0)],
++      ['person-due-total', this.shown(this.personDue(p))],
++      ['person-statement-count', p.statementCount],
++      ['person-overdue-total', this.money(this.overdueByPerson().get(p.id)?.total ?? 0)],
++      ['person-hold', p.held ? 'yes' : 'no'],
++      ['person-retired', p.retired ? 'yes' : 'no'],
++      ['person-aliases', (p.aliases ?? []).join(', ')],
++      ['person-score', this.score(p)],
++    ];
++    const field = (v: string | number | null | undefined): string => {
++      const t = String(v ?? '');
++      return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
++    };
++    const csv = ['cell,value', ...cells.map(([k, v]) => k + ',' + field(v))].map((l) => l + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `person-${p.name || p.id}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected async statement(p: Person): Promise<void> {
+     if (this.stating()[p.id]) return;
+     this.setRowError(p.id, '');
