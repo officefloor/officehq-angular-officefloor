@@ -1,0 +1,59 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp81-9b90g0ve
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (11.9s)
+  ✓  2 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (12.3s)
+  ✘  3 [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 (37.9s)
+  ✘  4 [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 (16.0s)
+
+
+  1) [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 ───────────────────────────
+
+    TimeoutError: locator.textContent: Timeout 30000ms exceeded.
+    Call log:
+      [2m- waiting for getByTestId('sheet-current-id')[22m
+
+
+       at ../support/ui.ts:227
+
+      225 |  *  the screen, are put back if the loads reset them. */
+      226 | export async function refresh(page: Page): Promise<void> {
+    > 227 |   const sheet = (await page.getByTestId('sheet-current-id').textContent() ?? '').trim();
+          |                                                             ^
+      228 |   const before = new Map<string, number>();
+      229 |   for (const id of await ids(rows(page), 'person-row-')) before.set(id, await claimRows(row(page, id)).count());
+      230 |   const retired = page.getByTestId('show-retired');
+
+        at Object.refresh (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:227:61)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp81_remind.spec.ts:539:14
+
+  2) [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ───────────────────────────
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp81_remind.spec.ts:915:12
+
+  2 failed
+    [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 ────────────────────────────
+    [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ────────────────────────────
+  2 passed (1.3m)

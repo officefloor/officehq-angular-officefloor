@@ -1,0 +1,57 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp69-vpbdeqmq
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+[serve] app did not become ready at http://localhost:3005/actuator/health
+[gate attempt 1] serve failed: app did not become ready at http://localhost:3005/actuator/health
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 2, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp69_claim-lock.spec.ts:6:7 › claim lock › claim lock (15.2s)
+  ✓  2 [chromium] › cp69_claim-lock.spec.ts:67:7 › claim lock › claim lock scenario 1 (17.4s)
+  ✓  3 [chromium] › cp69_claim-lock.spec.ts:389:7 › claim lock › claim lock scenario 2 (15.3s)
+  ✓  4 [chromium] › cp69_claim-lock.spec.ts:767:7 › claim lock › claim lock scenario 3 (11.1s)
+
+
+  1) [chromium] › cp69_claim-lock.spec.ts:6:7 › claim lock › claim lock ────────────────────────────
+
+    Error: audit lines for smxbdsxwups1y:
+    RATE_SET sheet=smxbdsxwups1y by=uma grade=A rate=10.00
+    PERSON_ADDED sheet=smxbdsxwups1y by=uma name=Ada grade=A
+    ROLLUP sheet=smxbdsxwups1y by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00
+    ROLE_SET sheet=smxbdsxwups1y by=uma user=wes role=viewer
+    CLAIM_ADDED sheet=smxbdsxwups1y by=uma person=Ada amount=10.00 date=2026-03-10
+    CLAIM_ADDED sheet=smxbdsxwups1y by=uma person=Ada amount=20.00 date=2026-03-10
+    CLAIM_ADDED sheet=smxbdsxwups1y by=uma person=Ada amount=30.00 date=2026-03-10
+    CLAIM_OPENED sheet=smxbdsxwups1y by=uma person=Ada amount=20.00 date=2026-03-10 number=1
+    ROLLUP sheet=smxbdsxwups1y by=uma person=Ada claimed=20.00 due-total=2.00 overdue-total=0.00
+    TOTALS sheet=smxbdsxwups1y by=uma claimed-total=20.00 due-total=2.00 overdue-total=0.00
+    CLAIM_ADDED sheet=smxbdsxwups1y by=vic person=Ada amount=11.00 date=2026-03-10
+    CLAIM_EDITED sheet=smxbdsxwups1y by=uma person=Ada amount=12.00 date=2026-03-10
+    CLAIM_EDITED sheet=smxbdsxwups1y by=vic person=Ada amount=13.00 date=2026-03-10
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m12[39m
+    Received: [31m13[39m
+
+       at ../support/ui.ts:1609
+
+      1607 |     lines = auditFor(sheet);
+      1608 |   }
+    > 1609 |   expect(lines.length, `audit lines for ${sheet}:\n${lines.join('\n')}`).toBe(expected.length);
+           |                                                                          ^
+      1610 |   lines.forEach((line, i) => {
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+
+        at Object.expectAudit (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:1609:74)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp69_claim-lock.spec.ts:52:14
+
+  1 failed
+    [chromium] › cp69_claim-lock.spec.ts:6:7 › claim lock › claim lock ─────────────────────────────
+  3 passed (1.0m)

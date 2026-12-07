@@ -1,0 +1,79 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp78-t8q3pr0g
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp78_age-buckets.spec.ts:6:7 › age buckets › age buckets (5.9s)
+  ✓  2 [chromium] › cp78_age-buckets.spec.ts:84:7 › age buckets › age buckets scenario 1 (40.2s)
+  ✘  3 [chromium] › cp78_age-buckets.spec.ts:608:7 › age buckets › age buckets scenario 2 (15.1s)
+  ✘  4 [chromium] › cp78_age-buckets.spec.ts:878:7 › age buckets › age buckets scenario 3 (15.4s)
+
+
+  1) [chromium] › cp78_age-buckets.spec.ts:608:7 › age buckets › age buckets scenario 2 ────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('header-claims-DRAFT-count')
+    Expected string: [32m"1"[39m
+    Received string: [31m"2"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('header-claims-DRAFT-count')[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+    [2m  -   locator resolved to <dd _ngcontent-ng-c63309932="" data-testid="header-claims-DRAFT-count">2</dd>[22m
+    [2m  -   unexpected value "2"[22m
+
+
+      645 |     await expect(pg_uma.getByTestId("rollup-overdue-total")).toHaveText("0.00");
+      646 |     await expect(pg_uma.getByTestId("header-people-count")).toHaveText("2");
+    > 647 |     await expect(pg_uma.getByTestId("header-claims-DRAFT-count")).toHaveText("1");
+          |                                                                   ^
+      648 |     await expect(pg_uma.getByTestId("header-claims-OPEN-count")).toHaveText("0");
+      649 |     await expect(pg_uma.getByTestId("header-claims-PENDING-count")).toHaveText("0");
+      650 |     await expect(pg_uma.getByTestId("header-claims-SETTLED-count")).toHaveText("0");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp78_age-buckets.spec.ts:647:67
+
+  2) [chromium] › cp78_age-buckets.spec.ts:878:7 › age buckets › age buckets scenario 3 ────────────
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp78_age-buckets.spec.ts:964:12
+
+  2 failed
+    [chromium] › cp78_age-buckets.spec.ts:608:7 › age buckets › age buckets scenario 2 ─────────────
+    [chromium] › cp78_age-buckets.spec.ts:878:7 › age buckets › age buckets scenario 3 ─────────────
+  2 passed (1.3m)

@@ -1,0 +1,66 @@
+{
+  "checkpoint": 239,
+  "checkpoint_id": "cp239_period-claim-counts",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 9,
+  "branch": "evolve/202611221-ao/just-solve/chain9",
+  "commit_sha": "9bf66810f3450232c757b84ed26417bc5a1e6d86",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-07T14:33:16",
+  "seconds": 127,
+  "build_log_file": "cp239.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp239_period-claim-counts.spec.ts::period claim counts": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 1": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 2": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5004,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 29251,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14191,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21296,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
