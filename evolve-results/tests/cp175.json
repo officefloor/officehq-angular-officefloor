@@ -1,0 +1,66 @@
+{
+  "checkpoint": 175,
+  "checkpoint_id": "cp175_transfer-undo",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202611221-ao/just-solve/chain10",
+  "commit_sha": "da694c1307267bef8f8e393c19551403a25cbd0f",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-08T09:10:40",
+  "seconds": 180,
+  "build_log_file": "cp175.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp175_transfer-undo.spec.ts::transfer undo": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 1": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 2": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 3": false
+    },
+    "detail": [
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11742,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25307,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28454,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 3",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 39331,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\n  1138 |     expect(await ui.quickAdd(pg_vic, {\"name\": \"Ada\", \"amount\": \"25.00\"})).toBeNull();\n  1139 |     expect(await ui.addClaim(pg_vic, p_cam, {\"amount\": \"0.40\", \"note\": \"n\", \"tags\": \" c \"})).toBeNull();\n> 1140 |     expect(await ui.generatePlans(pg_vic)).toBe(0);\n       |                                            ^\n  1141 |     const pg_wes = await ui.userPage(browser, \"wes\", sheet);\n  1142 |     expect(await ui.editPerson(pg_wes, p_ada, {\"grade\": \"C\"})).toBe(true);\n  1143 |     expect(await ui.periodAction(pg_wes, \"P1\", \"close\")).toBe(true);\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp175_transfer-undo.spec.ts:1140:44 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m"
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

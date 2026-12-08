@@ -1,0 +1,66 @@
+{
+  "checkpoint": 78,
+  "checkpoint_id": "cp78_age-buckets",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202611221-ao/just-solve/chain10",
+  "commit_sha": "7c9af82caa65d6d3688d5b960723afc872455374",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-07T22:24:48",
+  "seconds": 157,
+  "build_log_file": "cp78.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp78_age-buckets.spec.ts::age buckets": true,
+      "cp78_age-buckets.spec.ts::age buckets scenario 1": true,
+      "cp78_age-buckets.spec.ts::age buckets scenario 2": false,
+      "cp78_age-buckets.spec.ts::age buckets scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp78_age-buckets.spec.ts::age buckets",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6546,
+        "failure": ""
+      },
+      {
+        "test_id": "cp78_age-buckets.spec.ts::age buckets scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 47737,
+        "failure": ""
+      },
+      {
+        "test_id": "cp78_age-buckets.spec.ts::age buckets scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 16996,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('header-claims-DRAFT-count')\nExpected string: \u001b[32m\"1\"\u001b[39m\nReceived string: \u001b[31m\"2\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('header-claims-DRAFT-count')\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\n\n  645 |     await expect(pg_uma.getByTestId(\"rollup-overdue-total\")).toHaveText(\"0.00\");\n  646 |     await expect(pg_uma.getByTestId(\"header-people-count\")).toHaveText(\"2\");\n> 647 |     await expect(pg_uma.getByTestId(\"header-claims-DRAFT-count\")).toHaveText(\"1\");\n      |                                                                   ^\n  648 |     await expect(pg_uma.getByTestId(\"header-claims-OPEN-count\")).toHaveText(\"0\");\n  649 |     await expect(pg_uma.getByTestId(\"header-claims-PENDING-count\")).toHaveText(\"0\");\n  650 |     await expect(pg_uma.getByTestId(\"header-claims-SETTLED-count\")).toHaveText(\"0\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp78_age-buckets.spec.ts:647:67 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('header-claims-DRAFT-count')\nExpected string: \u001b[32m\"1\"\u001b[39m\nReceived string: \u001b[31m\"2\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('header-claims-DRAFT-count')\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n\u001b[2m  -   locator resolved to <dd _ngcontent-ng-c4001686184=\"\" data-testid=\"header-claims-DRAFT-count\">2</dd>\u001b[22m\n\u001b[2m  -   unexpected value \"2\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp78_age-buckets.spec.ts::age buckets scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12495,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

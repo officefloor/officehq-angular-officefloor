@@ -1,0 +1,39 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp175-9jsynz72
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp175_transfer-undo.spec.ts:6:7 › transfer undo › transfer undo (11.7s)
+  ✓  2 [chromium] › cp175_transfer-undo.spec.ts:103:7 › transfer undo › transfer undo scenario 1 (25.3s)
+  ✓  3 [chromium] › cp175_transfer-undo.spec.ts:598:7 › transfer undo › transfer undo scenario 2 (28.5s)
+  ✘  4 [chromium] › cp175_transfer-undo.spec.ts:1046:7 › transfer undo › transfer undo scenario 3 (39.3s)
+
+
+  1) [chromium] › cp175_transfer-undo.spec.ts:1046:7 › transfer undo › transfer undo scenario 3 ────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      1138 |     expect(await ui.quickAdd(pg_vic, {"name": "Ada", "amount": "25.00"})).toBeNull();
+      1139 |     expect(await ui.addClaim(pg_vic, p_cam, {"amount": "0.40", "note": "n", "tags": " c "})).toBeNull();
+    > 1140 |     expect(await ui.generatePlans(pg_vic)).toBe(0);
+           |                                            ^
+      1141 |     const pg_wes = await ui.userPage(browser, "wes", sheet);
+      1142 |     expect(await ui.editPerson(pg_wes, p_ada, {"grade": "C"})).toBe(true);
+      1143 |     expect(await ui.periodAction(pg_wes, "P1", "close")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp175_transfer-undo.spec.ts:1140:44
+
+  Slow test file: [chromium] › cp175_transfer-undo.spec.ts (1.7m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp175_transfer-undo.spec.ts:1046:7 › transfer undo › transfer undo scenario 3 ─────
+  3 passed (1.8m)

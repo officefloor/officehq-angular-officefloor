@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp157-vo02t78b
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale (6.8s)
+  ✓  2 [chromium] › cp157_user-locale.spec.ts:126:7 › user locale › user locale scenario 1 (21.9s)
+  ✘  3 [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 (9.4s)
+  ✓  4 [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 (18.3s)
+
+
+  1) [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 ───────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      676 |     expect(await ui.bulkOpen(pg_wes, [c_cam_0, c_ben_0])).toEqual({ opened: 0, refused: 2 });
+      677 |     expect(await ui.importRates(pg_wes, "B,10.00\nB,10.00,2026-03-05")).toBeNull();
+    > 678 |     expect(await ui.generatePlans(pg_wes)).toBe(0);
+          |                                            ^
+      679 |     await ui.refresh(pg_wes);
+      680 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-claimed")).toHaveText("0.00");
+      681 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-due-total")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:678:44
+
+  1 failed
+    [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 ────────────
+  3 passed (59.2s)

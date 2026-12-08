@@ -1,0 +1,66 @@
+{
+  "checkpoint": 69,
+  "checkpoint_id": "cp69_claim-lock",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202611221-ao/just-solve/chain10",
+  "commit_sha": "7d861cedb38927f50160eec4b41e4865561b799e",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-07T21:43:18",
+  "seconds": 148,
+  "build_log_file": "cp69.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp69_claim-lock.spec.ts::claim lock": false,
+      "cp69_claim-lock.spec.ts::claim lock scenario 1": true,
+      "cp69_claim-lock.spec.ts::claim lock scenario 2": true,
+      "cp69_claim-lock.spec.ts::claim lock scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp69_claim-lock.spec.ts::claim lock",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 19173,
+        "failure": "Error: audit lines for smxdbnvvtgvy0:\nRATE_SET sheet=smxdbnvvtgvy0 by=uma grade=A rate=10.00\nPERSON_ADDED sheet=smxdbnvvtgvy0 by=uma name=Ada grade=A\nROLLUP sheet=smxdbnvvtgvy0 by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00\nROLE_SET sheet=smxdbnvvtgvy0 by=uma user=wes role=viewer\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=10.00 date=2026-03-10\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=20.00 date=2026-03-10\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=30.00 date=2026-03-10\nCLAIM_OPENED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=20.00 date=2026-03-10 number=1\nROLLUP sheet=smxdbnvvtgvy0 by=uma person=Ada claimed=20.00 due-total=2.00 overdue-total=0.00\nTOTALS sheet=smxdbnvvtgvy0 by=uma claimed-total=20.00 due-total=2.00 overdue-total=0.00\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=vic person=Ada amount=11.00 date=2026-03-10\nCLAIM_EDITED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=12.00 date=2026-03-10\nCLAIM_EDITED sheet=smxdbnvvtgvy0 by=vic person=Ada amount=13.00 date=2026-03-10\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m12\u001b[39m\nReceived: \u001b[31m13\u001b[39m\n\n   at ../support/ui.ts:1609\n\n  1607 |     lines = auditFor(sheet);\n  1608 |   }\n> 1609 |   expect(lines.length, `audit lines for ${sheet}:\\n${lines.join('\\n')}`).toBe(expected.length);\n       |                                                                          ^\n  1610 |   lines.forEach((line, i) => {\n  1611 |     const e = expected[i];\n  1612 |     const ok = line === e || line.startsWith(e + ' ');\n\n    at Object.expectAudit (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:1609:74)\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp69_claim-lock.spec.ts:52:14 | Error: audit lines for smxdbnvvtgvy0:\nRATE_SET sheet=smxdbnvvtgvy0 by=uma grade=A rate=10.00\nPERSON_ADDED sheet=smxdbnvvtgvy0 by=uma name=Ada grade=A\nROLLUP sheet=smxdbnvvtgvy0 by=uma person=Ada claimed=0.00 due-total=0.00 overdue-total=0.00\nROLE_SET sheet=smxdbnvvtgvy0 by=uma user=wes role=viewer\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=10.00 date=2026-03-10\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=20.00 date=2026-03-10\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=30.00 date=2026-03-10\nCLAIM_OPENED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=20.00 date=2026-03-10 number=1\nROLLUP sheet=smxdbnvvtgvy0 by=uma person=Ada claimed=20.00 due-total=2.00 overdue-total=0.00\nTOTALS sheet=smxdbnvvtgvy0 by=uma claimed-total=20.00 due-total=2.00 overdue-total=0.00\nCLAIM_ADDED sheet=smxdbnvvtgvy0 by=vic person=Ada amount=11.00 date=2026-03-10\nCLAIM_EDITED sheet=smxdbnvvtgvy0 by=uma person=Ada amount=12.00 date=2026-03-10\nCLAIM_EDITED sheet=smxdbnvvtgvy0 by=vic person=Ada amount=13.00 date=2026-03-10\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m12\u001b[39m\nReceived: \u001b[31m13\u001b[39m"
+      },
+      {
+        "test_id": "cp69_claim-lock.spec.ts::claim lock scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18652,
+        "failure": ""
+      },
+      {
+        "test_id": "cp69_claim-lock.spec.ts::claim lock scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16693,
+        "failure": ""
+      },
+      {
+        "test_id": "cp69_claim-lock.spec.ts::claim lock scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12662,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

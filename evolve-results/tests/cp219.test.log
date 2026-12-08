@@ -1,0 +1,78 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp219-sb3megjt
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp219_rollover-undo.spec.ts:6:7 › rollover undo › rollover undo (19.9s)
+  ✘  2 [chromium] › cp219_rollover-undo.spec.ts:512:7 › rollover undo › rollover undo scenario 1 (29.9s)
+  ✓  3 [chromium] › cp219_rollover-undo.spec.ts:1002:7 › rollover undo › rollover undo scenario 2 (22.8s)
+  ✘  4 [chromium] › cp219_rollover-undo.spec.ts:1392:7 › rollover undo › rollover undo scenario 3 (17.3s)
+
+
+  1) [chromium] › cp219_rollover-undo.spec.ts:512:7 › rollover undo › rollover undo scenario 1 ─────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      608 |     await expect(pg_wes.getByTestId("my-crew-due-total")).toHaveText("");
+      609 |     await expect(pg_wes.getByTestId("my-reviews-count")).toHaveText("0");
+    > 610 |     expect(await ui.generatePeriods(pg_wes, "2026-01-15", "2026-02-20")).toBe(0);
+          |                                                                          ^
+      611 |     expect(await ui.addClaim(pg_wes, p_ben, {"amount": "10.35", "note": "n"})).toBeNull();
+      612 |     expect(await ui.addNote(pg_wes, "")).toBe(false);
+      613 |     expect(await ui.inlineGrade(pg_wes, p_cam, "C")).toBe(false);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp219_rollover-undo.spec.ts:610:74
+
+  2) [chromium] › cp219_rollover-undo.spec.ts:1392:7 › rollover undo › rollover undo scenario 3 ────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-9').getByTestId('person-claimed')
+    Expected string: [32m"0.00"[39m
+    Received string: [31m"14.35"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-9').getByTestId('person-claimed')[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+    [2m  -   locator resolved to <span data-testid="person-claimed">14.35</span>[22m
+    [2m  -   unexpected value "14.35"[22m
+
+
+      1439 |     await expect(pg_vic.getByTestId("person-row-" + p_cam).getByTestId("person-claimed")).toHaveText("0.00");
+      1440 |     await expect(pg_vic.getByTestId("person-row-" + p_cam).getByTestId("person-due-total")).toHaveText("0.00");
+    > 1441 |     await expect(pg_vic.getByTestId("person-row-" + p_ben).getByTestId("person-claimed")).toHaveText("0.00");
+           |                                                                                           ^
+      1442 |     await expect(pg_vic.getByTestId("person-row-" + p_ben).getByTestId("person-due-total")).toHaveText("0.00");
+      1443 |     await expect(pg_vic.getByTestId("rollup-claimed-total")).toHaveText("0.00");
+      1444 |     await expect(pg_vic.getByTestId("rollup-due-total")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp219_rollover-undo.spec.ts:1441:91
+
+  2 failed
+    [chromium] › cp219_rollover-undo.spec.ts:512:7 › rollover undo › rollover undo scenario 1 ──────
+    [chromium] › cp219_rollover-undo.spec.ts:1392:7 › rollover undo › rollover undo scenario 3 ─────
+  2 passed (1.5m)
