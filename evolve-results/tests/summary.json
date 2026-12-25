@@ -14,7 +14,7 @@
     "true_regressions": 293,
     "gate_invalid": 0,
     "app_broken": 0,
-    "test_hours": 34.06
+    "test_hours": 33.99
   },
   "rows": [
     {
@@ -2643,7 +2643,7 @@
       "checkpoint": 78,
       "kind": "checkpoint",
       "commit_sha": "7c9af82caa65d6d3688d5b960723afc872455374",
-      "seconds": 157,
+      "seconds": 112,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -2656,7 +2656,7 @@
       "core_t": 0,
       "error_p": 0,
       "error_t": 0,
-      "func_p": 3,
+      "func_p": 2,
       "func_t": 4,
       "regr_p": "",
       "regr_t": "",
@@ -2670,9 +2670,10 @@
       "behaviour_loss": "",
       "seed_path": "",
       "infrastructure": "",
-      "tests_failed": 1,
+      "tests_failed": 2,
       "failing_tests": [
-        "cp78_age-buckets.spec.ts::age buckets scenario 2"
+        "cp78_age-buckets.spec.ts::age buckets scenario 2",
+        "cp78_age-buckets.spec.ts::age buckets scenario 3"
       ]
     },
     {
@@ -2747,7 +2748,7 @@
       "checkpoint": 81,
       "kind": "checkpoint",
       "commit_sha": "5cee5b52761646ab8993b486a9041b0865e64b21",
-      "seconds": 159,
+      "seconds": 88,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -4865,7 +4866,7 @@
       "checkpoint": 143,
       "kind": "checkpoint",
       "commit_sha": "d1482f40c714da4329f275eab9efb3b7508139b7",
-      "seconds": 153,
+      "seconds": 113,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -5913,7 +5914,7 @@
       "checkpoint": 163,
       "kind": "checkpoint",
       "commit_sha": "46c7c09dd501a56d859ee008fd38bf9089650084",
-      "seconds": 116,
+      "seconds": 103,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -6232,7 +6233,7 @@
       "checkpoint": 172,
       "kind": "checkpoint",
       "commit_sha": "f9b6352996da91205ec29f9cc0dc97d6dc9f43fb",
-      "seconds": 142,
+      "seconds": 122,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -7868,7 +7869,7 @@
       "checkpoint": 219,
       "kind": "checkpoint",
       "commit_sha": "29c0ecdb0654e35d43888a6f44e4d1d5ce74dc36",
-      "seconds": 159,
+      "seconds": 134,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -8083,7 +8084,7 @@
       "checkpoint": 225,
       "kind": "checkpoint",
       "commit_sha": "c138f698b55fa17701084bcaced458e8fba8d1bb",
-      "seconds": 173,
+      "seconds": 123,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
