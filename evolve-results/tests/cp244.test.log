@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp244-p8eh5b6k
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp244-1_zjey1t
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp244_trim-reaches-more-totals.spec.ts:6:7 › trim reaches more totals › trim reaches more totals (11.9s)
-  ✓  2 [chromium] › cp244_trim-reaches-more-totals.spec.ts:148:7 › trim reaches more totals › trim reaches more totals scenario 1 (52.7s)
-  ✓  3 [chromium] › cp244_trim-reaches-more-totals.spec.ts:906:7 › trim reaches more totals › trim reaches more totals scenario 2 (25.7s)
-  ✘  4 [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 (31.6s)
+  ✓  1 [chromium] › cp244_trim-reaches-more-totals.spec.ts:6:7 › trim reaches more totals › trim reaches more totals (10.7s)
+  ✓  2 [chromium] › cp244_trim-reaches-more-totals.spec.ts:148:7 › trim reaches more totals › trim reaches more totals scenario 1 (53.4s)
+  ✓  3 [chromium] › cp244_trim-reaches-more-totals.spec.ts:906:7 › trim reaches more totals › trim reaches more totals scenario 2 (23.2s)
+  ✘  4 [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 (30.1s)
 
 
   1) [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 
@@ -59,4 +59,4 @@ Running 4 tests using 1 worker
   Consider splitting slow test files to speed up parallel execution
   1 failed
     [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 
-  3 passed (2.1m)
+  3 passed (2.0m)
