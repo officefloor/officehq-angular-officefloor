@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp225-spf9hznk
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp225-kn3jsg9c
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp225_grade-merge.spec.ts:6:7 › grade merge › grade merge (13.7s)
-  ✘  2 [chromium] › cp225_grade-merge.spec.ts:157:7 › grade merge › grade merge scenario 1 (27.0s)
-  ✓  3 [chromium] › cp225_grade-merge.spec.ts:766:7 › grade merge › grade merge scenario 2 (27.9s)
-  ✓  4 [chromium] › cp225_grade-merge.spec.ts:1526:7 › grade merge › grade merge scenario 3 (24.6s)
+  ✓  1 [chromium] › cp225_grade-merge.spec.ts:6:7 › grade merge › grade merge (10.9s)
+  ✘  2 [chromium] › cp225_grade-merge.spec.ts:157:7 › grade merge › grade merge scenario 1 (18.7s)
+  ✓  3 [chromium] › cp225_grade-merge.spec.ts:766:7 › grade merge › grade merge scenario 2 (22.3s)
+  ✓  4 [chromium] › cp225_grade-merge.spec.ts:1526:7 › grade merge › grade merge scenario 3 (22.1s)
 
 
   1) [chromium] › cp225_grade-merge.spec.ts:157:7 › grade merge › grade merge scenario 1 ───────────
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp225_grade-merge.spec.ts:157:7 › grade merge › grade merge scenario 1 ────────────
-  3 passed (1.6m)
+  3 passed (1.3m)

@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp81-9b90g0ve
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp81-ee_ol9np
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,33 +9,13 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (11.9s)
-  ✓  2 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (12.3s)
-  ✘  3 [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 (37.9s)
-  ✘  4 [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 (16.0s)
+  ✓  1 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (11.2s)
+  ✓  2 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (12.4s)
+  ✓  3 [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 (9.5s)
+  ✘  4 [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 (15.6s)
 
 
-  1) [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 ───────────────────────────
-
-    TimeoutError: locator.textContent: Timeout 30000ms exceeded.
-    Call log:
-      [2m- waiting for getByTestId('sheet-current-id')[22m
-
-
-       at ../support/ui.ts:227
-
-      225 |  *  the screen, are put back if the loads reset them. */
-      226 | export async function refresh(page: Page): Promise<void> {
-    > 227 |   const sheet = (await page.getByTestId('sheet-current-id').textContent() ?? '').trim();
-          |                                                             ^
-      228 |   const before = new Map<string, number>();
-      229 |   for (const id of await ids(rows(page), 'person-row-')) before.set(id, await claimRows(row(page, id)).count());
-      230 |   const retired = page.getByTestId('show-retired');
-
-        at Object.refresh (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:227:61)
-        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp81_remind.spec.ts:539:14
-
-  2) [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ───────────────────────────
+  1) [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ───────────────────────────
 
     Error: edit claim: neither a result nor an error appeared within 8000ms
 
@@ -53,7 +33,8 @@ Running 4 tests using 1 worker
         at Object.editClaim (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:803:14)
         at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp81_remind.spec.ts:915:12
 
-  2 failed
-    [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 ────────────────────────────
+  Slow test file: [chromium] › cp81_remind.spec.ts (48.7s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
     [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ────────────────────────────
-  2 passed (1.3m)
+  3 passed (49.9s)
