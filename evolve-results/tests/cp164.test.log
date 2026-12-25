@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp164-f7f5cb52
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp164-imobtzu2
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp164_correction-limit.spec.ts:6:7 › correction limit › correction limit (10.6s)
-  ✓  2 [chromium] › cp164_correction-limit.spec.ts:78:7 › correction limit › correction limit scenario 1 (15.3s)
+  ✓  1 [chromium] › cp164_correction-limit.spec.ts:6:7 › correction limit › correction limit (8.5s)
+  ✓  2 [chromium] › cp164_correction-limit.spec.ts:78:7 › correction limit › correction limit scenario 1 (13.1s)
   ✘  3 [chromium] › cp164_correction-limit.spec.ts:769:7 › correction limit › correction limit scenario 2 (1.0m)
-  ✓  4 [chromium] › cp164_correction-limit.spec.ts:1244:7 › correction limit › correction limit scenario 3 (23.6s)
+  ✓  4 [chromium] › cp164_correction-limit.spec.ts:1244:7 › correction limit › correction limit scenario 3 (22.2s)
 
 
   1) [chromium] › cp164_correction-limit.spec.ts:769:7 › correction limit › correction limit scenario 2 
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp164_correction-limit.spec.ts:769:7 › correction limit › correction limit scenario 2 
-  3 passed (1.9m)
+  3 passed (1.8m)
