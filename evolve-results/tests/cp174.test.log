@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp174-_4_1e0ig
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp174-evq9u89p
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp174_late-charge-waiver.spec.ts:6:7 › late charge waiver › late charge waiver (18.4s)
-  ✓  2 [chromium] › cp174_late-charge-waiver.spec.ts:105:7 › late charge waiver › late charge waiver scenario 1 (35.7s)
-  ✘  3 [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 (32.1s)
-  ✓  4 [chromium] › cp174_late-charge-waiver.spec.ts:950:7 › late charge waiver › late charge waiver scenario 3 (39.0s)
+  ✓  1 [chromium] › cp174_late-charge-waiver.spec.ts:6:7 › late charge waiver › late charge waiver (13.7s)
+  ✓  2 [chromium] › cp174_late-charge-waiver.spec.ts:105:7 › late charge waiver › late charge waiver scenario 1 (24.8s)
+  ✘  3 [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 (24.3s)
+  ✓  4 [chromium] › cp174_late-charge-waiver.spec.ts:950:7 › late charge waiver › late charge waiver scenario 3 (21.0s)
 
 
   1) [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 
-  3 passed (2.2m)
+  3 passed (1.4m)

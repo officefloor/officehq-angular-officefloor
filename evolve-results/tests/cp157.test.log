@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp157-gsexajq8
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp157-h0imvz5_
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✘  1 [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale (3.4s)
-  ✓  2 [chromium] › cp157_user-locale.spec.ts:126:7 › user locale › user locale scenario 1 (23.1s)
-  ✘  3 [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 (11.2s)
-  ✘  4 [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 (23.8s)
+  ✘  1 [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale (2.9s)
+  ✓  2 [chromium] › cp157_user-locale.spec.ts:126:7 › user locale › user locale scenario 1 (20.9s)
+  ✘  3 [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 (9.5s)
+  ✘  4 [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 (25.2s)
 
 
   1) [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale ────────────────────────
@@ -93,4 +93,4 @@ Running 4 tests using 1 worker
     [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale ─────────────────────────
     [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 ────────────
     [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 ───────────
-  1 passed (1.1m)
+  1 passed (1.0m)
