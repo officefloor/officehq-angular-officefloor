@@ -6,7 +6,7 @@
   "last_checkpoint": 250,
   "headline": {
     "checkpoint_tests": 225,
-    "checkpoint_pass": 219,
+    "checkpoint_pass": 220,
     "full_tests": 25,
     "full_strict_pass": 10,
     "own_pass_at_full": 24,
@@ -14,7 +14,7 @@
     "true_regressions": 13,
     "gate_invalid": 0,
     "app_broken": 0,
-    "test_hours": 40.37
+    "test_hours": 40.33
   },
   "rows": [
     {
@@ -3868,20 +3868,20 @@
       "checkpoint": 114,
       "kind": "checkpoint",
       "commit_sha": "02d7bf30d932dcc1e9861857c785f7e76d87bda4",
-      "seconds": 168,
+      "seconds": 91,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
       "gated": "checkpoint",
       "total_selected": 4,
       "strict_pass": "",
-      "iso_pass": false,
+      "iso_pass": true,
       "core_pass": false,
       "core_p": 0,
       "core_t": 0,
       "error_p": 0,
       "error_t": 0,
-      "func_p": 3,
+      "func_p": 4,
       "func_t": 4,
       "regr_p": "",
       "regr_t": "",
@@ -3895,10 +3895,8 @@
       "behaviour_loss": "",
       "seed_path": "",
       "infrastructure": "",
-      "tests_failed": 1,
-      "failing_tests": [
-        "cp114_delete-and-restore-draft.spec.ts::delete and restore draft scenario 2"
-      ]
+      "tests_failed": 0,
+      "failing_tests": []
     },
     {
       "checkpoint": 115,
@@ -5872,7 +5870,7 @@
       "checkpoint": 172,
       "kind": "checkpoint",
       "commit_sha": "58d72641701425547269a44a36d7348b12530dba",
-      "seconds": 174,
+      "seconds": 107,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
