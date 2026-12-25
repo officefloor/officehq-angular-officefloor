@@ -14,7 +14,7 @@
     "true_regressions": 8,
     "gate_invalid": 0,
     "app_broken": 0,
-    "test_hours": 33.14
+    "test_hours": 33.1
   },
   "rows": [
     {
@@ -3800,7 +3800,7 @@
       "checkpoint": 112,
       "kind": "checkpoint",
       "commit_sha": "49a7a2c4b43c39795f0df4120b67edc0280c1fc6",
-      "seconds": 131,
+      "seconds": 117,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -4630,7 +4630,7 @@
       "checkpoint": 136,
       "kind": "checkpoint",
       "commit_sha": "65ef7b43d9c9e1e44caedb7bce37a680f2bddd62",
-      "seconds": 120,
+      "seconds": 89,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -4700,7 +4700,7 @@
       "checkpoint": 138,
       "kind": "checkpoint",
       "commit_sha": "b43943db70ddcdbe15d92430852c82bcde964978",
-      "seconds": 127,
+      "seconds": 104,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,
@@ -7811,7 +7811,7 @@
       "checkpoint": 228,
       "kind": "checkpoint",
       "commit_sha": "57529fc89353ab831b0ab925d28536e2baea1331",
-      "seconds": 162,
+      "seconds": 104,
       "build_ok": true,
       "gate_invalid": false,
       "app_broken": false,

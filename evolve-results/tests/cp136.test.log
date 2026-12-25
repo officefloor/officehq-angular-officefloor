@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp136-bw31sdel
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp136-uxnu6qzg
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp136_bindings-follow.spec.ts:6:7 › bindings follow › bindings follow (8.7s)
-  ✘  2 [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 (22.0s)
-  ✓  3 [chromium] › cp136_bindings-follow.spec.ts:664:7 › bindings follow › bindings follow scenario 2 (13.5s)
-  ✓  4 [chromium] › cp136_bindings-follow.spec.ts:1110:7 › bindings follow › bindings follow scenario 3 (23.6s)
+  ✓  1 [chromium] › cp136_bindings-follow.spec.ts:6:7 › bindings follow › bindings follow (6.3s)
+  ✘  2 [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 (18.9s)
+  ✓  3 [chromium] › cp136_bindings-follow.spec.ts:664:7 › bindings follow › bindings follow scenario 2 (11.4s)
+  ✓  4 [chromium] › cp136_bindings-follow.spec.ts:1110:7 › bindings follow › bindings follow scenario 3 (22.5s)
 
 
   1) [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 
-  3 passed (1.2m)
+  3 passed (1.0m)
