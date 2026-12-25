@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3005,
-  "started_at": "2026-11-23T22:20:14",
-  "seconds": 245,
+  "started_at": "2026-12-26T04:09:22",
+  "seconds": 161,
   "build_log_file": "cp216.test.log",
   "replaced_tests": [
     "cp187_cut-history.spec.ts::cut history",
@@ -27,7 +27,7 @@
     "build_output": "",
     "total_selected": 4,
     "results": {
-      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close": false,
+      "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close": true,
       "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 1": true,
       "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 2": true,
       "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 3": true
@@ -36,29 +36,29 @@
       {
         "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close",
         "category": "functionality",
-        "passed": false,
-        "duration_ms": 12179,
-        "failure": "Error: \u001b[31mTimed out 8000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('setting-pot-current')\nExpected string: \u001b[32m\"\u001b[7m2\u001b[27m0.00\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7m1\u001b[27m0.00\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 8000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('setting-pot-current')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\n\n   at ../support/ui.ts:1195\n\n  1193 |   await setField(page, `setting-${key}-from`, undefined);    // undated: from the sheet's today\n  1194 |   await page.getByTestId('settings-save').click();\n> 1195 |   await expect(page.getByTestId(`setting-${key}-current`)).toHaveText(value, { timeout: WAIT });\n       |                                                            ^\n  1196 | }\n  1197 |\n  1198 | /** Save a setting where the screen may refuse it: true when the value in force shows it. */\n\n    at Object.setSetting (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:1195:60)\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp216_cuts-frozen-at-close.spec.ts:20:5 | Error: \u001b[31mTimed out 8000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('setting-pot-current')\nExpected string: \u001b[32m\"\u001b[7m2\u001b[27m0.00\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7m1\u001b[27m0.00\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 8000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('setting-pot-current')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"setting-pot-current\">10.00</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"10.00\"\u001b[22m\n"
+        "passed": true,
+        "duration_ms": 4603,
+        "failure": ""
       },
       {
         "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 21993,
+        "duration_ms": 18261,
         "failure": ""
       },
       {
         "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 2",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 58908,
+        "duration_ms": 53463,
         "failure": ""
       },
       {
         "test_id": "cp216_cuts-frozen-at-close.spec.ts::cuts frozen at close scenario 3",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 64675,
+        "duration_ms": 52691,
         "failure": ""
       }
     ],
