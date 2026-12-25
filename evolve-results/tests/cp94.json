@@ -11,22 +11,56 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3005,
-  "started_at": "2026-12-04T13:15:15",
-  "seconds": 15,
+  "started_at": "2026-12-26T05:34:26",
+  "seconds": 120,
   "build_log_file": "cp94.test.log",
   "replaced_tests": [],
   "tests": {
     "gated": true,
     "scope": "checkpoint",
-    "build_ok": false,
-    "build_output": "[ERROR] Failed to execute goal com.github.eirslett:frontend-maven-plugin:1.15.1:npm (npm-ci) on project officehq-app: Failed to run task: 'npm ci' failed. org.apache.commons.exec.ExecuteException: Process exited with an error: 139 (Exit value: 139) -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\nPicked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp94-i0kleaj4\n",
-    "total_selected": 0,
-    "results": {},
-    "detail": [],
-    "error": "build failed:\n[ERROR] Failed to execute goal com.github.eirslett:frontend-maven-plugin:1.15.1:npm (npm-ci) on project officehq-app: Failed to run task: 'npm ci' failed. org.apache.commons.exec.ExecuteException: Process exited with an error: 139 (Exit value: 139) -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\nPicked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp94-i0kleaj4\n",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade": true,
+      "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 1": true,
+      "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 2": true,
+      "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9851,
+        "failure": ""
+      },
+      {
+        "test_id": "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15759,
+        "failure": ""
+      },
+      {
+        "test_id": "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 50208,
+        "failure": ""
+      },
+      {
+        "test_id": "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11128,
+        "failure": ""
+      }
+    ],
+    "error": "",
     "gate_invalid": false,
-    "app_broken": true,
-    "gate_attempts": 0,
+    "app_broken": false,
+    "gate_attempts": 1,
     "seed_contract": null
   }
 }

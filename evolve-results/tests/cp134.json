@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3005,
-  "started_at": "2026-12-04T19:42:15",
-  "seconds": 245,
+  "started_at": "2026-12-26T05:38:33",
+  "seconds": 118,
   "build_log_file": "cp134.test.log",
   "replaced_tests": [],
   "tests": {
@@ -32,28 +32,28 @@
         "test_id": "cp134_sorting.spec.ts::sorting",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 20058,
+        "duration_ms": 6293,
         "failure": ""
       },
       {
         "test_id": "cp134_sorting.spec.ts::sorting scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 68634,
+        "duration_ms": 46985,
         "failure": ""
       },
       {
         "test_id": "cp134_sorting.spec.ts::sorting scenario 2",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 30035,
+        "duration_ms": 19253,
         "failure": ""
       },
       {
         "test_id": "cp134_sorting.spec.ts::sorting scenario 3",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 29550,
+        "duration_ms": 15583,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-deferred')\nExpected string: \u001b[32m\"yes\"\u001b[39m\nReceived string: \u001b[31m\"no\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-deferred')\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\n\n  1025 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-corrects\")).toHaveText(\"\");\n  1026 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-log-line\")).toHaveText([\"DRAFT by vic on 2026-04-05 due=4.00\", \"OPEN by vic on 2026-04-05 due=2.50\", \"VOID by vic on 2026-04-05 due=2.50\"]);\n> 1027 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-deferred\")).toHaveText(\"yes\");\n       |                                                                                            ^\n  1028 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-deferred-until\")).toHaveText(\"2026-04-12\");\n  1029 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-proofs\")).toHaveText(\"0\");\n  1030 |     await expect(pg_wes.getByTestId(\"claim-row-\" + c_ada_0).getByTestId(\"claim-split-from\")).toHaveText(\"\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp134_sorting.spec.ts:1027:92 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-deferred')\nExpected string: \u001b[32m\"yes\"\u001b[39m\nReceived string: \u001b[31m\"no\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-deferred')\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n\u001b[2m  -   locator resolved to <span _ngcontent-ng-c1882901049=\"\" data-testid=\"claim-deferred\">no</span>\u001b[22m\n\u001b[2m  -   unexpected value \"no\"\u001b[22m\n"
       }
     ],

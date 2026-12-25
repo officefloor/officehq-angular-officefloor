@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3005,
-  "started_at": "2026-12-05T14:12:04",
-  "seconds": 422,
+  "started_at": "2026-12-26T05:45:30",
+  "seconds": 173,
   "build_log_file": "cp192.test.log",
   "replaced_tests": [
     "cp03_people.spec.ts::people",
@@ -603,13 +603,47 @@
     "scope": "checkpoint",
     "build_ok": true,
     "build_output": "",
-    "total_selected": 0,
-    "results": {},
-    "detail": [],
-    "error": "serve failed: app did not become ready at http://localhost:3005/actuator/health on both attempts \u2014 the app under test is broken",
+    "total_selected": 4,
+    "results": {
+      "cp192_name-with-grade.spec.ts::name with grade": true,
+      "cp192_name-with-grade.spec.ts::name with grade scenario 1": true,
+      "cp192_name-with-grade.spec.ts::name with grade scenario 2": false,
+      "cp192_name-with-grade.spec.ts::name with grade scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp192_name-with-grade.spec.ts::name with grade",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5632,
+        "failure": ""
+      },
+      {
+        "test_id": "cp192_name-with-grade.spec.ts::name with grade scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 49686,
+        "failure": ""
+      },
+      {
+        "test_id": "cp192_name-with-grade.spec.ts::name with grade scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 38023,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-9').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m2\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-9').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\n\n  787 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-due\")).toHaveText(\"3.12\");\n  788 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-status\")).toHaveText(\"OPEN\");\n> 789 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-number\")).toHaveText(\"FY2026-3\");\n      |                                                                                          ^\n  790 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-opened-by\")).toHaveText(\"uma\");\n  791 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-stated\")).toHaveText(\"no\");\n  792 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_ben_2).getByTestId(\"claim-period\")).toHaveText(\"\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp192_name-with-grade.spec.ts:789:90 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-9').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m2\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-9').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <span class=\"claim-number\" aria-label=\"Claim number\" data-testid=\"claim-number\" _ngcontent-ng-c4071953074=\"\">FY2026-2</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp192_name-with-grade.spec.ts::name with grade scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 46629,
+        "failure": ""
+      }
+    ],
+    "error": "",
     "gate_invalid": false,
-    "app_broken": true,
-    "gate_attempts": 2,
+    "app_broken": false,
+    "gate_attempts": 1,
     "seed_contract": null
   }
 }
